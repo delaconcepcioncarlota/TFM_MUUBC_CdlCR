@@ -1,2 +1,40 @@
-# TFM_MUUBC_CdlCR
-Development of a tool for automated processing and functional interpretation of proteomic data
+# Development of a tool for automated processing and functional interpretation of proteomic data
+> Master's thesis (TFM) - Master en Bioinformática y Biología computacional
+
+--- 
+
+## Overview
+
+This project aims to design a tool that automates the functional analysis of differential proteomic data.  Starting from the output of [NADIA](https://github.com/sciordia/NADIA), a previously validated R package for statistical analysis of proteomic data, integrates curated functional inference tools to enable systematic, reproducible, and interpretable biological insights.
+
+## Objetives
+
+### Specific objectives
+ 
+1. Prospective analysis of existing functional interpretation tools.
+2. Design of the functional analysis assembly.
+3. Adaptation of the statistical analysis output to the functional analysis pipeline.
+4. Integration of selected functional analysis tools into an R package.
+5. Evaluation of the designed tool using an *ad hoc* experiment.
+6. Design and development of the output format.
+
+## Installation
+ 
+> ⚠️ The tool is currently under development. Installation instructions will be updated upon release.
+ 
+```r
+# Install from GitHub (development version)
+# install.packages("devtools")
+devtools::install_github("delaconcepcioncarlota-cmd/packagename")
+```
+
+## Author
+ 
+**Carlota de la Concepción Ruiz**
+Máster en Bioinformática y Biología Computacional
+Universidad Autónoma de Madrid
+ 
+**Supervisor:** Fernando Corrales
+Proteomics
+**Supervisor:** Sergio Ciordia
+Proteomics
