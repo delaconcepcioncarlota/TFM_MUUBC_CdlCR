@@ -2,7 +2,7 @@
 
 library(NADIA)
 
-source("tfm_yyayy/automatic_selection_NADIA_methods.R")
+source("TFM_MUUBC_CdlCR/automatic_selection_NADIA_methods.R")
 
 
 ## If theres something whitout statistical analysis, NADIA should be use
@@ -83,9 +83,7 @@ loading_spectronaut <- function(file_path,
                                 manual_pattern_profile = FALSE,
                                 
                                 data_organism = NULL,
-                                
 
-                                
                                ){
   
   # If export_path is not NULL, each step will be saved on one folder 
@@ -112,8 +110,13 @@ loading_spectronaut <- function(file_path,
     # Calling to preprocess spectronaut NADIA function
     preproc_spectronaut_data <- preprocess_spectronaut(
                                       file_path = file_path,
-                                      condition_order = condition_order, 
-                                      export_dir = exporting_preproc,
+                                      condition_order = condition_order,
+                                      export_dir = exporting_prepro,
+                                      agg_coverage_run = agg_coverage_run,
+                                      agg_coverage_global = agg_coverage_global,
+                                      agg_mw = agg_mw,
+                                      agg_cscore_runwise = agg_cscore_runwise,
+                                      timestamp_suffix = timestamp_suffix,
                                       verbose = verbose_preprocess)
 
     
@@ -124,7 +127,7 @@ loading_spectronaut <- function(file_path,
                                              preproc_data = preproc_spectronaut_data, 
                                              export_path = export_dir)
       
-      # Calling to process proteomics NADIA function
+      # Calling to process_proteomics NADIA function
       processed_proteomics_data <- process_proteomics(
                     preprocessing = preproc_spectronaut_data,
                     export_dir = exporting_processed,
@@ -135,7 +138,9 @@ loading_spectronaut <- function(file_path,
                     comparisons = statistical_comparisons,
                     verbose = verbose_process_proteomics)
     }
-    else {
+    else { 
+      # Calling to process_proteomics NADIA function when manual 
+      # selection of parameters option was true
       processed_proteomics_data <- process_proteomics(
         preprocessing = preproc_spectronaut_data,
         export_dir = exporting_processed,
@@ -187,24 +192,7 @@ loading_spectronaut <- function(file_path,
   
 
 
-prepro_spect <- preprocess_spectronaut(file_path = file_path, 
-                                       condition_order = condition_order, 
-                                       export_dir = exporting_prepro, 
-                                       agg_coverage_run = agg_coverage_run,
-                                       agg_coverage_global = agg_coverage_global,
-                                       agg_mw = agg_mw,
-                                       agg_cscore_runwise = agg_cscore_runwise,
-                                       timestamp_suffix = timestamp_suffix,
-                                       verbose = verbose_preprocess)
-
-condition_order, export_dir = NULL,   
-agg_coverage_run, agg_coverage_global, agg_mw, 
-agg_cscore_runwise, timestamp_suffix, 
-verbose_preprocess = FALSE, 
-
 # Parameters for process proteomics NADIA function
-automatic_methods = TRUE, norm_method, 
-
 
 ## For LFQ output
 ## For TMT output
