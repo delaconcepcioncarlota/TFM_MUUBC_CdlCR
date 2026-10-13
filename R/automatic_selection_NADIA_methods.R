@@ -3,15 +3,14 @@
 automatic_method_selections <- function(preproc_data, export_path = NULL) {
   
   # Create the output folders only if the user wants to save the metrics.
-  # If export_path = NULL, nothing is saved to disk.
+  # If export_path is not null, will be saved on a folder
   if (!is.null(export_path)) {
     norm_dir <- file.path(export_path, "norm_metrics")
     imp_dir  <- file.path(export_path, "imp_metrics")
     
     dir.create(norm_dir, recursive = TRUE, showWarnings = FALSE)
     dir.create(imp_dir,  recursive = TRUE, showWarnings = FALSE)
-  } else {
-    
+  } else { # If export_path is null, will not be saved on disc
     norm_dir <- NULL
     imp_dir  <- NULL
     
