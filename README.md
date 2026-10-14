@@ -38,10 +38,10 @@ Universidad Autónoma de Madrid
  
 ### Supervisors
 
-**Supervisor:** Fernando Corrales
+**Fernando Corrales**
 
 Proteomics CNB
 
-**Supervisor:** Sergio Ciordia
+**Sergio Ciordia**
 
 Proteomics CNB
