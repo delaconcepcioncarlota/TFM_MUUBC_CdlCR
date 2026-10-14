@@ -82,7 +82,7 @@ loading_spectronaut <- function(file_path,
                                 # If is not done, and the user wants to do it, parameters will be the default ones
                                 manual_pattern_profile = FALSE,
                                 
-                                data_organism = NULL,
+                                data_organism = NULL
 
                                ){
   
@@ -185,9 +185,47 @@ loading_spectronaut <- function(file_path,
         verbose = verbose_process_proteomics
       )
     }
-
+  }
   
-                                         
+  
+  ### FALTA TODA LA PARTE DE RE-ESTRUCTURAR EL SPECTRONAUT CON EL ANÁLISIS YA HECHO
+  
+  else {
+    preproc_spectronaut_data 
+    
+  }
+  
+  if (make_pattern_profile == TRUE){
+    
+    pattern_prof_spectronaut <- pattern_profiler_analysis(
+      
+      # FIX ME: poner argumentos
+      
+    )
+    
+    # Writing NADIA to homogeneus results
+    
+    write_nadia(spectronaut_loading,
+                preproc_spectronaut_data,
+                result = processed_proteomics_data,
+                pattern_profiler = pattern_prof_spectronaut,
+                overwrite = overwrite_nadia,
+                verbose = verbose_nadia
+    )
+    
+  }
+  else {
+    
+    # Writing NADIA to homogeneus results
+    
+    write_nadia(spectronaut_loading,
+                preproc_spectronaut_data,
+                result = processed_proteomics_data,
+                pattern_profiler = NULL,
+                overwrite = overwrite_nadia,
+                verbose = verbose_nadia
+                )
+  }
 }
   
 
