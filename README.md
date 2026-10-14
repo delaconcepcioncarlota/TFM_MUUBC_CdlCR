@@ -25,7 +25,7 @@ This project aims to design a tool that automates the functional analysis of dif
 ```r
 # Install from GitHub (development version)
 # install.packages("devtools")
-devtools::install_github("delaconcepcioncarlota-cmd/packagename")
+devtools::install_github("delaconcepcioncarlota/packagename")
 ```
 
 ## Author
@@ -35,6 +35,6 @@ Máster en Bioinformática y Biología Computacional
 Universidad Autónoma de Madrid
  
 **Supervisor:** Fernando Corrales
-Proteomics
+Proteomics CNB
 **Supervisor:** Sergio Ciordia
-Proteomics
+Proteomics CNB
