@@ -30,12 +30,18 @@ devtools::install_github("delaconcepcioncarlota/packagename")
 
 ## Author
  
-**Carlota de la Concepción Ruiz**
+### **Carlota de la Concepción Ruiz**
+
 Máster en Bioinformática y Biología Computacional
+
 Universidad Autónoma de Madrid
  
+### Supervisors
+
 **Supervisor:** Fernando Corrales
+
 Proteomics CNB
 
 **Supervisor:** Sergio Ciordia
+
 Proteomics CNB
