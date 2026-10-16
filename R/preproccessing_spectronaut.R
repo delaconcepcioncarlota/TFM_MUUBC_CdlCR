@@ -1,11 +1,14 @@
-### Preprocessing functions
+#####################################################################
+
+# Unifying Spectronaut input data into the same format through NADIA
+
+#####################################################################
 
 library(NADIA)
 
 source("TFM_MUUBC_CdlCR/automatic_selection_NADIA_methods.R")
 
-
-## If theres something whitout statistical analysis, NADIA should be use
+## If there's something whitout statistical analysis, NADIA will be use
 
 ## For NADIA output : duckDB
 
