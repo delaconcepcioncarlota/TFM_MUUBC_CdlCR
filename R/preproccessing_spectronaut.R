@@ -85,6 +85,25 @@ loading_spectronaut <- function(file_path,
                                 # If is not done, and the user wants to do it, parameters will be the default ones
                                 manual_pattern_profile = FALSE,
                                 
+                                # Parameters for manual pattern profiler configuration
+                                se_proc,
+                                DEPs_results,
+                                assay_name = NULL,
+                                filter_mode = c("any", "all", "specific"),
+                                alpha = 0.05,
+                                comparison = NULL,
+                                condition_order = NULL,
+                                aggregate = c("median", "mean"),
+                                c_range = 2:10,
+                                auto_select_c = TRUE,
+                                c = NULL,
+                                selection_method = c("xb", "consensus", "elbow"),
+                                min_membership = 0.25,
+                                seed = 42,
+                                seeds = c(42, 123, 456),
+                                output_file = NULL,
+                                verbose = TRUE,
+                                
                                 data_organism = NULL
 
                                ){
@@ -198,7 +217,7 @@ loading_spectronaut <- function(file_path,
     
   }
   
-  if (make_pattern_profile == TRUE){
+  if (pattern_profiled == FALSE){
     
     pattern_prof_spectronaut <- pattern_profiler_analysis(
       
@@ -218,6 +237,8 @@ loading_spectronaut <- function(file_path,
     
   }
   else {
+    ## EXTRAER el pattern profile de los datos cargados. 
+    #If spectronaut_stat_analysis is true, how im going to manage the pattern profile? Can the user input one with the NADIA format or is just able to make with NADIA? 
     
     # Writing NADIA to homogeneus results
     
