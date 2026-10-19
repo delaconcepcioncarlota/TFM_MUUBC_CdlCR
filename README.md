@@ -18,6 +18,10 @@ This project aims to design a tool that automates the functional analysis of dif
 5. Evaluation of the designed tool using an *ad hoc* experiment.
 6. Design and development of the output format.
 
+## Workflow
+
+![Workflow of the functional analysis tool. $\color{red}{\textsf{On development}}$](./pics/functional_analysis_workflow.tif){#fig-generical-workflow}
+
 ## Installation
  
 > ⚠️ The tool is currently under development. Installation instructions will be updated upon release.
