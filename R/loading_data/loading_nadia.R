@@ -2,7 +2,7 @@
 #Function to load NADIA data
 ##############################
 
-loading_nadia <- function(nadia_path){
+loading_nadia <- function(nadia_path, file_format){
   
   # Check that file_format has length 1 (only one format allowed).
   if (!missing(file_format) && length(file_format) != 1) {
