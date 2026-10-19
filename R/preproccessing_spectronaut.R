@@ -108,6 +108,18 @@ loading_spectronaut <- function(file_path,
 
                                ){
   
+  # Checking parameters 
+  for (param in list(
+    list(val = spectronaut_stat_analyzed, name = "spectronaut_stat_analyzed"),
+    list(val = manual_stat_analysis,      name = "manual_stat_analysis"),
+    list(val = pattern_profiled,          name = "pattern_profiled"),
+    list(val = manual_pattern_profile,    name = "manual_pattern_profile")
+  )) {
+    if (!is.logical(param$val) || is.na(param$val) || length(param$val) != 1) {
+      stop("'", param$name, "' must be TRUE or FALSE, but received: ", deparse(param$val))
+    }
+  }
+  
   # If export_path is not NULL, each step will be saved on one folder 
   if (!is.null(export_path)) {
     exporting_prepro <- file.path(export_path, "preprocess_spectronaut_data"),
@@ -128,7 +140,7 @@ loading_spectronaut <- function(file_path,
   }
   
   if (spectronaut_stat_analyzed == FALSE){
-  
+    
     # Calling to preprocess spectronaut NADIA function
     preproc_spectronaut_data <- preprocess_spectronaut(
                                       file_path = file_path,
@@ -160,9 +172,9 @@ loading_spectronaut <- function(file_path,
                     comparisons = statistical_comparisons,
                     verbose = verbose_process_proteomics)
     }
-    else { 
+    else if (manual_stat_analysis == TRUE) { 
       # Calling to process_proteomics NADIA function when manual 
-      # selection of parameters option was true
+      # selection of parameters option is true
       processed_proteomics_data <- process_proteomics(
         preprocessing = preproc_spectronaut_data,
         export_dir = exporting_processed,
@@ -206,6 +218,7 @@ loading_spectronaut <- function(file_path,
         export_pca = export_pca_ms,
         verbose = verbose_process_proteomics
       )
+    }
     }
   }
   
