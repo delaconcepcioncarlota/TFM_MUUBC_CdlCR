@@ -34,6 +34,19 @@ This project aims to design a tool that automates the functional analysis of dif
 devtools::install_github("delaconcepcioncarlota/packagename")
 ```
 
+## Structure
+```
+PROA/
+├── DESCRIPTION
+├── NAMESPACE (Not yet)     
+└── R/
+    ├── loading_data
+        ├── loading_nadia.R
+        └── loading_spectronaut.R
+    ├── functional_analysis
+    └── processing_DEPs.R
+```
+
 ## Author
  
 ### **Carlota de la Concepción Ruiz**
