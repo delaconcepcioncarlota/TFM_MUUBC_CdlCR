@@ -30,8 +30,8 @@ loading_spectronaut <- function(file_path,
                                 
                                 export_dir = NULL, #For the whole process 
                                 
-                                agg_coverage_run, agg_coverage_global, agg_mw, 
-                                agg_cscore_runwise, timestamp_suffix, 
+                                agg_coverage_run_ms, agg_coverage_global_ms, agg_mw_ms, 
+                                agg_cscore_runwise_ms, timestamp_suffix_ms, 
                                 verbose_preprocess = FALSE, 
                                 
                                 #If not analyzed - the method selection will be automatic as default
@@ -173,6 +173,7 @@ loading_spectronaut <- function(file_path,
                     verbose = verbose_process_proteomics)
     }
     else if (manual_stat_analysis == TRUE) { 
+      
       # Calling to process_proteomics NADIA function when manual 
       # selection of parameters option is true
       processed_proteomics_data <- process_proteomics(
@@ -220,13 +221,13 @@ loading_spectronaut <- function(file_path,
       )
     }
     }
-  }
   
   
   ### FALTA TODA LA PARTE DE RE-ESTRUCTURAR EL SPECTRONAUT CON EL ANÁLISIS YA HECHO
   
   else {
-    preproc_spectronaut_data 
+    
+
     
   }
   
