@@ -20,7 +20,9 @@ This project aims to design a tool that automates the functional analysis of dif
 
 ## Workflow
 
-![Workflow of the functional analysis tool. [On development]{style="color:red"}](./pics/functional_analysis_workflow.png){#fig-generical-workflow}
+![](./pics/functional_analysis_workflow.png)
+
+*Figure 1. Workflow of the functional analysis tool.* $\color{red}{\textsf{On development}}$
 
 ## Installation
  
