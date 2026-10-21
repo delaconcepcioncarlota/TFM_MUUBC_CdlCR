@@ -147,7 +147,7 @@ loading_spectronaut <- function(spectronaut_path,
   
   gene_lookup <- split(map$To, map$From)
   # Collapsed with a ;
-  group_ids   <- strsplit(spectronaut_raw[[protein_col]], ";") 
+  group_ids   <- strsplit(spectronaut_raw$ProteinGroups, ";") 
   gene_names  <- vapply(group_ids, function(g) {
     genes <- unique(unlist(gene_lookup[g]))
     genes <- genes[!is.na(genes) & nzchar(genes)]
@@ -159,7 +159,7 @@ loading_spectronaut <- function(spectronaut_path,
   if (any(no_gene)) {
     warning(sum(no_gene), " protein group(s) could not be identified (no gene name ",
             "for any of their IDs): ",
-            show_ids(unique(spectronaut_raw[[protein_col]][no_gene])),
+            show_ids(unique(spectronaut_raw$ProteinGroups[no_gene])),
             call. = FALSE)
   }
   
@@ -179,7 +179,7 @@ loading_spectronaut <- function(spectronaut_path,
   #############################
   
   spectronaut_output <- data.frame(
-    Protein.IDs = spectronaut_raw[[protein_col]],
+    Protein.IDs = spectronaut_raw$ProteinGroups,
     Comparison  = spectronaut_raw$Comparison.group1.group2,
     Gene.Names  = gene_names,
     logFC       = spectronaut_raw$AVG.Log2.Ratio,
