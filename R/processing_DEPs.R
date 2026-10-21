@@ -3,7 +3,8 @@
 ################################################
 
 preprocesing_DEPs <- function (loaded_data,
-                               data_type = NULL
+                               data_type = NULL,
+                               
                                
 ){
   # Check that data type is given
