@@ -15,8 +15,18 @@ source("TFM_MUUBC_CdlCR/automatic_selection_NADIA_methods.R")
 
 
 ## Spectronaut output -> like-NADIA object
-loading_spectronaut <- function(spectronaut_path, file_format="tsv"){
-
+loading_spectronaut <- function(spectronaut_path, 
+                                filtered = FALSE,
+                                
+                                # To filter data when filtered is FALSE
+                                logFC = 1,
+                                Qval = 0.05,
+                                
+                                file_format = "tsv" 
+                                # FIX ME: cuando este acabada, poner csv u otros seps tb
+                                ){
+  valid_format="tsv"
+  
   #############################
   # CHECKING PATH AND EXTENSION
   #############################
@@ -58,7 +68,7 @@ loading_spectronaut <- function(spectronaut_path, file_format="tsv"){
     if (length(file_format) != 1) {
       stop("`file_format` must be a single value: 'nadia' or 'tsv'.", call. = FALSE)
     }
-    file_format <- match.arg(file_format, choices = valid_formats)
+    file_format <- match.arg(file_format, choices = valid_format)
     
     # Also must match the real extension of the file
     if (file_ext != file_format) {
@@ -66,5 +76,8 @@ loading_spectronaut <- function(spectronaut_path, file_format="tsv"){
            file_format, "'. Expected a .", file_format, " file.", call. = FALSE)
     }
   }
+  
+  spectronaut_raw = read.delim(spectronaut_path)
+  
   
 }
