@@ -14,16 +14,12 @@ library(NADIA)
 source("TFM_MUUBC_CdlCR/automatic_selection_NADIA_methods.R")
 
 
-## For spectronaut output -> to obtain a NADIA object
+## Spectronaut output -> like-NADIA object
 loading_spectronaut <- function(spectronaut_path, file_format="tsv"){
-  
-  # Check that file_format has length 1 (only one format allowed).
-  if (!missing(file_format) && length(file_format) != 1) {
-    stop("`file_format` must be a single value: 'nadia' or 'tsv'.", call. = FALSE)
-  }
-  
-  # Validate the file format argument ("tsv" by default)
-  file_format <- match.arg(file_format)
+
+  #############################
+  # CHECKING PATH AND EXTENSION
+  #############################
   
   # Check that the path exists
   if (!file.exists(spectronaut_path)) {
@@ -47,6 +43,28 @@ loading_spectronaut <- function(spectronaut_path, file_format="tsv"){
          file_format, "'. Expected a .", file_format, " file.", call. = FALSE)
   }
   
+  # Detect the real extension of the file and check that it is a valid one
+  file_ext <- tolower(tools::file_ext(nadia_path))
+  if (!file_ext %in% valid_formats) {
+    stop("The file extension (.", file_ext, ") is not supported. ",
+         "Expected one of: .", paste(valid_formats, collapse = ", ."), call. = FALSE)
+  }
   
+  if (is.null(file_format)) {
+    # No format declared - use the one detected from the file extension
+    file_format <- file_ext
+  } else {
+    # Format declared - must be a single valid value
+    if (length(file_format) != 1) {
+      stop("`file_format` must be a single value: 'nadia' or 'tsv'.", call. = FALSE)
+    }
+    file_format <- match.arg(file_format, choices = valid_formats)
+    
+    # Also must match the real extension of the file
+    if (file_ext != file_format) {
+      stop("The file extension (.", file_ext, ") does not match file_format = '",
+           file_format, "'. Expected a .", file_format, " file.", call. = FALSE)
+    }
+  }
   
 }
