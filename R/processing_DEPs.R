@@ -4,6 +4,7 @@
 
 preprocesing_DEPs <- function (loaded_data,
                                data_type = NULL,
+                               pattern_profiler = FALSE)
                                
                                
 ){
@@ -18,7 +19,7 @@ preprocesing_DEPs <- function (loaded_data,
   }
   # For Spectronaut DEPs
   if else (data_type == "Spectronaut"){
-    
+    DEPs_result = loaded_data
   }
 
   
