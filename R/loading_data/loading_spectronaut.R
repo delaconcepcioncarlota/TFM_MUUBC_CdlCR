@@ -15,7 +15,7 @@
 library(NADIA)
 library(UniProt.ws) #To obtain gene names 
 
-source("TFM_MUUBC_CdlCR/automatic_selection_NADIA_methods.R")
+#source("TFM_MUUBC_CdlCR/automatic_selection_NADIA_methods.R")
 
 
 ## Spectronaut output -> like-NADIA object
@@ -49,14 +49,7 @@ loading_spectronaut <- function(spectronaut_path,
   if (file.access(spectronaut_path, mode = 4) != 0) {
     stop("No read permission for: ", spectronaut_path, call. = FALSE)
   }
-  
-  # Check that the file extension matches the declared file_format
-  file_ext <- tolower(tools::file_ext(spectronaut_path))
-  if (file_ext != file_format) {
-    stop("The file extension (.", file_ext, ") does not match file_format = '",
-         file_format, "'. Expected a .", file_format, " file.", call. = FALSE)
-  }
-  
+
   # Detect the real extension of the file and check that it is a valid one
   file_ext <- tolower(tools::file_ext(spectronaut_path))
   if (!file_ext %in% valid_format) {
@@ -102,7 +95,7 @@ loading_spectronaut <- function(spectronaut_path,
   }
   
   # Check that the compulsory columns are present
-  required_cols <- c("ProteinGroups", "Comparison.group1.group2",
+  required_cols <- c("ProteinGroups", "Comparison..group1.group2.",
                      "AVG.Log2.Ratio", "Pvalue")
   missing_cols <- setdiff(required_cols, names(spectronaut_raw))
   if (length(missing_cols) > 0) {
@@ -181,17 +174,23 @@ loading_spectronaut <- function(spectronaut_path,
                                  spectronaut_raw$Comparison.group1.group2,
                                  FUN = function(p) p.adjust(p, method = "BH"))
   
-  # Creating the output dataframe  
+  #############################
+  # CREATING THE OUTPUT
+  #############################
+  
   spectronaut_output <- data.frame(
-    Protein.IDs = spectronaut_raw$ProteinGroups,
-    Comparison = spectronaut_raw$Comparison.group1.group2,
-    Gene.Names = gene_names,
-    logFC = spectronaut_raw$AVG.Log2.Ratio,
-    P.Value = spectronaut_raw$Pvalue,
-    adj.P.Val = spectronaut_raw$Qvalue,
-    Change = NULL
+    Protein.IDs = spectronaut_raw[[protein_col]],
+    Comparison  = spectronaut_raw$Comparison.group1.group2,
+    Gene.Names  = gene_names,
+    logFC       = spectronaut_raw$AVG.Log2.Ratio,
+    P.Value     = spectronaut_raw$Pvalue,
+    adj.P.Val   = spectronaut_raw$pValAdj
   )
-  spectronaut_output$Change <- get_change(spectronaut_output, logFC, adj.Pvalue)
+  
+  # Adding the Change column (Up / Down / No change) when data is not filtered
+  if (!filtered) {
+    spectronaut_output <- get_change(spectronaut_output, logFC, adj.Pvalue)
+  }
   
   return(spectronaut_output)
 }
