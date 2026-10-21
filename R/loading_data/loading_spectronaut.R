@@ -2,10 +2,13 @@
 
 # Loading Spectronaut DEPs input data
 
-# Checking presence of compulsory columns: Protein.IDs, Comparison, Gene.Names, 
-#                                          logFC, P.Value, adj.P.Val
+# Checking presence of compulsory columns: ProteinGroup, Comparison..group1.group2., 
+#                                          AVG.Log2.Ratio, Pvalue
+
+# FIX ME: poner que se pueda usar el Qvalue¿?
 
 # Column to be added: Change (Up/No Change/Down) depends on p-val threshold
+#                     Gene.Names 
 
 #####################################################################
 
@@ -78,19 +81,105 @@ loading_spectronaut <- function(spectronaut_path,
     }
   }
   
-  # Reading data
+  #############################
+  # CHECKING FILTERED ARGUMENT
+  #############################
+  
+  # filtered must be TRUE or FALSE
+  if (!is.logical(filtered) || length(filtered) != 1 || is.na(filtered)) {
+    stop("`filtered` must be TRUE or FALSE.", call. = FALSE)
+  }
+  
+  #############################
+  # READING DATA
+  #############################
+  
   spectronaut_raw <- read.delim(spectronaut_path)
   
-  # Obtaining Gene Names
+  # Check that the file has at least one row
+  if (nrow(spectronaut_raw) == 0) {
+    stop("The file contains no rows: ", spectronaut_path, call. = FALSE)
+  }
   
-  ids <- unique(unlist(strsplit(spectronaut_raw$Protein.Groups, ";")))
-  map <- mapUniProt(from = "UniProtKB_AC-ID", to = "Gene_Name", query = ids)
+  # Check that the compulsory columns are present
+  required_cols <- c("ProteinGroups", "Comparison.group1.group2",
+                     "AVG.Log2.Ratio", "Pvalue")
+  missing_cols <- setdiff(required_cols, names(spectronaut_raw))
+  if (length(missing_cols) > 0) {
+    stop("Missing compulsory column(s): ", paste(missing_cols, collapse = ", "),
+         ". Columns found in the file: ", paste(names(spectronaut_raw), collapse = ", "),
+         call. = FALSE)
+  }
   
-  gene_names = #LLAMADA A PAQUETE QUE DEVUELVA GENE NAMES A PARTIR DE PROTIEN GROUPS
-    
-  # P-value adjustment for homogeneous column names and data treatment  
-  warning("P value is being adjusted")
-  spectronaut_raw$pValAdj <- p.adjust(spectronaut_raw$Pvalue, method = "BH")  
+  # Check that the numeric columns were read as numeric
+  numeric_cols <- c("AVG.Log2.Ratio", "Pvalue")
+  not_numeric <- numeric_cols[!vapply(spectronaut_raw[numeric_cols],
+                                      is.numeric, logical(1))]
+  if (length(not_numeric) > 0) { # If all are FALSE
+    stop("Column(s) not read as numeric: ", paste(not_numeric, collapse = ", "),
+         ". Check the decimal separator and non-numeric values in the file.",
+         call. = FALSE)
+  }
+  
+  #############################
+  # OBTAINING GENE NAMES
+  #############################
+  
+  # To print long ID lists in a warning 
+  show_ids <- function(x, n = 20) { # Shows just 20 and indicates how much more
+    if (length(x) > n) {
+      paste0(paste(x[seq_len(n)], collapse = ", "), ", ... (+", length(x) - n, " more)")
+    } else {
+      paste(x, collapse = ", ")
+    }
+  }
+  
+  ids <- unique(unlist(strsplit(spectronaut_raw$ProteinGroups, ";")))
+  
+  # Map IDs to gene names and muffling the mapUniProt warnings
+  map <- withCallingHandlers(
+    UniProt.ws::mapUniProt(from = "UniProtKB_AC-ID", to = "Gene_Name", query = ids),
+    warning = function(w) invokeRestart("muffleWarning")
+  )
+  
+  # Individual IDs that could not be mapped
+  unmapped_ids <- setdiff(ids, map$From)
+  if (length(unmapped_ids) > 0) {
+    warning(length(unmapped_ids), " ID(s) not mapped: ", show_ids(unmapped_ids),
+            call. = FALSE)
+  }
+  
+
+  # Saving all gene names of each protein group
+  
+  gene_lookup <- split(map$To, map$From)
+  # Collapsed with a ;
+  group_ids   <- strsplit(spectronaut_raw[[protein_col]], ";") 
+  gene_names  <- vapply(group_ids, function(g) {
+    genes <- unique(unlist(gene_lookup[g]))
+    genes <- genes[!is.na(genes) & nzchar(genes)]
+    if (length(genes) == 0) NA_character_ else paste(genes, collapse = ";")
+  }, character(1))
+  
+  # Protein groups that could not be identified (none of the IDs has a gene name)
+  no_gene <- is.na(gene_names)
+  if (any(no_gene)) {
+    warning(sum(no_gene), " protein group(s) could not be identified (no gene name ",
+            "for any of their IDs): ",
+            show_ids(unique(spectronaut_raw[[protein_col]][no_gene])),
+            call. = FALSE)
+  }
+  
+  
+  #############################
+  # P-VALUE ADJUSTMENT
+  #############################
+  
+  # BH adjustment done separately within each comparison
+  warning("P value is being adjusted", call. = FALSE)
+  spectronaut_raw$pValAdj <- ave(spectronaut_raw$Pvalue,
+                                 spectronaut_raw$Comparison.group1.group2,
+                                 FUN = function(p) p.adjust(p, method = "BH"))
   
   # Creating the output dataframe  
   spectronaut_output <- data.frame(
