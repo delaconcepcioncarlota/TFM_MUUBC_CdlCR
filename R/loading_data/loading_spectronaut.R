@@ -171,7 +171,7 @@ loading_spectronaut <- function(spectronaut_path,
   # BH adjustment done separately within each comparison
   warning("P value is being adjusted", call. = FALSE)
   spectronaut_raw$pValAdj <- ave(spectronaut_raw$Pvalue,
-                                 spectronaut_raw$Comparison.group1.group2,
+                                 spectronaut_raw$Comparison..group1.group2.,
                                  FUN = function(p) p.adjust(p, method = "BH"))
   
   #############################
@@ -180,7 +180,7 @@ loading_spectronaut <- function(spectronaut_path,
   
   spectronaut_output <- data.frame(
     Protein.IDs = spectronaut_raw$ProteinGroups,
-    Comparison  = spectronaut_raw$Comparison.group1.group2,
+    Comparison  = spectronaut_raw$Comparison..group1.group2.,
     Gene.Names  = gene_names,
     logFC       = spectronaut_raw$AVG.Log2.Ratio,
     P.Value     = spectronaut_raw$Pvalue,
@@ -194,3 +194,4 @@ loading_spectronaut <- function(spectronaut_path,
   
   return(spectronaut_output)
 }
+
