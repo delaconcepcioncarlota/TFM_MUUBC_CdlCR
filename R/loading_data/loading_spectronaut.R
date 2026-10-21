@@ -10,6 +10,7 @@
 #####################################################################
 
 library(NADIA)
+library(UniProt.ws) #To obtain gene names 
 
 source("TFM_MUUBC_CdlCR/automatic_selection_NADIA_methods.R")
 
@@ -20,12 +21,12 @@ loading_spectronaut <- function(spectronaut_path,
                                 
                                 # To filter data when filtered is FALSE
                                 logFC = 1,
-                                Qval = 0.05,
+                                adj.Pvalue = 0.05,
                                 
-                                file_format = "tsv" 
+                                file_format = NULL
                                 # FIX ME: cuando este acabada, poner csv u otros seps tb
                                 ){
-  valid_format="tsv"
+  valid_format="tsv" # FIX ME: si se ponen más -> valid_formats
   
   #############################
   # CHECKING PATH AND EXTENSION
@@ -54,10 +55,10 @@ loading_spectronaut <- function(spectronaut_path,
   }
   
   # Detect the real extension of the file and check that it is a valid one
-  file_ext <- tolower(tools::file_ext(nadia_path))
-  if (!file_ext %in% valid_formats) {
+  file_ext <- tolower(tools::file_ext(spectronaut_path))
+  if (!file_ext %in% valid_format) {
     stop("The file extension (.", file_ext, ") is not supported. ",
-         "Expected one of: .", paste(valid_formats, collapse = ", ."), call. = FALSE)
+         "Expected one of: .", paste(valid_format, collapse = ", ."), call. = FALSE)
   }
   
   if (is.null(file_format)) {
@@ -66,7 +67,7 @@ loading_spectronaut <- function(spectronaut_path,
   } else {
     # Format declared - must be a single valid value
     if (length(file_format) != 1) {
-      stop("`file_format` must be a single value: 'nadia' or 'tsv'.", call. = FALSE)
+      stop("`file_format` must be a single value: 'tsv'.", call. = FALSE)
     }
     file_format <- match.arg(file_format, choices = valid_format)
     
@@ -77,9 +78,31 @@ loading_spectronaut <- function(spectronaut_path,
     }
   }
   
-  spectronaut_raw = read.delim(spectronaut_path)
+  # Reading data
+  spectronaut_raw <- read.delim(spectronaut_path)
   
+  # Obtaining Gene Names
   
+  ids <- unique(unlist(strsplit(spectronaut_raw$Protein.Groups, ";")))
+  map <- mapUniProt(from = "UniProtKB_AC-ID", to = "Gene_Name", query = ids)
   
+  gene_names = #LLAMADA A PAQUETE QUE DEVUELVA GENE NAMES A PARTIR DE PROTIEN GROUPS
+    
+  # P-value adjustment for homogeneous column names and data treatment  
+  warning("P value is being adjusted")
+  spectronaut_raw$pValAdj <- p.adjust(spectronaut_raw$Pvalue, method = "BH")  
   
+  # Creating the output dataframe  
+  spectronaut_output <- data.frame(
+    Protein.IDs = spectronaut_raw$ProteinGroups,
+    Comparison = spectronaut_raw$Comparison.group1.group2,
+    Gene.Names = gene_names,
+    logFC = spectronaut_raw$AVG.Log2.Ratio,
+    P.Value = spectronaut_raw$Pvalue,
+    adj.P.Val = spectronaut_raw$Qvalue,
+    Change = NULL
+  )
+  spectronaut_output$Change <- get_change(spectronaut_output, logFC, adj.Pvalue)
+  
+  return(spectronaut_output)
 }
