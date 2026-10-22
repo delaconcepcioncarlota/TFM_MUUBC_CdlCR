@@ -1,0 +1,11 @@
+Quiero hacer las funciones (ya documentadas) de get_TERM2NAME y get_TERM2GENE. Modifica el .R de get_geneset
+
+Quiero que sean funciones básicas, la estructura será la siguiente y quiero que me cambies el archivo msigdbr_species_routes.pptx y que el flujo que aparezca sea el siguiente:
+
+para la función get_TERM2GENE, los argumentos de entrada serán los que me diste para get_geneset pero con ligeros cambios, ahora, las posibles entradas de source son file o database, database as default será MSigDb (aunque el usuario puede indicar babelgene). 
+
+Dado que una de las opciones de source es file, en función de la extensión del formato de entrada, se usará un read.csv o un read.delim (añade un parámetro que sea el delimitador que solo se lea cuando source="file" y se use para determinar si es read.csv o read.csv2 o read.delim o read.delim2). Además se comprobará que los headers sean term y gene (case.insensitive pero se pondrán en mayusculas en caso de que no lo estén), tambien se comprobará que el orden de los headers es TERM y GENE y si no es así, se reordenaran.
+
+Por otro lado, para la opcion de source db, si no se modifica el argumento database, se probara a buscar el db_species in msigdbr_species(), si está presente, se pone un message(The MSigDB is going to be use). Si no es verdadero, se pondrá un mensaje de que el db_species no aparece en la DB de MSigDB de manera que se usará la db de babelgene para obtener los ortólogos en humano y ya obtener los term2gene. 
+
+En caso de que source=database y database=babelgene, se
