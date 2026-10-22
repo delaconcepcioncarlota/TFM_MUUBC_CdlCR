@@ -45,7 +45,8 @@
 #' @return A data frame with columns `term` and `gene`. Provenance is stored in
 #'   attr(x, "geneset_info").
 #' @export
-get_geneset <- function(source = c("msigdbr", "file", "orthologs"),
+# FIX ME: CORREGIR PARA QUE NO SIEMPRE LLAME A MSigDB Y PODER LLAMAR A KEGG o lo que sea
+get_geneset <- function(source = c("file","dataset"),
                         species = "Homo sapiens",
                         db_species = "HS",
                         collection = NULL,
