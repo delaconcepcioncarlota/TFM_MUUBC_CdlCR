@@ -15,8 +15,11 @@ preprocesing_DEPs <- function (loaded_data,
   # For NADIA DEPs, it will be extracted from DEPs
   if (data_type == "NADIA"){
     DEPs_result = loaded_data$DEPs_results
-    if (pattern_profiler == TRUE){
-      DEPs_result$PatternProfiler <- loaded_data$DEPs_results
+    if (pattern_profiler == TRUE && pattern_profiler %in% names(loaded_data)){
+      DEPs_result$PatternProfiler <- loaded_data$pattern_profiler
+    }
+    else{
+      stop("The loaded data has not the pattern profile carried out")
     }
   }
   
