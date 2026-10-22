@@ -198,8 +198,8 @@ loading_spectronaut <- function(spectronaut_path,
   # Warn about the names that have been modified
   changed <- original != fixed
   if (any(changed)) {
-    warning(sum(changed), " comparison name(s) modified to be valid R names: ",
-            show_ids(paste0(original[changed], " -> ", fixed[changed])),
+    warning(sum(changed), " comparison name(s) modified to be valid R names:\n",
+            show_ids(paste0(original[changed], " -> ", fixed[changed]), sep = "\n"),
             call. = FALSE)
   }
   
