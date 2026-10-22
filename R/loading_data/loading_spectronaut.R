@@ -79,7 +79,7 @@ loading_spectronaut <- function(spectronaut_path,
   # CHECKING FILTERED ARGUMENT
   #############################
   
-  # filtered must be TRUE or FALSE
+  # Filtered must be TRUE or FALSE
   if (!is.logical(filtered) || length(filtered) != 1 || is.na(filtered)) {
     stop("`filtered` must be TRUE or FALSE.", call. = FALSE)
   }
@@ -115,6 +115,7 @@ loading_spectronaut <- function(spectronaut_path,
          call. = FALSE)
   }
   
+
   #############################
   # OBTAINING GENE NAMES
   #############################
@@ -174,6 +175,36 @@ loading_spectronaut <- function(spectronaut_path,
   spectronaut_raw$pValAdj <- ave(spectronaut_raw$Pvalue,
                                  spectronaut_raw$Comparison..group1.group2.,
                                  FUN = function(p) p.adjust(p, method = "BH"))
+  
+  #############################
+  # COMPARISONS FORMAT
+  ############################
+  
+  comparisons <- as.character(spectronaut_raw$Comparison..group1.group2.)
+  
+  # Check that there are no missing or empty comparison names
+  if (anyNA(comparisons) || any(!nzchar(comparisons))) {
+    stop("The comparison column contains missing or empty values.", call. = FALSE)
+  }
+  
+  original <- unique(comparisons)
+  
+  # Names starting with a number, a dot followed by a number, or an underscore
+  # get the prefix "C."
+  fixed <- ifelse(grepl("^(\\.[0-9]|[0-9]|_)", original),
+                  paste0("C.", original),
+                  original)
+  
+  # Warn about the names that have been modified
+  changed <- original != fixed
+  if (any(changed)) {
+    warning(sum(changed), " comparison name(s) modified to be valid R names: ",
+            show_ids(paste0(original[changed], " -> ", fixed[changed])),
+            call. = FALSE)
+  }
+  
+  # Apply the new names to every row
+  spectronaut_raw$Comparison..group1.group2. <- fixed[match(comparisons, original)]
   
   #############################
   # CREATING THE OUTPUT
