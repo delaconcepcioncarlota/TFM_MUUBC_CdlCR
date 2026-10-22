@@ -15,6 +15,7 @@
 library(NADIA)
 library(UniProt.ws) #To obtain gene names 
 
+source("./R/loading_data/loading_data_generic_functions.R")
 #source("TFM_MUUBC_CdlCR/automatic_selection_NADIA_methods.R")
 
 
