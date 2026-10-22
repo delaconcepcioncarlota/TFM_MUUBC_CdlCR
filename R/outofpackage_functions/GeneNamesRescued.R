@@ -22,7 +22,7 @@ packageVersion("org.Hs.eg.db")
 
 in_db <- acc %in% keys(org.Hs.eg.db, keytype = "UNIPROT")
 cat("Accessions present in org.Hs.eg.db:", sum(in_db), "of", length(acc), "\n")
-
+    
 map_org <- setNames(rep(NA_character_, length(acc)), acc)
 map_org[acc[in_db]] <- AnnotationDbi::mapIds(
   org.Hs.eg.db, keys = acc[in_db], keytype = "UNIPROT",
