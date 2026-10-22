@@ -18,7 +18,7 @@ Imports:
     dplyr,
     clusterProfiler,
     AnnotationDbi,
-    org.Hs.eg.db,
+    UniProt.ws,
     STRINGdb,
     ggplot2,
     rmarkdown
