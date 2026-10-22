@@ -1,3 +1,6 @@
+#######################
+#GETTING CHANGE COLUMN
+#######################
 get_change <- function(data, logFC, adj.Pvalue){
   
   ###########################
@@ -63,4 +66,16 @@ get_change <- function(data, logFC, adj.Pvalue){
   data$Change[is_sig & is_down] <- "Down"
   
   return(data)
+}
+
+#######################
+# SHOWING IDs
+#######################
+
+show_ids <- function(x, n = 20, sep = ", ") {
+  if (length(x) > n) {
+    paste0(paste(x[seq_len(n)], collapse = sep), sep, "... (+", length(x) - n, " more)")
+  } else {
+    paste(x, collapse = sep)
+  }
 }
