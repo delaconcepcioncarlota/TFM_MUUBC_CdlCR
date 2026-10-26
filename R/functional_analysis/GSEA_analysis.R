@@ -21,7 +21,7 @@ GSEA_analysis <- function (DEPs_list,
   
   if(ranked!=TRUE){
     
-    if (ranking_method not %in% c("logFC", "P.Value", "adj.P.Val", "signed_Pval")){
+    if (!(ranking_method %in% c("logFC", "P.Value", "adj.P.Val", "signed_Pval"))){
       stop(ranking_method, "not in logFC, P.Value, adj.P.Val, signed_Pval")
     }
     
@@ -33,7 +33,7 @@ GSEA_analysis <- function (DEPs_list,
     TERM2GENE = TERM2GENE,
     TERM2NAME = TERM2NAME,
     
-    
   )
+  analysis
 }
 
