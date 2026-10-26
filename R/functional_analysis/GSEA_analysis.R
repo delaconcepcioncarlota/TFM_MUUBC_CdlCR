@@ -1,17 +1,39 @@
-##########################
-
-#Functional analysis GSEA
+#' GSEA_analysis.R
 
 
-## Must be loaded all proteins indentified, not just the differentials
+#' @param DEPs_list Diferentially expressed proteins
+#' @param TERM2GENE Dataset of genes associated to specific terms (KEGG, GO...) 
+#' @param TERM2NAME Dataset of genes associated t 
+#' @param comparison comparison on whch the GSEA will be carry out 
+#' @param ranked Specify if DEPs_results is already ranked or not. TRUE as default
+#' @param ranking_method Column values used to rank the data if ranked is false
 
-## Value to rank (logFC * -log_10(p-val))
 
-##########################
 
 # GSEA_analysis <- clusterProfiler::GSEA()
-
-GSEA_analysis <- function (DEPs_results,
-                           ranking_method = "logFC",
-                           GSON = DEPs_result)
+#' @export
+GSEA_analysis <- function (DEPs_list,
+                           TERM2GENE = NULL,
+                           TERM2NAME = NULL, 
+                           comparison = NULL,
+                           ranked = TRUE,
+                           ranking_method = "logFC"){
+  
+  if(ranked!=TRUE){
+    
+    if (ranking_method not %in% c("logFC", "P.Value", "adj.P.Val", "signed_Pval")){
+      stop(ranking_method, "not in logFC, P.Value, adj.P.Val, signed_Pval")
+    }
+    
+    tmp_ranking <- get_gene_ranking(DEPs_list, comparison = comparison, ranking_method = ranking_method)
+    DEPs_list <- tmp_ranking$raking
+  }
+  analysis <-clusterProfiler::GSEA(
+    geneList = DEPs_list$Gene.Name,
+    TERM2GENE = TERM2GENE,
+    TERM2NAME = TERM2NAME,
+    
+    
+  )
+}
 
