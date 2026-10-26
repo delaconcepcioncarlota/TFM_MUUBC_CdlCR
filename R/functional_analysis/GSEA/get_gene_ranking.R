@@ -34,7 +34,7 @@
 #' warning is issued, because sorting such scores in decreasing order does not
 #' separate up- and down-regulated genes.
 #'
-#' @param df Data frame with the results of all comparisons, one row per protein
+#' @param genes_df Data frame with the results of all comparisons, one row per protein
 #'   (or protein group) and comparison. It must contain the columns
 #'   `Comparison`, the one named in `gene_col` and those needed by
 #'   `ranking_method`.
@@ -50,7 +50,7 @@
 #' @param repeated_genes Which score is kept when a gene is repeated within a
 #'   comparison: `"MAX"` (default, the highest score) or `"MIN"` (the lowest
 #'   score).
-#' @param gene_col Name of the column of `df` with the gene names (default
+#' @param gene_col Name of the column of `genes_df` with the gene names (default
 #'   `"Gene.Names"`).
 #' @param names_sep Separator between gene names inside one row (default `";"`).
 #'
@@ -66,7 +66,7 @@
 #'   }
 #'
 #' @examples
-#' df <- data.frame(
+#' genes_df <- data.frame(
 #'   Comparison = rep(c("B_vs_A", "C_vs_A"), each = 5),
 #'   Gene.Names = rep(c("G1", "G2;G3", "G4", "", "G1"), 2),
 #'   logFC      = c(1.2, -0.8, 0.3, 2.0, 0.5, -1.1, 0.9, 0.4, 1.5, -0.2),
@@ -76,17 +76,17 @@
 #' )
 #' # All comparisons, ranked by -log10(adj.P.Val) * logFC. G1 is repeated in each
 #' # comparison: a warning is issued and its highest score is kept.
-#' res <- get_gene_ranking(df, ranking_method = "signed_Pval", multi_gene = "first")
+#' res <- get_gene_ranking(genes_df, ranking_method = "signed_Pval", multi_gene = "first")
 #' names(res)
 #' res[["B_vs_A"]]$ranking
 #' res[["B_vs_A"]]$ranking_info
 #'
 #' # One comparison, one entry per gene of "G2;G3", lowest score for repeated genes
-#' get_gene_ranking(df, ranking_method = "logFC", comparison = "C_vs_A",
+#' get_gene_ranking(genes_df, ranking_method = "logFC", comparison = "C_vs_A",
 #'                  multi_gene = "split", repeated_genes = "MIN")
 #'
 #' @export
-get_gene_ranking <- function(df,
+get_gene_ranking <- function(genes_df,
                              ranking_method = c("logFC", "P.Value", "adj.P.Val", "signed_Pval"),
                              comparison = NULL,
                              multi_gene = c("ask", "first", "split"),
@@ -99,51 +99,52 @@ get_gene_ranking <- function(df,
   #############
   
   # Check the arguments, the columns needed for the chosen score and their type.
-  if (!is.data.frame(df)) stop("`df` must be a data frame.", call. = FALSE)
+  if (!is.data.frame(genes_df)) stop("`df` must be a data frame.", call. = FALSE)
+  
   ranking_method <- match.arg(ranking_method)
   repeated_genes <- match.arg(toupper(repeated_genes), c("MAX", "MIN"))
   multi_gene     <- match.arg(multi_gene)
   comparison_col <- "Comparison"
   needed <- switch(ranking_method, signed_Pval = c("logFC", "adj.P.Val"), ranking_method)
-  missing_cols <- setdiff(c(comparison_col, gene_col, needed), names(df))
+  missing_cols <- setdiff(c(comparison_col, gene_col, needed), names(genes_df))
+  
   if (length(missing_cols) > 0) {
-    stop("Column(s) not found in `df`: ", paste(missing_cols, collapse = ", "), call. = FALSE)
+    stop("Column(s) not found in genes_df ", paste(missing_cols, collapse = ", "), call. = FALSE)
   }
-  not_numeric <- needed[!vapply(df[needed], is.numeric, logical(1))]
+  not_numeric <- needed[!vapply(genes_df[needed], is.numeric, logical(1))]
+  
   if (length(not_numeric) > 0) {
     stop("Column(s) must be numeric: ", paste(not_numeric, collapse = ", "), call. = FALSE)
   }
   
-  # Choose the comparisons: all by default; otherwise check each one is written as
-  # in the column `Comparison` and suggest the closest name if it is not.
-  available <- unique(as.character(df[[comparison_col]]))
-  available <- available[!is.na(available)]
+  ##############################
+  # COMPARISONS SELECTED(OR ALL)
+  ##############################
+  
+  available <- unique(as.character(genes_df[[comparison_col]]))
+  available <- available[!is.na(available)] 
   if (is.null(comparison)) {
-    comparison <- available
+    comparison <- available # All by default
   } else {
-    if (!is.character(comparison)) stop("`comparison` must be a character vector or NULL.", call. = FALSE)
+    # Check each one is written as in the column Comparison
+    if (!is.character(comparison)) stop("Comparisons must be a character vector or NULL.", call. = FALSE)
     comparison <- unique(comparison)
     unknown <- setdiff(comparison, available)
     if (length(unknown) > 0) {
-      hints <- vapply(unknown, function(u) {
-        close <- agrep(u, available, value = TRUE, max.distance = 0.2)
-        if (length(close) > 0) paste0("'", u, "' (did you mean '", close[1], "'?)") else paste0("'", u, "'")
-      }, character(1))
-      stop("Comparison(s) not found in `", comparison_col, "`: ", paste(hints, collapse = ", "),
-           ". Available: ", paste0("'", available, "'", collapse = ", "), call. = FALSE)
+      stop("Some comparisons are not found in Comparison column, Availabel comparisons are", paste0("'", available, "'", collapse = ", "), call. = FALSE)
     }
   }
-  if (length(comparison) == 0) stop("No comparison found in `df`.", call. = FALSE)
+  if (length(comparison) == 0) stop("No comparison found in genes_df", call. = FALSE)
   
   # Decide once, for all the selected comparisons, how to handle rows with several
   # gene names (it asks the user only if multi_gene = "ask" and there are such rows).
-  in_scope   <- df[[comparison_col]] %in% comparison
-  multi_gene <- .resolve_multi_gene(as.character(df[[gene_col]][in_scope]), multi_gene, names_sep)
+  in_scope   <- genes_df[[comparison_col]] %in% comparison
+  multi_gene <- .resolve_multi_gene(as.character(genes_df[[gene_col]][in_scope]), multi_gene, names_sep)
   
   # Create the column with the signed score (only for ranking_method = "signed_Pval").
   # pmax() sets a minimum value so that an adj.P.Val of exactly 0 does not give Inf.
   if (ranking_method == "signed_Pval") {
-    df$signed_Pval <- -log10(pmax(df$adj.P.Val, .Machine$double.xmin)) * df$logFC
+    genes_df$signed_Pval <- -log10(pmax(genes_df$adj.P.Val, .Machine$double.xmin)) * genes_df$logFC
   }
   
   # Rank each comparison separately.
@@ -152,7 +153,7 @@ get_gene_ranking <- function(df,
   for (cmp in comparison) {
     
     # Rows of this comparison, with their score and gene names.
-    d     <- df[df[[comparison_col]] %in% cmp, , drop = FALSE]
+    d     <- genes_df[genes_df[[comparison_col]] %in% cmp, , drop = FALSE]
     score <- d[[ranking_method]]
     genes <- as.character(d[[gene_col]])
     
