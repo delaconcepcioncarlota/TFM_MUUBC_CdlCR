@@ -60,10 +60,10 @@ get_kegg_geneset <- function(organism = NULL,
     stop("Give `organism` (scientific name) or `organism_code`.", call. = FALSE)
   }
   
-  # 1. organism -> KEGG code
+  # 1. Organism -> KEGG code
   org_code <- .kg_resolve_code(organism, organism_code, organism_table)
   
-  # 2. pathway-gene links and pathway names
+  # 2. Pathway-gene links and pathway names
   t2g <- NULL
   t2n <- NULL
   path_source <- character(0)
@@ -125,7 +125,7 @@ get_kegg_geneset <- function(organism = NULL,
   out
 }
 
-# ---- internal helpers -------------------------------------------------------
+# ---- Internal helpers -------------------------------------------------------
 
 .kg_pkg_version <- function(pkg) {
   if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else NA_character_
@@ -168,7 +168,7 @@ get_kegg_geneset <- function(organism = NULL,
                     stringsAsFactors = FALSE, header = FALSE, fill = TRUE)
 }
 
-# which of the two columns holds the pathway IDs (e.g. "path:mmu00010" or "mmu00010")
+# Which of the two columns holds the pathway IDs (e.g. "path:mmu00010" or "mmu00010")
 .kg_orient <- function(df, what) {
   if (ncol(df) < 2) stop("`", what, "` needs at least two columns.", call. = FALSE)
   a <- as.character(df[[1]]); b <- as.character(df[[2]])
@@ -312,3 +312,4 @@ get_kegg_geneset <- function(organism = NULL,
   }
   out
 }
+
