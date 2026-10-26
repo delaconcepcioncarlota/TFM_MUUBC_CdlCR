@@ -4,7 +4,7 @@
 #' Builds the named, sorted vector of genes that GSEA needs (`geneList`) from the
 #' table of differential results of one comparison. The genes are ordered
 #' **only by the values of the column given in `ranking_method`**, from the
-#' highest to the lowest value.
+#' highest to the lowest value (descending order).
 #'
 #' @details
 #' The function works in four steps:
@@ -33,17 +33,19 @@
 #' @param df Data frame with the rows of ONE comparison. It must contain the
 #'   column named in `gene_col` and the column named in `ranking_method`.
 #' @param ranking_method Name of the numeric column of `df` used to order the
-#'   genes (default `"logFC"`).
-#' @param gene_col Name of the column of `df` with the gene names (default
-#'   `"Gene.Names"`).
+#'   genes (`signed_logFC` computes the -log10(adj.P.Val)*logFC).
+#' @param comparison Specific comparison. If nothing is indicated (NULL as default), 
+#'    all comparisons will be ranked.
 #' @param multi_gene How to handle rows with several gene names: `"ask"`
 #'   (default), `"first"` or `"split"`. When calling the function repeatedly
 #'   (for example, once per comparison) give `"first"` or `"split"` explicitly,
 #'   so that the question is not repeated.
-#' @param sep Separator between gene names inside one row (default `";"`).
+#' @param gene_col Name of the column of `df` with the gene names (default
+#'   `"Gene.Names"`).
+#' @param names_sep Separator between gene names inside one row (default `";"`).
 #'
-#' @return A named numeric vector (names = genes) sorted in decreasing order of
-#'   `ranking_method`. It carries the attribute `"ranking_info"`, a list with the
+#' @return A list for each ranked comparison with gene names sorted in decreasing order of
+#'   `ranking_method`. Every input data is returned ordered. Each list object, get a list with two objects. The ordered data and the attribute `"ranking_info"`, which s a list with the
 #'   number of input rows, rows excluded, rows with several gene names, the
 #'   `multi_gene` option used, duplicated genes dropped, genes in the ranking and
 #'   the column used for ordering.
@@ -62,10 +64,12 @@
 #'
 #' @export
 get_gene_ranking <- function(df,
-                             ranking_method = "logFC",
-                             gene_col = "Gene.Names",
+                             ranking_method = c("logFC","P.Value","adj.P.Val","signed_logFC"),
+                             comparison = NULL,
                              multi_gene = c("ask", "first", "split"),
-                             sep = ";") {
+                             gene_col = "Gene.Names",                             
+                             names_sep = ";") {
+  
   # Comprueba que `df` sea una tabla (data frame); si no, se detiene con un error
   if (!is.data.frame(df)) stop("`df` must be a data frame.", call. = FALSE)
   # Comprueba que `ranking_method` sea un único texto (el nombre de una columna)
