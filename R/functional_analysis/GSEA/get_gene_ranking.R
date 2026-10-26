@@ -94,9 +94,9 @@ get_gene_ranking <- function(genes_df,
                              gene_col = "Gene.Names",
                              names_sep = ";") {
   
-  #############
-  # Ranking genes
-  #############
+  #####################
+  # CHECKING ARGUMENTS
+  #####################
   
   # Check the arguments, the columns needed for the chosen score and their type.
   if (!is.data.frame(genes_df)) stop("`df` must be a data frame.", call. = FALSE)
@@ -215,7 +215,7 @@ get_gene_ranking <- function(genes_df,
   }
   
   #############
-  # Output objects
+  # OUTPUT OBJECTS
   #############
   
   # One element per comparison, named after it, with its ranking and its information.
