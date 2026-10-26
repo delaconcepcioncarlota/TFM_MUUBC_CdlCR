@@ -14,7 +14,9 @@
 #
 # TESTED: the logic of every step with stand-in data (organism table, link/list
 # data frames, a fake converter) and the error paths.
-# NOT TESTED against the real services/packages (download_KEGG, bitr_kegg,
+# NOT TESTED against the real services/packages (
+# download_KEGG: https://rest.kegg.jp/link/hsa/pathway
+# bitr_kegg: https://rest.kegg.jp/conv/uniprot/hsa
 # UniProt.ws, search_kegg_organism could not be used where this was written).
 # Assumptions to check on your side are marked "ASSUMPTION".
 #
