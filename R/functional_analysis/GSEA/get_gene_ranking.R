@@ -45,7 +45,7 @@
 #' @param names_sep Separator between gene names inside one row (default `";"`).
 #'
 #' @return A list for each ranked comparison with gene names sorted in decreasing order of
-#'   `ranking_method`. Every input data is returned ordered. Each list object, get a list with two objects. The ordered data and the attribute `"ranking_info"`, which s a list with the
+#'   `ranking_method`. Every input data is returned ordered. Each list object, get a list with two objects. The ordered data and the attribute , which s a list with the
 #'   number of input rows, rows excluded, rows with several gene names, the
 #'   `multi_gene` option used, duplicated genes dropped, genes in the ranking and
 #'   the column used for ordering.
@@ -64,7 +64,7 @@
 #'
 #' @export
 get_gene_ranking <- function(df,
-                             ranking_method = c("logFC","P.Value","adj.P.Val","signed_logFC"),
+                             ranking_method = c("logFC","P.Value","adj.P.Val","signed_Pval"),
                              comparison = NULL,
                              multi_gene = c("ask", "first", "split"),
                              gene_col = "Gene.Names",                             
@@ -130,7 +130,7 @@ get_gene_ranking <- function(df,
   # Ordena de mayor a menor valor absoluto, para que la primera aparición de cada gen sea la que se conserva
   score <- score[order(abs(score), decreasing = TRUE)]
   # Cuenta cuántas apariciones repetidas se van a descartar
-  n_dup <- sum(duplicated(names(score)))
+  n_dup <- sum(duplicated(names(score))) 
   # Elimina las apariciones repetidas, dejando una por gen
   score <- score[!duplicated(names(score))]
 
