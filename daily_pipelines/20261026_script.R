@@ -1,7 +1,7 @@
 # 20261026 script
 # First run every functions
 
-setdw("C:\Users\Proteomica\Desktop\TFM_Carlota\TFM_MUUBC_CdlCR")
+setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
 
 #Loading spectronaut
 
