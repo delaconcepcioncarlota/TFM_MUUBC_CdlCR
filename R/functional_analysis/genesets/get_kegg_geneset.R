@@ -24,9 +24,9 @@
 
 #' Get KEGG pathways as TERM2GENE for a given organism
 #'
-#' @param organism Scientific name, e.g. "Mus musculus". Ignored if
+#' @param organism Scientific name, e.g. "Homo sapiens". Ignored if
 #'   `organism_code` is given.
-#' @param organism_code KEGG organism code (e.g. "mmu"). Skips the name lookup.
+#' @param organism_code KEGG organism code (e.g. "hsa"). Skips the name lookup.
 #' @param organism_table Optional data frame with columns `kegg_code` and
 #'   `scientific_name` to use instead of clusterProfiler's bundled table
 #'   (e.g. one built from a downloaded KEGG organism list).
@@ -47,7 +47,7 @@
 #' @param verbose Print a summary.
 #' @export
 get_kegg_geneset <- function(organism = NULL,
-                             organism_code = NULL,
+                             organism_code = NULL, # KEGG code
                              organism_table = NULL,
                              kegg_link = NULL,
                              kegg_list = NULL,
@@ -56,6 +56,10 @@ get_kegg_geneset <- function(organism = NULL,
                              converter = NULL,
                              batch_size = 500,
                              verbose = TRUE) {
+  ####################
+  # CHECKING ARGUMENTS
+  ####################
+  
   id_type     <- match.arg(id_type)
   conv_method <- match.arg(conv_method)
   if (is.null(organism) && is.null(organism_code)) {
