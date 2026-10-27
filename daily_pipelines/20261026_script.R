@@ -2,6 +2,8 @@
 # First run every functions
 
 setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
+source("./R/plots/pathways_graphs.R")
+source("./R/plots/kegg_pathway_db.R")
 
 #Loading spectronaut
 
@@ -41,7 +43,20 @@ GSEA_MTA <- GSEA_analysis(spectronaut_orderer, TERM2GENE = human_KEGG, TERM2NAME
 # Date: 27/10/2026
 # To visualize the enrichment KEGG pathways
 
-tabla <- as.data.frame(GSEA_MTA)[, c("Description", "NES", "p.adjust")]
+tabla <- as.data.frame(GSEA_MTA)[, c("ID", "Description", "NES", "p.adjust")]
 tabla <- tabla[order(tabla$NES, decreasing = TRUE), ]
 knitr::kable(tabla, digits = 3, row.names = FALSE, caption = "GSEA MTA")
+
+# Plotting results
+kegg_pathway_db()
+kegg_db_for_plot <- kegg_pathway_db(c("hsa05205","hsa03010"), TERM2NAME = TERM2NAME)
+plots <- pathways_graphs(c("hsa05205","hsa03010"), 
+                         kegg_db_for_plot,
+                         spectronaut_DEPs,
+                         id_map = human_KEGG,
+                         data_id = "protein", 
+                         alpha = 0.05, 
+                         logFC_threshold = 0.5,
+                         output_dir = "out")
+plots
 
