@@ -23,7 +23,7 @@ spectronaut_orderer <- get_gene_ranking(spectronaut_DEPs,
 human_KEGG <- get_kegg_geneset(organism_code = "hsa", 
                                kegg_link = "KEGGs_totry/hsa_link.txt", 
                                kegg_list = "KEGGs_totry/hsa_list.txt", 
-                               id_type="uniprot", 
+                               id_type="both", #Protein and simbols
                                conv_method="uniprot_ws") # No se puede usar bitr aun
 
 TERM2NAME <- read.table("KEGGs_totry/hsa_list.txt", 
@@ -31,16 +31,17 @@ TERM2NAME <- read.table("KEGGs_totry/hsa_list.txt",
                         comment.char = "", header = FALSE, 
                         stringsAsFactors = FALSE)
 
-TERM2NAME <- data.frame(TERM = TERM2NAME$V1,
-                        NAME = TERM2NAME$V2)
+TERM2NAME <- data.frame(term = TERM2NAME$V1,
+                        name = TERM2NAME$V2)
 
 # Obtain GSEA results
 
-GSEA_MTA <- GSEA_analysis(spectronaut_orderer, TERM2GENE = human_KEGG, TERM2NAME = TERM2NAME)
+GSEA_MTA <- GSEA_analysis(spectronaut_orderer, TERM2GENE = human_KEGG, TERM2NAME = TERM2NAME, by = "symbol")
 
-gene_naming <- intersect(human_KEGG$gene, 
-                         names(spectronaut_orderer$`C.48H 50MTA / 48H 0MTA`$ranking))
-                         # Dentro del ordenado, está la comparación y dentro de la comparación el ranking
-gene_naming
-# > character(0)
+# Date: 27/10/2026
+# To visualize the enrichment KEGG pathways
+
+tabla <- as.data.frame(GSEA_MTA)[, c("Description", "NES", "p.adjust")]
+tabla <- tabla[order(tabla$NES, decreasing = TRUE), ]
+knitr::kable(tabla, digits = 3, row.names = FALSE, caption = "GSEA MTA")
 
