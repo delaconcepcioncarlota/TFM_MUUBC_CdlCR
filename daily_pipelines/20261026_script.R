@@ -1,6 +1,8 @@
 # 20261026 script
 # First run every functions
 
+setdw("C:\Users\Proteomica\Desktop\TFM_Carlota\TFM_MUUBC_CdlCR")
+
 #Loading spectronaut
 
 spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv")
