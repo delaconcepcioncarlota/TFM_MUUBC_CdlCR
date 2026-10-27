@@ -226,3 +226,12 @@ loading_spectronaut <- function(spectronaut_path,
   return(spectronaut_output)
 }
 
+
+###################
+# Internal functions
+###################
+
+.gn_form_prots <- function (){
+  # Poner aqui la función de pbtener los gene names, o en el loading_data_generic_functions.R
+}
+
