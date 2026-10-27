@@ -30,11 +30,11 @@ GSEA_analysis <- function (DEPs_list,
   # GETTING COMPARISON
   ####################
   
-  if (is.null(comparison)){comparison <- DEPs_list$ranking_info$comparison}
+  if (is.null(comparison)){comparison <- DEPs_list[[1]]$ranking_info$comparison}
   
-  ###############
+  ###########
   # RANKING
-  ###############
+  ###########
   
   if(ranked!=TRUE){
     
