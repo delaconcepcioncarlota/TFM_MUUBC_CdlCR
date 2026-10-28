@@ -1,5 +1,5 @@
 ################################################
-#Preprocesing DEPs for functional analysis
+#Procesing DEPs for functional analysis
 ################################################
 
 #' @param loaded_data Differentially expressed proteins to be loaded in order to make a functional analysis
@@ -7,9 +7,9 @@
 #' @param pattern_profiler If pattern profiler is already done (FALSE as default)
 #' 
 #' @export
-preprocesing_DEPs <- function (loaded_data,
-                               data_type = NULL,
-                               pattern_profiler = FALSE
+procesing_DEPs <- function (loaded_data,
+                            data_type = NULL,
+                            pattern_profiler = FALSE
   ){
   
   # Check that data type is given and is correct
@@ -23,7 +23,7 @@ preprocesing_DEPs <- function (loaded_data,
     if (pattern_profiler == TRUE && pattern_profiler %in% names(loaded_data)){
       DEPs_result$PatternProfiler <- loaded_data$pattern_profiler
     }
-    else{
+    else if (pattern_profiler == TRUE && !(pattern_profiler %in% names(loaded_data))){
       stop("The loaded data has not the pattern profile carried out")
     }
   }
