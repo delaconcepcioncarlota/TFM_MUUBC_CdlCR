@@ -1,5 +1,5 @@
 ################################################
-#Procesing DEPs for functional analysis
+#Processing DEPs for functional analysis
 ################################################
 
 #' @param loaded_data Differentially expressed proteins to be loaded in order to make a functional analysis
@@ -7,7 +7,7 @@
 #' @param pattern_profiler If pattern profiler is already done (FALSE as default)
 #' 
 #' @export
-procesing_DEPs <- function (loaded_data,
+processing_DEPs <- function (loaded_data,
                             data_type = NULL,
                             pattern_profiler = FALSE
   ){
