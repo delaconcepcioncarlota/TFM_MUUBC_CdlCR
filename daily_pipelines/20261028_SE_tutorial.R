@@ -59,6 +59,23 @@ metadata(se2) <- se2_metadata
 #' 
 #' > metadata(se2)$steps$loaded$assays
 #' [1] "Spectronaut"
+#' 
 #' > metadata(se2)$steps$processing$assays
 #' [1] "Spectronaut" "DEPs" 
+#' 
+#' 
+#' In order to make a GSEA analysis, i can create another se object called se3
+#' 
+se3 <- se2                                      
 
+se3_metadata <- metadata(se3)                                       
+se3_metadata$steps[["GSEA"]] <- list(
+  order  = length(se3_metadata$steps) + 1L,  # Step : 3
+  assays = assayNames(se3), # No se han añadido assays, el analisis de GSEA va a results
+  params = list(),
+  time   = Sys.time()
+)
+
+#' Habría que mirar que objeto va aqui
+se3_metadata$results[["GSEA"]] <- GSEA_analysis(assay(se2,"DEPs")) 
+metadata(se3) <- se3_metadata    
