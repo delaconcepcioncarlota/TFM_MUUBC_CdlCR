@@ -2,6 +2,11 @@
 #Preprocesing DEPs for functional analysis
 ################################################
 
+#' @param loaded_data Differentially expressed proteins to be loaded in order to make a functional analysis
+#' @param data_type Where the protein quantification data was obtained (pe. "NADIA" or "Spectronaut")
+#' @param pattern_profiler If pattern profiler is already done (FALSE as default)
+#' 
+#' @export
 preprocesing_DEPs <- function (loaded_data,
                                data_type = NULL,
                                pattern_profiler = FALSE
