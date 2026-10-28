@@ -1,16 +1,16 @@
 Package: PROA
 Title: Automated Functional Analysis of Proteomic Data
 Version: 0.0.0
-Authors@R: person("Carlota", "de la Concepción", email = "delaconcepcion.carlota@gmail.com",
+Authors@R: person("Carlota", "de la Concepción", 
+                  email = "delaconcepcion.carlota@gmail.com",
                   role = c("aut", "cre"))
 Description: An R package for automated functional interpretation
     of proteomic data.
-License: FIX ME
+License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Depends:
     R (>= 4.1.0)
-
 Imports:
     NADIA,
     duckdb,
@@ -23,7 +23,6 @@ Imports:
     ggplot2,
     msigdbr,
     rmarkdown
-    
 Suggests:
     testthat (>= 3.0.0),
     knitr,
