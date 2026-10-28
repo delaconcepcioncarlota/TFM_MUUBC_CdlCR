@@ -6,10 +6,10 @@ Authors@R: person("Carlota", "de la Concepción", email = "delaconcepcion.carlot
 Description: An R package for automated functional interpretation
     of proteomic data.
 License: FIX ME
-Encoding: FIX ME
-
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
 Depends:
-    R (FIX ME)
+    R (>= 4.1.0)
 
 Imports:
     NADIA,
@@ -21,9 +21,12 @@ Imports:
     UniProt.ws,
     STRINGdb,
     ggplot2,
+    msigdbr,
     rmarkdown
-
+    
 Suggests:
     testthat (>= 3.0.0),
     knitr,
     BiocManager
+Remotes:
+    sciordia/NADIA
