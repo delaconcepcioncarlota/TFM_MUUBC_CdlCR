@@ -2,6 +2,11 @@
 # First run every functions
 
 setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
+source("./R/loading_data/loading_spectronaut.R")
+source("./R/processing_DEPs.R")
+source("./R/functional_analysis/genesets/get_kegg_geneset.R")
+source("./R/functional_analysis/GSEA/get_gene_ranking.R")
+source("./R/functional_analysis/GSEA_analysis.R")
 source("./R/plots/pathways_graphs.R")
 source("./R/plots/kegg_pathway_db.R")
 
@@ -11,7 +16,7 @@ spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv")
 
 # Obtainig DEPs
 
-spectronaut_DEPs <- preprocesing_DEPs(spect_raw, data_type="Spectronaut")
+spectronaut_DEPs <- procesing_DEPs(spect_raw, data_type="Spectronaut")
 
 # Getting orderer DEPs for C.48H 50MTA / 48H 0MTA Comparison
 
@@ -48,7 +53,6 @@ tabla <- tabla[order(tabla$NES, decreasing = TRUE), ]
 knitr::kable(tabla, digits = 3, row.names = FALSE, caption = "GSEA MTA")
 
 # Plotting results
-kegg_pathway_db()
 kegg_db_for_plot <- kegg_pathway_db(c("hsa05205","hsa03010"), TERM2NAME = TERM2NAME)
 plots <- pathways_graphs(c("hsa05205","hsa03010"), 
                          kegg_db_for_plot,
