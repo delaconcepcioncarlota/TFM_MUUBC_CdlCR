@@ -3,16 +3,18 @@
 
 setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
 source("./R/loading_data/loading_spectronaut.R")
+source("./R/loading_data/loading_spectronaut_se.R")
 source("./R/processing_DEPs.R")
 source("./R/functional_analysis/genesets/get_kegg_geneset.R")
 source("./R/functional_analysis/GSEA/get_gene_ranking.R")
 source("./R/functional_analysis/GSEA_analysis.R")
 source("./R/plots/pathways_graphs.R")
 source("./R/plots/kegg_pathway_db.R")
+library(SummarizedExperiment)
 
 #Loading spectronaut
 
-spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv")
+spect_raw <- loading_spectronaut_se("../Spectronaut_PLC_MTA_candidates_all.tsv")
 
 # Obtainig DEPs
 
