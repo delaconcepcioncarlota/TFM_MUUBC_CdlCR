@@ -206,7 +206,13 @@
    
    se_spectronaut <- SummarizedExperiment(assays = list("spectronaut" = spectronaut_output),
                                           metadata = list(data_type = "spectronaut",
-                                                          raw_data = spectronaut_raw))
+                                                          raw_data = spectronaut_raw,
+                                                          params = list(
+                                                            "logFC" = logFC,
+                                                            "adj.Pvalue" = adj.Pvalue,
+                                                            "filtered" = filtered,
+                                                            "file_format" = file_format
+                                                          )))
    se_spectronaut
    
  }
