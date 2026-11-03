@@ -8,8 +8,8 @@
 #' 
 add_assays <- function(se, from, to, fun, ...){
   #If from does not exist
-  if (!(from %in% names(se$assays))){
-    stop(from, "not in", se, "object.")
+  if (!(from %in% assayNames(se))){
+    stop("Assay '", from, "' not found in '", se, "'")
   }
   
   se_new <- se
@@ -21,7 +21,9 @@ add_assays <- function(se, from, to, fun, ...){
   assay(se_new, to) <- fun(assay(se, from), ...)
   
   se_new_metadata$steps[[fun]] <- list(assay = from,
-                                       params = ...)
+                                       params = list(...))
   metadata(se_new) <- se_new_metadata
+  
+  return(se_new)
   
 }
