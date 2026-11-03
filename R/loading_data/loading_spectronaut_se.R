@@ -204,7 +204,7 @@
      spectronaut_output <- get_change(spectronaut_output, logFC, adj.Pvalue)
    }
    
-   se_spectronaut <- SummarizedExperiment(assays = list("spectronaut", spectronaut_output),
+   se_spectronaut <- SummarizedExperiment(assays = list("spectronaut" = spectronaut_output),
                                           metadata = list(data_type = "spectronaut",
                                                           raw_data = spectronaut_raw))
    se_spectronaut
