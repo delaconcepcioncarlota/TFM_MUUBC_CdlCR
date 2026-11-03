@@ -17,8 +17,15 @@ library(UniProt.ws) #To obtain gene names
 
 source("./R/loading_data/loading_data_generic_functions.R")
 
-
-## Spectronaut output -> like-NADIA object
+#' Spectronaut output -> like-NADIA object
+#' 
+#' @param spectornaut_path File path
+#' @param filtered
+#' @param logFC
+#' @param adj.Pvalue
+#' @param file_format
+#' 
+#' @export
 loading_spectronaut <- function(spectronaut_path, 
                                 filtered = FALSE,
                                 
