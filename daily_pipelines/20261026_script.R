@@ -16,7 +16,7 @@ spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv")
 
 # Obtainig DEPs
 
-spectronaut_DEPs <- procesing_DEPs(spect_raw, data_type="Spectronaut")
+spectronaut_DEPs <- processing_DEPs(spect_raw, data_type="Spectronaut")
 
 # Getting orderer DEPs for C.48H 50MTA / 48H 0MTA Comparison
 
