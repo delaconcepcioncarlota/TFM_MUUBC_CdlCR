@@ -222,7 +222,8 @@ loading_spectronaut <- function(spectronaut_path,
     Gene.Names  = gene_names,
     logFC       = spectronaut_raw$AVG.Log2.Ratio,
     P.Value     = spectronaut_raw$Pvalue,
-    adj.P.Val   = spectronaut_raw$pValAdj
+    adj.P.Val   = spectronaut_raw$pValAdj,
+    ProteinDescriptions = spectronaut_raw$ProteinDescriptions
   )
   
   # Adding the Change column (Up / Down / No change) when data is not filtered
