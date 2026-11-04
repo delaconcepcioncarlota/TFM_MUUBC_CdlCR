@@ -6,7 +6,7 @@
 #' @param to matrix to create
 #' @param fun function to create the new matrix
 #' 
-add_assays <- function(se, from, to, fun, ...){
+add_assays <- function(se, from, to, new_matrix, params){
   
   #####################
   # CHECKING PARAMETERS
@@ -20,9 +20,9 @@ add_assays <- function(se, from, to, fun, ...){
   se_new <- se
   se_new_metadata <- metadata(se_new)
   
-  assay(se_new, to) <- fun(assay(se, from), ...)
+  assay(se_new, to) <- new_matrix
   
-  metadata(se_new) <- add_steps(se = se_new, step = fun, from = from, ...)
+  metadata(se_new) <- add_steps(se = se_new, step = to, from = from, params = params)
   
   return(se_new)
   
@@ -35,7 +35,7 @@ add_assays <- function(se, from, to, fun, ...){
 #' @param new_result matrix to save as result 
 #' @param tranformation function applied to obtain the result
 
-add_results <- function(se, new_result, tranformation, from, params){
+add_results <- function(se, new_result, transformation, from, params){
   
   se_new <- se
   se_new_metadata <- metadata(se_new)
@@ -50,13 +50,13 @@ add_results <- function(se, new_result, tranformation, from, params){
     se_new_metadata$results <- list()
   }
   
-  #If tranformation is already carried out
-  if (!(tranformation %in% names(se$metadata$results))){
-    stop("The '", tranformation, "' is already carried out. It will be overwritten")
+  #If transformation is already carried out
+  if (!(transformation %in% names(se$metadata$results))){
+    stop("The '", transformation, "' is already carried out. It will be overwritten")
   }
   
   #If step is already carried out
-  if (!(tranformation %in% names(se$metadata$steps))){
+  if (!(transformation %in% names(se$metadata$steps))){
     warning("The '", transformation, "' already ")
   }
   #If step is not carried out
@@ -75,7 +75,7 @@ add_results <- function(se, new_result, tranformation, from, params){
 #' Parameters
 #' @param se se object
 #' @param step matrix to save as result 
-#' @param from matrix on which the transfomation was applied
+#' @param from matrix on which the transformation was applied
 #' @param params params used to when function was applied
 
 add_steps <- function(se, step, from, params){
