@@ -26,15 +26,16 @@ processing_DEPs <- function (loaded_data,
   #####################
   
   DEPs_result <- list()
-  
-  # For NADIA DEPs
-  if (data_type == "NADIA"  && "NADIA" %in% assayNames(loaded_data$se_track)){
-    DEPs_result$data <- loaded_data$DEPs_results
-    DEPs_result$se_track <- add_assays(se = loaded_data$se_track, from = "NADIA", 
+
+  # For any loading method DEPs
+  if (data_type %in% assayNames(loaded_data$se_track)){
+    
+    DEPs_result$data <- assay(loaded_data$se_track, data_type)
+    
+    DEPs_result$se_track <- add_assays(se = loaded_data$se_track, from = data_type, 
                                        to = "DEPs", new_matrix = DEPs_result$data, 
                                        params = list("data_type" = data_type,
                                                      "pattern_profiler" = pattern_profiler))
-    
     if (pattern_profiler == TRUE && "pattern_profiler" %in% names(loaded_data)){
       DEPs_result$se_track <- add_results(se = loaded_data$se_track, 
                                           new_result = loaded_data$pattern_profiler, 
@@ -42,24 +43,17 @@ processing_DEPs <- function (loaded_data,
                                           from = "NADIA", 
                                           params = loaded_data$parameters[loaded_data$parameters$step == "pattern_profiler", ])
     }
+    
     else if (pattern_profiler == TRUE && !("pattern_profiler" %in% names(loaded_data))){
       stop("The loaded data has not the pattern profile carried out")
+    
     }
-  }
-  
-  # For Spectronaut DEPs
-  else if (data_type %in% assayNames(loaded_data$se_track)){
-    warning("HA ENTRADO EN EL GENERAL")
-    DEPs_result$data <- assay(loaded_data$se_track, data_type)
-    DEPs_result$se_track <- add_assays(se = loaded_data$se_track, from = data_type, 
-                                       to = "DEPs", new_matrix = DEPs_result$data, 
-                                       params = list("data_type" = data_type,
-                                                     "pattern_profiler" = pattern_profiler))
   }
   
   else if(isEmpty(DEPs_result)){
     stop("Loaded data is not NADIA neither Spectronaut.")
   }
+  
   # Returning diferentially expressed proteins
   return(DEPs_result)
   
