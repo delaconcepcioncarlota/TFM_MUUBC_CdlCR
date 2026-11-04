@@ -24,7 +24,7 @@ nadia_raw <- loading_nadia("../pattern_profiler_MTA.nadia")
 
 # Obtainig DEPs
 
-spectronaut_DEPs <- processing_DEPs(spect_raw, data_type="Spectronaut")
+spectronaut_DEPs <- processing_DEPs(spect_raw, data_type="spectronaut") #Hasta aqui, SE implementado
 
 # Getting orderer DEPs for C.48H 50MTA / 48H 0MTA Comparison
 
