@@ -25,22 +25,40 @@ processing_DEPs <- function (loaded_data,
   # EXTRACTING DEPs
   #####################
   
-  # For NADIA DEPs, it will be extracted from DEPs
-  if (data_type == "NADIA"){
-    DEPs_result = loaded_data$DEPs_results
-    if (pattern_profiler == TRUE && pattern_profiler %in% names(loaded_data)){
-      DEPs_result$PatternProfiler <- loaded_data$pattern_profiler
+  DEPs_result <- list()
+  
+  # For NADIA DEPs
+  if (data_type == "NADIA"  && "NADIA" %in% assayNames(loaded_data$se_track)){
+    DEPs_result$data <- loaded_data$DEPs_results
+    DEPs_result$se_track <- add_assays(se = loaded_data$se_track, from = "NADIA", 
+                                       to = "DEPs", new_matrix = DEPs_result$data, 
+                                       params = list("data_type" = data_type,
+                                                     "pattern_profiler" = pattern_profiler))
+    
+    if (pattern_profiler == TRUE && "pattern_profiler" %in% names(loaded_data)){
+      DEPs_result$se_track <- add_results(se = loaded_data$se_track, 
+                                          new_result = loaded_data$pattern_profiler, 
+                                          transformation = "pattern_profiler", 
+                                          from = "NADIA", 
+                                          params = loaded_data$parameters[loaded_data$parameters$step == "pattern_profiler", ])
     }
-    else if (pattern_profiler == TRUE && !(pattern_profiler %in% names(loaded_data))){
+    else if (pattern_profiler == TRUE && !("pattern_profiler" %in% names(loaded_data))){
       stop("The loaded data has not the pattern profile carried out")
     }
   }
   
   # For Spectronaut DEPs
-  else if (data_type == "Spectronaut"){
-    DEPs_result = loaded_data
+  else if (data_type == "Spectronaut" && "spectronaut" %in% assayNames(loaded_data$se_track)){
+    DEPs_result$data <- loaded_data$DEPs_results
+    DEPs_result$se_track <- add_assays(se = loaded_data$se_track, from = "spectronaut", 
+                                       to = "DEPs", new_matrix = DEPs_result$data, 
+                                       params = list("data_type" = data_type,
+                                                     "pattern_profiler" = pattern_profiler))
   }
   
+  else if(isEmpty(DEPs_result)){
+    stop("Loaded data is not NADIA neither Spectronaut.")
+  }
   # Returning diferentially expressed proteins
   return(DEPs_result)
   
