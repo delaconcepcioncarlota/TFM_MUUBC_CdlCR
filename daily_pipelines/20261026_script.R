@@ -4,7 +4,6 @@
 setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
 source("./R/add_SE.R")
 source("./R/loading_data/loading_spectronaut.R")
-source("./R/loading_data/loading_spectronaut_se.R")
 source("./R/loading_data/loading_nadia.R")
 source("./R/processing_DEPs.R")
 source("./R/functional_analysis/genesets/get_kegg_geneset.R")
@@ -16,7 +15,7 @@ library(SummarizedExperiment)
 
 # Loading Spectronaut
 
-spect_raw <- loading_spectronaut_se("../Spectronaut_PLC_MTA_candidates_all.tsv")
+spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv")
 
 # Loading NADIA
 
