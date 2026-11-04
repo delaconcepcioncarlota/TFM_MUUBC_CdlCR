@@ -34,10 +34,12 @@
 #' warning is issued, because sorting such scores in decreasing order does not
 #' separate up- and down-regulated genes.
 #'
-#' @param genes_df Data frame with the results of all comparisons, one row per protein
-#'   (or protein group) and comparison. It must contain the columns
-#'   `Comparison`, the one named in `gene_col` and those needed by
-#'   `ranking_method`.
+#' @param data_list List with the loaded differential results, as returned by the
+#'   loading functions. It must contain two elements: `data`, a data frame with
+#'   the results of all comparisons, one row per protein (or protein group) and
+#'   comparison (it must contain the columns `Comparison`, the one named in
+#'   `gene_col` and those needed by `ranking_method`), and `se_track`, the
+#'   SummarizedExperiment object where the tracking is saved.
 #' @param ranking_method Score used to order the genes: `"logFC"` (default),
 #'   `"P.Value"`, `"adj.P.Val"` (the values of that column) or `"signed_Pval"`
 #'   (computes `-log10(adj.P.Val) * logFC`; needs both columns).
@@ -50,20 +52,29 @@
 #' @param repeated_genes Which score is kept when a gene is repeated within a
 #'   comparison: `"MAX"` (default, the highest score) or `"MIN"` (the lowest
 #'   score).
-#' @param gene_col Name of the column of `genes_df` with the gene names (default
+#' @param gene_col Name of the column of `data_list$data` with the gene names (default
 #'   `"Gene.Names"`).
 #' @param names_sep Separator between gene names inside one row (default `";"`).
+#' @param from Name of the assay of `data_list$se_track` that holds the differential
+#'   results the ranking is built from (default `"DEPs"`). It is only used to record
+#'   the origin of the steps.
 #'
-#' @return A list with one element per ranked comparison, named with the name of
-#'   the comparison. Each element is a list with two objects:
+#' @return A list with two elements:
 #'   \itemize{
-#'     \item `ranking`: named numeric vector (names = genes) sorted in
-#'       decreasing order of the score given by `ranking_method`.
-#'     \item `ranking_info`: list with the number of input rows, rows excluded,
-#'       rows with several gene names, the `multi_gene` option used, repeated
-#'       genes found, the `repeated_genes` option used, genes in the ranking and
-#'       the `ranking_method` used.
+#'     \item `data`: list with one element per ranked comparison, named with the
+#'       name of the comparison. Each element is a list with two objects:
+#'       `ranking`, a named numeric vector (names = genes) sorted in decreasing
+#'       order of the score given by `ranking_method`, and `ranking_info`, a list
+#'       with the number of input rows, rows excluded, rows with several gene
+#'       names, the `multi_gene` option used, repeated genes found, the
+#'       `repeated_genes` option used, genes in the ranking and the
+#'       `ranking_method` used.
+#'     \item `se_track`: the SummarizedExperiment object of the input with the
+#'       result `gene_ranking` (the same as `data`) added to its metadata, and one
+#'       step per ranked comparison named `gene_ranking_<comparison>`, whose
+#'       params are the `ranking_info` of that comparison.
 #'   }
+#'   The input `data_list` is not modified.
 #'
 #' @examples
 #' genes_df <- data.frame(
@@ -74,54 +85,74 @@
 #'   adj.P.Val  = c(0.03, 0.40, 0.60, 0.06, 0.45, 0.05, 0.20, 0.50, 0.10, 0.70),
 #'   stringsAsFactors = FALSE
 #' )
+#' data_list <- list(
+#'   data     = genes_df,
+#'   se_track = SummarizedExperiment::SummarizedExperiment(assays = list(DEPs = genes_df))
+#' )
 #' # All comparisons, ranked by -log10(adj.P.Val) * logFC. G1 is repeated in each
 #' # comparison: a warning is issued and its highest score is kept.
-#' res <- get_gene_ranking(genes_df, ranking_method = "signed_Pval", multi_gene = "first")
-#' names(res)
-#' res[["B_vs_A"]]$ranking
-#' res[["B_vs_A"]]$ranking_info
+#' res <- get_gene_ranking(data_list, ranking_method = "signed_Pval", multi_gene = "first")
+#' names(res)                               # "data" "se_track"
+#' res$data[["B_vs_A"]]$ranking
+#' res$data[["B_vs_A"]]$ranking_info
+#'
+#' # What was added to the SE object
+#' names(S4Vectors::metadata(res$se_track)$results)   # "gene_ranking"
+#' names(S4Vectors::metadata(res$se_track)$steps)     # "gene_ranking_B_vs_A" ...
 #'
 #' # One comparison, one entry per gene of "G2;G3", lowest score for repeated genes
-#' get_gene_ranking(genes_df, ranking_method = "logFC", comparison = "C_vs_A",
+#' # (`data_list` itself is never modified, so it can be used again)
+#' get_gene_ranking(data_list, ranking_method = "logFC", comparison = "C_vs_A",
 #'                  multi_gene = "split", repeated_genes = "MIN")
 #'
 #' @export
-get_gene_ranking <- function(genes_df,
+get_gene_ranking <- function(data_list,
                              ranking_method = c("logFC", "P.Value", "adj.P.Val", "signed_Pval"),
                              comparison = NULL,
                              multi_gene = c("ask", "first", "split"),
                              repeated_genes = c("MAX", "MIN"),
                              gene_col = "Gene.Names",
-                             names_sep = ";") {
+                             names_sep = ";",
+                             from = "DEPs") {
   
   #####################
   # CHECKING ARGUMENTS
   #####################
   
   # Check the arguments, the columns needed for the chosen score and their type.
-  if (!is.data.frame(genes_df)) stop("`df` must be a data frame.", call. = FALSE)
+  if (!is.list(data_list) || !all(c("data", "se_track") %in% names(data_list))) {
+    stop("`data_list` must be a list with the elements `data` and `se_track`.", call. = FALSE)
+  }
+  if (!is.data.frame(data_list$data)) stop("`data_list$data` must be a data frame.", call. = FALSE)
+  if (!inherits(data_list$se_track, "SummarizedExperiment")) {
+    stop("`data_list$se_track` must be a SummarizedExperiment object.", call. = FALSE)
+  }
+  if (!is.character(from) || length(from) != 1L || !(from %in% assayNames(data_list$se_track))) {
+    stop("Assay '", paste(from, collapse = ", "), "' (`from`) not found in `data_list$se_track`. ",
+         "Available assays: ", paste(assayNames(data_list$se_track), collapse = ", "), call. = FALSE)
+  }
   
   ranking_method <- match.arg(ranking_method)
   repeated_genes <- match.arg(toupper(repeated_genes), c("MAX", "MIN"))
   multi_gene     <- match.arg(multi_gene)
   comparison_col <- "Comparison"
   needed <- switch(ranking_method, signed_Pval = c("logFC", "adj.P.Val"), ranking_method)
-  missing_cols <- setdiff(c(comparison_col, gene_col, needed), names(genes_df))
+  missing_cols <- setdiff(c(comparison_col, gene_col, needed), names(data_list$data))
   
   if (length(missing_cols) > 0) {
-    stop("Column(s) not found in genes_df ", paste(missing_cols, collapse = ", "), call. = FALSE)
+    stop("Column(s) not found in data_list$data ", paste(missing_cols, collapse = ", "), call. = FALSE)
   }
-  not_numeric <- needed[!vapply(genes_df[needed], is.numeric, logical(1))]
+  not_numeric <- needed[!vapply(data_list$data[needed], is.numeric, logical(1))]
   
   if (length(not_numeric) > 0) {
     stop("Column(s) must be numeric: ", paste(not_numeric, collapse = ", "), call. = FALSE)
   }
   
   ##############################
-  # COMPARISONS SELECTED(OR ALL)
+  # COMPARISONS SELECTED (OR ALL)
   ##############################
   
-  available <- unique(as.character(genes_df[[comparison_col]]))
+  available <- unique(as.character(data_list$data[[comparison_col]]))
   available <- available[!is.na(available)] 
   if (is.null(comparison)) {
     comparison <- available # All by default
@@ -131,20 +162,31 @@ get_gene_ranking <- function(genes_df,
     comparison <- unique(comparison)
     unknown <- setdiff(comparison, available)
     if (length(unknown) > 0) {
-      stop("Some comparisons are not found in Comparison column, Availabel comparisons are", paste0("'", available, "'", collapse = ", "), call. = FALSE)
+      stop("Some comparisons are not found in Comparison column. Available comparisons are: ", paste0("'", available, "'", collapse = ", "), call. = FALSE)
     }
   }
-  if (length(comparison) == 0) stop("No comparison found in genes_df", call. = FALSE)
+  if (length(comparison) == 0) stop("No comparison found in data_list$data", call. = FALSE)
+  
+  # Check now (before any work or question to the user) that the result and the
+  # steps that will be saved do not exist yet in the SE object.
+  step_names <- paste0("gene_ranking_", comparison)
+  if ("gene_ranking" %in% names(metadata(data_list$se_track)$results)) {
+    stop("The 'gene_ranking' result already exists in `data_list$se_track`.", call. = FALSE)
+  }
+  repeated_steps <- intersect(step_names, names(metadata(data_list$se_track)$steps))
+  if (length(repeated_steps) > 0) {
+    stop("Step(s) already recorded in `data_list$se_track`: ", paste(repeated_steps, collapse = ", "), call. = FALSE)
+  }
   
   # Decide once, for all the selected comparisons, how to handle rows with several
   # gene names (it asks the user only if multi_gene = "ask" and there are such rows).
-  in_scope   <- genes_df[[comparison_col]] %in% comparison
-  multi_gene <- .resolve_multi_gene(as.character(genes_df[[gene_col]][in_scope]), multi_gene, names_sep)
+  in_scope   <- data_list$data[[comparison_col]] %in% comparison
+  multi_gene <- .resolve_multi_gene(as.character(data_list$data[[gene_col]][in_scope]), multi_gene, names_sep)
   
   # Create the column with the signed score (only for ranking_method = "signed_Pval").
   # pmax() sets a minimum value so that an adj.P.Val of exactly 0 does not give Inf.
   if (ranking_method == "signed_Pval") {
-    genes_df$signed_Pval <- -log10(pmax(genes_df$adj.P.Val, .Machine$double.xmin)) * genes_df$logFC
+    data_list$data$signed_Pval <- -log10(pmax(data_list$data$adj.P.Val, .Machine$double.xmin)) * data_list$data$logFC
   }
   
   # Rank each comparison separately.
@@ -153,7 +195,7 @@ get_gene_ranking <- function(genes_df,
   for (cmp in comparison) {
     
     # Rows of this comparison, with their score and gene names.
-    d     <- genes_df[genes_df[[comparison_col]] %in% cmp, , drop = FALSE]
+    d     <- data_list$data[data_list$data[[comparison_col]] %in% cmp, , drop = FALSE]
     score <- d[[ranking_method]]
     genes <- as.character(d[[gene_col]])
     
@@ -223,7 +265,27 @@ get_gene_ranking <- function(genes_df,
     list(ranking = rankings[[cmp]], ranking_info = counts[[cmp]])
   })
   names(output) <- comparison
-  output
+  
+  #####################
+  # UPDATING SE OBJECT
+  #####################
+  
+  # Save the rankings as the result `gene_ranking` (the step of each comparison is
+  # recorded below, so that it can be named after the comparison).
+  se_new <- add_results(se = data_list$se_track, new_result = output,
+                        transformation = "gene_ranking", record_step = FALSE)
+  
+  # One step per comparison: its params are the ranking information.
+  for (cmp in comparison) {
+    metadata(se_new) <- add_steps(se = se_new, step = paste0("gene_ranking_", cmp),
+                                             from = from, params = counts[[cmp]])
+  }
+  
+  #####################
+  # RETURNING OUTPUT
+  #####################
+  
+  list(data = output, se_track = se_new)
 }
 
 
@@ -278,4 +340,4 @@ get_gene_ranking <- function(genes_df,
   )
   if (choice == 0) stop("No option selected.", call. = FALSE)
   c("first", "split")[choice]
-}
+}
