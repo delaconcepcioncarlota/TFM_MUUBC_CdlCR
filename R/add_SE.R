@@ -45,7 +45,7 @@ add_results <- function(se, new_result, transformation, from, params){
   #####################
   
   #If results does not exist yet
-  if (!(results %in% names(se$metadata))){
+  if (!("results" %in% names(se$metadata))){
     warning("Adding results to '", se, "' metadata'")
     se_new_metadata$results <- list()
   }
@@ -90,12 +90,12 @@ add_steps <- function(se, step, from, params){
   #If steps list does not exist
   
   if (!("steps" %in% names(se_new_metadata))){
-    se_new_metadata$steps <- list
+    se_new_metadata$steps <- list()
     
     
     se_new_metadata$steps[[step]] <- list(assay = from,
                                           params = params)
-    
-    return(se_new_metadata)
   }
+  
+  return(se_new_metadata)
 }
