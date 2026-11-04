@@ -49,8 +49,17 @@ loading_nadia <- function(nadia_path, file_format = NULL){
     }
   }
   
-  db <- read_nadia(nadia_path)
-  db
+  db <- list()
+  
+  db$data <- read_nadia(nadia_path)
+  db$se_track <- SummarizedExperiment(assays = list("NADIA" = db$data$DEPs_results),
+                                      metadata = list(data_type = "NADIA",
+                                                      raw_data = db$data,
+                                                      params = list(
+                                                        "path" = nadia_path,
+                                                        "file_format" = file_format
+                                                      )))
+  return(db)
   
   
 }
