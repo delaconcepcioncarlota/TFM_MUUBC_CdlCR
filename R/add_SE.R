@@ -14,7 +14,7 @@ add_assays <- function(se, from, to, new_matrix, params){
   
   #If from does not exist
   if (!(from %in% assayNames(se))){
-    stop("Assay '", from, "' not found in '", deparse(substitute(spectronaut_DEPs)), "'")
+    stop("Assay '", from, "' not found in '", deparse(substitute(se)), "'")
   }
   
   se_new <- se
@@ -46,7 +46,7 @@ add_results <- function(se, new_result, transformation, from, params){
   
   #If results does not exist yet
   if (!("results" %in% names(se$metadata))){
-    warning("Adding results to '", deparse(substitute(spectronaut_DEPs)), "' metadata'")
+    warning("Adding results to '", deparse(substitute(se)), "' metadata'")
     se_new_metadata$results <- list()
   }
   
