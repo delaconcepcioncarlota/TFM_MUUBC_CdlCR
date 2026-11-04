@@ -1,11 +1,13 @@
 # add_assays.R
-#' 
+#'
 #' Parameters
 #' @param se se object
 #' @param from matrix to work with
 #' @param to matrix to create
-#' @param fun function to create the new matrix
-#' 
+#' @param new_matrix matrix (or table) to save as the new assay. It must have the
+#'   same dimensions as `se`.
+#' @param params params used to obtain the new matrix
+#'
 add_assays <- function(se, from, to, new_matrix, params){
   
   #####################
@@ -14,12 +16,29 @@ add_assays <- function(se, from, to, new_matrix, params){
   
   #If from does not exist
   if (!(from %in% assayNames(se))){
-    stop("Assay '", from, "' not found in '", deparse(substitute(se)), "'")
+    stop("Assay '", from, "' not found in '", deparse(substitute(se))[1], "'")
   }
   
-  se_new <- se
-  se_new_metadata <- metadata(se_new)
+  #If to already exists
+  if (to %in% assayNames(se)){
+    stop("Assay '", to, "' already exists in '", deparse(substitute(se))[1], "'")
+  }
   
+  #If there is nothing to add, or it does not fit in se
+  if (is.null(new_matrix)){
+    stop("'new_matrix' is NULL: nothing to add as assay '", to, "'")
+  }
+  if (!identical(dim(new_matrix), dim(se))){
+    stop("'new_matrix' must be ", paste(dim(se), collapse = " x "),
+         " (like 'se'), but it is ",
+         if (is.null(dim(new_matrix))) "not a matrix/table" else paste(dim(new_matrix), collapse = " x "))
+  }
+  
+  #####################
+  # ADDING ASSAY
+  #####################
+  
+  se_new <- se
   assay(se_new, to) <- new_matrix
   
   metadata(se_new) <- add_steps(se = se_new, step = to, from = from, params = params)
@@ -29,54 +48,73 @@ add_assays <- function(se, from, to, new_matrix, params){
 }
 
 # add_results.R
-#' 
+#'
 #' Parameters
 #' @param se se object
-#' @param new_result matrix to save as result 
-#' @param tranformation function applied to obtain the result
+#' @param new_result result to save (any object)
+#' @param transformation name of the result, and of the step recorded for it when
+#'   `record_step = TRUE`
+#' @param from assay on which the transformation was applied (only used when
+#'   `record_step = TRUE`)
+#' @param params params used when the transformation was applied (only used when
+#'   `record_step = TRUE`)
+#' @param record_step if `TRUE` (default) a step named `transformation` is also
+#'   recorded. Use `FALSE` to save only the result and record the steps afterwards
+#'   with [add_steps()].
 
-add_results <- function(se, new_result, transformation, from, params){
-  
-  se_new <- se
-  se_new_metadata <- metadata(se_new)
+add_results <- function(se, new_result, transformation, from = NULL, params = NULL,
+                        record_step = TRUE){
   
   #####################
   # CHECKING PARAMETERS
   #####################
   
+  #If there is nothing to save (assigning NULL would delete the element)
+  if (is.null(new_result)){
+    stop("'new_result' is NULL: nothing to save as result '", transformation, "'")
+  }
+  
+  #If the result is already carried out
+  if (transformation %in% names(metadata(se)$results)){
+    stop("The '", transformation, "' result already exists in '", deparse(substitute(se))[1], "'")
+  }
+  
+  #####################
+  # ADDING RESULT
+  #####################
+  
+  se_new <- se
+  se_new_metadata <- metadata(se_new)
+  
   #If results does not exist yet
-  if (!("results" %in% names(se$metadata))){
-    warning("Adding results to '", deparse(substitute(se)), "' metadata'")
+  if (!("results" %in% names(se_new_metadata))){
     se_new_metadata$results <- list()
   }
   
-  #If transformation is already carried out
-  if (!(transformation %in% names(se$metadata$results))){
-    stop("The '", transformation, "' is already carried out. It will be overwritten")
+  se_new_metadata$results[[transformation]] <- new_result
+  metadata(se_new) <- se_new_metadata
+  
+  #####################
+  # RECORDING STEP
+  #####################
+  
+  if (record_step){
+    metadata(se_new) <- add_steps(se = se_new, step = transformation, from = from, params = params)
   }
   
-  #If step is already carried out
-  if (!(transformation %in% names(se$metadata$steps))){
-    warning("The '", transformation, "' already ")
-  }
-  #If step is not carried out
-  else {
-    se_new_metadata <- add_steps(se, transformation, from, params)
-  }
-  
-  se_new_metadata$result[[transformation]] <- new_result
-  
-  return(se_new_metadata)
+  return(se_new)
   
 }
 
 # add_steps.R
-#' 
+#'
 #' Parameters
 #' @param se se object
-#' @param step matrix to save as result 
+#' @param step name of the step to save
 #' @param from matrix on which the transformation was applied
 #' @param params params used to when function was applied
+#'
+#' @return The metadata list of `se` with the new step added (not the SE object).
 
 add_steps <- function(se, step, from, params){
   
@@ -88,10 +126,18 @@ add_steps <- function(se, step, from, params){
   #####################
   
   #If steps list does not exist
-  
   if (!("steps" %in% names(se_new_metadata))){
     se_new_metadata$steps <- list()
   }
+  
+  #If the step is already recorded
+  if (step %in% names(se_new_metadata$steps)){
+    stop("The step '", step, "' is already recorded")
+  }
+  
+  #####################
+  # RECORDING STEP
+  #####################
   
   se_new_metadata$steps[[step]] <- list(assay = from,
                                         params = params)
