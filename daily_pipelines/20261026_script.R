@@ -2,6 +2,7 @@
 # First run every functions
 
 setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
+source("./R/add_SE.R")
 source("./R/loading_data/loading_spectronaut.R")
 source("./R/loading_data/loading_spectronaut_se.R")
 source("./R/processing_DEPs.R")
