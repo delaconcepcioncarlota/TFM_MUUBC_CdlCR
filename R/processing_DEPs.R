@@ -12,10 +12,18 @@ processing_DEPs <- function (loaded_data,
                             pattern_profiler = FALSE
   ){
   
+  #####################
+  # CHECKING PARAMETERS
+  #####################
+  
   # Check that data type is given and is correct
   if (is.null(data_type) || !data_type %in% c("NADIA", "Spectronaut")) {
     stop("Data type must be indicated: 'NADIA' or 'Spectronaut'")
   }
+  
+  #####################
+  # EXTRACTING DEPs
+  #####################
   
   # For NADIA DEPs, it will be extracted from DEPs
   if (data_type == "NADIA"){
