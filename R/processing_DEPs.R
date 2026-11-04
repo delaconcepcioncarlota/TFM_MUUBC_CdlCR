@@ -17,8 +17,8 @@ processing_DEPs <- function (loaded_data,
   #####################
   
   # Check that data type is given and is correct
-  if (is.null(data_type) || !data_type %in% c("NADIA", "Spectronaut")) {
-    stop("Data type must be indicated: 'NADIA' or 'Spectronaut'")
+  if (is.null(data_type) || !data_type %in% c("NADIA", "spectronaut")) {
+    stop("Data type must be indicated: 'NADIA' or 'spectronaut'")
   }
   
   #####################
@@ -48,9 +48,10 @@ processing_DEPs <- function (loaded_data,
   }
   
   # For Spectronaut DEPs
-  else if (data_type == "Spectronaut" && "spectronaut" %in% assayNames(loaded_data$se_track)){
-    DEPs_result$data <- loaded_data$DEPs_results
-    DEPs_result$se_track <- add_assays(se = loaded_data$se_track, from = "spectronaut", 
+  else if (data_type %in% assayNames(loaded_data$se_track)){
+    warning("HA ENTRADO EN EL GENERAL")
+    DEPs_result$data <- assay(loaded_data$se_track, data_type)
+    DEPs_result$se_track <- add_assays(se = loaded_data$se_track, from = data_type, 
                                        to = "DEPs", new_matrix = DEPs_result$data, 
                                        params = list("data_type" = data_type,
                                                      "pattern_profiler" = pattern_profiler))
