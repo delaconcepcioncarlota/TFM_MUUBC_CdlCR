@@ -91,11 +91,10 @@ add_steps <- function(se, step, from, params){
   
   if (!("steps" %in% names(se_new_metadata))){
     se_new_metadata$steps <- list()
-    
-    
-    se_new_metadata$steps[[step]] <- list(assay = from,
-                                          params = params)
   }
+  
+  se_new_metadata$steps[[step]] <- list(assay = from,
+                                        params = params)
   
   return(se_new_metadata)
 }
