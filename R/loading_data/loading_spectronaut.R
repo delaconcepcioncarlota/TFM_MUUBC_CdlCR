@@ -1,4 +1,4 @@
-# loading_spectronaut_se.R
+# loading_spectronaut.R
 
 #' Function to manage spectronaut data throught SE objects
 #' The function loading_spectornaut will be the base
@@ -8,7 +8,7 @@
 #' 
 #' 
 #' @export
- loading_spectronaut_se <- function(spectronaut_path, 
+ loading_spectronaut <- function(spectronaut_path, 
                                     filtered = FALSE,
                                     
                                     # To filter data when filtered is FALSE
