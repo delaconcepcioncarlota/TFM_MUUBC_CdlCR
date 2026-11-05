@@ -10,7 +10,7 @@
 
 # GSEA_analysis <- clusterProfiler::GSEA()
 #' @export
-GSEA_analysis <- function (DEPs_list,
+GSEA_analysis <- function (data_list,
                            TERM2GENE = NULL,
                            TERM2NAME = NULL, 
                            comparison = NULL,
@@ -29,24 +29,26 @@ GSEA_analysis <- function (DEPs_list,
   
   # Checking that data_list has the data and the SE object
   if (!is.list(data_list) || !all(c("data", "se_track") %in% names(data_list))){
-    stop("data_list must be a list with the elements data and se_track")
+    stop(deparse(substitute(data_list)), "must be a list with the elements data and se_track")
   }
   if (!inherits(data_list$se_track, "SummarizedExperiment")){
-    stop("data_list$se_track must be a SummarizedExperiment object")
+    stop(deparse(substitute(data_list)), "$se_track must be a SummarizedExperiment object")
   }
   
   ####################
   # GETTING COMPARISON
   ####################
   
+  DEPs_data <- data_list$data
+  
   # If the data is already ranked, the first comparison is used by default
   if (is.null(comparison) && ranked == TRUE){
-    comparison <- data_list$data[[1]]$ranking_info$comparison
+    comparison <- DEPs_data[[1]]$ranking_info$comparison
     }
   
   # Checking that the GSEA of this comparison is not already saved in the SE object
   if (!is.null(comparison) && paste0("GSEA_", comparison) %in% names(metadata(data_list$se_track)$results)){
-    stop("The GSEA of ", comparison, " is already saved in data_list$se_track")
+    stop("The GSEA of ", comparison, " is already saved in", deparse(substitute(data_list)), "$se_track")
   }
   
   ###########
@@ -70,12 +72,12 @@ GSEA_analysis <- function (DEPs_list,
     se_new <- tmp_ranking$se_track
   }
   else {
-    if (is.null(data_list$data[[comparison]])){
-      stop(comparison, " is not in data_list$data")}
+    if (is.null(DEPs_data[[comparison]])){
+      stop(comparison, " is not in", deparse(substitute(data_list)))}
     
     # Getting the ranking, the ranking method used and the SE object
-    ranking <- data_list$data[[comparison]]$ranking
-    ranking_method <- data_list$data[[comparison]]$ranking_info$ranking_method
+    ranking <- DEPs_data[[comparison]]$ranking
+    ranking_method <- DEPs_data[[comparison]]$ranking_info$ranking_method
     se_new <- data_list$se_track
   }  
 
@@ -131,5 +133,6 @@ GSEA_analysis <- function (DEPs_list,
                                       n_terms = length(unique(t2g$term))))
   
   # Returning GSEA result and SE object
-  list(data = analysis, se_track = se_new)
+  list(data = analysis, 
+       se_track = se_new)
 }
