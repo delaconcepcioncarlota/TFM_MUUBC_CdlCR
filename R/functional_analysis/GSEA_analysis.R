@@ -22,19 +22,37 @@ GSEA_analysis <- function (DEPs_list,
   # CHECKING PARAMETERS
   #####################
   
+  #Checking TERM2GENE and TERM2NAME are given
   by = match.arg(by)
   if (is.null(TERM2GENE)){stop("TERM2GENE is needed")}
   if (is.null(TERM2NAME)){TERM2NAME <- NA}
+  
+  # Checking that data_list has the data and the SE object
+  if (!is.list(data_list) || !all(c("data", "se_track") %in% names(data_list))){
+    stop("data_list must be a list with the elements data and se_track")
+  }
+  if (!inherits(data_list$se_track, "SummarizedExperiment")){
+    stop("data_list$se_track must be a SummarizedExperiment object")
+  }
   
   ####################
   # GETTING COMPARISON
   ####################
   
-  if (is.null(comparison)){comparison <- DEPs_list[[1]]$ranking_info$comparison}
+  # If the data is already ranked, the first comparison is used by default
+  if (is.null(comparison) && ranked == TRUE){
+    comparison <- data_list$data[[1]]$ranking_info$comparison
+    }
+  
+  # Checking that the GSEA of this comparison is not already saved in the SE object
+  if (!is.null(comparison) && paste0("GSEA_", comparison) %in% names(metadata(data_list$se_track)$results)){
+    stop("The GSEA of ", comparison, " is already saved in data_list$se_track")
+  }
   
   ###########
   # RANKING
   ###########
+  
   
   if(ranked!=TRUE){
     
@@ -44,10 +62,20 @@ GSEA_analysis <- function (DEPs_list,
     if (is.null(comparison) || length(comparison) != 1){stop("Give one comparison on which the GSEA will be carry out")}
     
     gene_col <- if (by == "protein") "Protein.IDs" else "Gene.Names"
-    tmp_ranking <- get_gene_ranking(DEPs_list, comparison = comparison, ranking_method = ranking_method, gene_col = gene_col)
-    DEPs_list <- tmp_ranking[[comparison]]$ranking
+    
+    # Ranking the data (the ranking is also saved in the SE object)
+    tmp_ranking <- get_gene_ranking(data_list, comparison = comparison, ranking_method = ranking_method, gene_col = gene_col)
+    ranking <- tmp_ranking$data[[comparison]]$ranking
+    se_new <- tmp_ranking$se_track
   }
-  else {DEPs_list <- DEPs_list[[comparison]]$ranking}     
+  else {
+    if (is.null(data_list$data[[comparison]])){stop(comparison, " is not in data_list$data")}
+    
+    # Getting the ranking, the ranking method used and the SE object
+    ranking <- data_list$data[[comparison]]$ranking
+    ranking_method <- data_list$data[[comparison]]$ranking_info$ranking_method
+    se_new <- data_list$se_track
+  }  
 
   ###########################
   # COMPARING PROTEIN OR GENE
