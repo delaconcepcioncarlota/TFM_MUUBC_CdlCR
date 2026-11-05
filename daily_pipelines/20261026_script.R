@@ -14,7 +14,7 @@ source("./R/functional_analysis/GSEA/get_gene_ranking.R")
 source("./R/functional_analysis/GSEA_analysis.R")
 source("./R/plots/pathways_graphs.R")
 source("./R/plots/kegg_pathway_db.R")
-library(SummarizedExperiment, UniProt.ws, clusterProfiler)
+library(SummarizedExperiment, UniProt.ws, clusterProfiler, showtextdb, sysfonts)
 library(NADIA)
 
 # Loading Spectronaut
