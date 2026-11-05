@@ -1,9 +1,12 @@
 # 20261026 script
 # First run every functions
 
-setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
+#setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
+
+setwd("C:/Users/Administrador/Desktop/Master/UAM_MUBBC/CNB/Practicas/tfm_cdlcr/TFM_MUUBC_CdlCR")
 source("./R/add_SE.R")
 source("./R/loading_data/loading_spectronaut.R")
+source("./R/loading_data/loading_data_generic_functions.R")
 source("./R/loading_data/loading_nadia.R")
 source("./R/processing_DEPs.R")
 source("./R/functional_analysis/genesets/get_kegg_geneset.R")
@@ -11,7 +14,8 @@ source("./R/functional_analysis/GSEA/get_gene_ranking.R")
 source("./R/functional_analysis/GSEA_analysis.R")
 source("./R/plots/pathways_graphs.R")
 source("./R/plots/kegg_pathway_db.R")
-library(SummarizedExperiment)
+library(SummarizedExperiment, UniProt.ws, clusterProfiler)
+library(NADIA)
 
 # Loading Spectronaut
 
