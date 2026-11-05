@@ -22,7 +22,10 @@ Imports:
     STRINGdb,
     ggplot2,
     msigdbr,
-    rmarkdown
+    rmarkdown,
+    SummarizedExperiment,
+    sysfonts,
+    showtext
 Suggests:
     testthat (>= 3.0.0),
     knitr,
