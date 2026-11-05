@@ -106,6 +106,66 @@ add_results <- function(se, new_result, transformation, from = NULL, params = NU
   
 }
 
+# add_plots.R
+#'
+#' Parameters
+#' @param se se object
+#' @param new_plot plot to save (any object)
+#' @param plot name of the plot, and of the step recorded for it when
+#'   `record_step = TRUE`
+#' @param from assay on which the plot was applied (only used when
+#'   `record_step = TRUE`)
+#' @param params params used to generate the data (only used when
+#'   `record_step = TRUE`)
+#' @param record_step if `TRUE` (default) a step named `plot` is also
+#'   recorded. Use `FALSE` to save only the plot and record the steps afterwards
+#'   with [add_steps()].
+
+add_plots <- function(se, new_plot, plot, from = NULL, params = NULL,
+                        record_step = TRUE){
+  
+  #####################
+  # CHECKING PARAMETERS
+  #####################
+  
+  #If there is nothing to save (assigning NULL would delete the element)
+  if (is.null(new_plot)){
+    stop("'new_plot' is NULL: nothing to save as plot '", plot, "'")
+  }
+  
+  #If the plot is already carried out
+  if (plot %in% names(metadata(se)$plots)){
+    stop("The '", plot, "' plot already exists in '", deparse(substitute(se))[1], "'")
+  }
+  
+  #####################
+  # ADDING plot
+  #####################
+  
+  se_new <- se
+  se_new_metadata <- metadata(se_new)
+  
+  #If plots does not exist yet
+  if (!("plots" %in% names(se_new_metadata))){
+    se_new_metadata$plots <- list()
+  }
+  
+  se_new_metadata$plots[[plot]] <- new_plot
+  metadata(se_new) <- se_new_metadata
+  
+  #####################
+  # RECORDING STEP
+  #####################
+  
+  if (record_step){
+    metadata(se_new) <- add_steps(se = se_new, step = plot, from = from, params = params)
+  }
+  
+  return(se_new)
+  
+}
+
+
 # add_steps.R
 #'
 #' Parameters
