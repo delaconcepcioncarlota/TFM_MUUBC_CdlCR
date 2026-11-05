@@ -59,7 +59,8 @@ GSEA_analysis <- function (DEPs_list,
     if (!(ranking_method %in% c("logFC", "P.Value", "adj.P.Val", "signed_Pval"))){
       stop(ranking_method, " not in logFC, P.Value, adj.P.Val, signed_Pval")
     }
-    if (is.null(comparison) || length(comparison) != 1){stop("Give one comparison on which the GSEA will be carry out")}
+    if (is.null(comparison) || length(comparison) != 1){
+      stop("Give one comparison on which the GSEA will be carry out")}
     
     gene_col <- if (by == "protein") "Protein.IDs" else "Gene.Names"
     
@@ -69,7 +70,8 @@ GSEA_analysis <- function (DEPs_list,
     se_new <- tmp_ranking$se_track
   }
   else {
-    if (is.null(data_list$data[[comparison]])){stop(comparison, " is not in data_list$data")}
+    if (is.null(data_list$data[[comparison]])){
+      stop(comparison, " is not in data_list$data")}
     
     # Getting the ranking, the ranking method used and the SE object
     ranking <- data_list$data[[comparison]]$ranking
@@ -85,28 +87,29 @@ GSEA_analysis <- function (DEPs_list,
   if (by =="gene"){
     t2g = data.frame(term = TERM2GENE$term,
                      gene = TERM2GENE$kegg_id)
-    if (length(intersect(TERM2GENE$kegg_id, names(DEPs_list))) == 0){
+    if (length(intersect(TERM2GENE$kegg_id, names(ranking))) == 0){
       stop("The ranking given has not kegg identificators")}
   }
   
-  else if (!(by %in% names(TERM2GENE))){stop(by, " is not in TERM2GENE object. ", paste(names(TERM2GENE), collapse = ", "), " are available")}
+  else if (!(by %in% names(TERM2GENE))){
+    stop(by, " is not in TERM2GENE object. ", paste(names(TERM2GENE), collapse = ", "), " are available")}
   else if (by == "symbol"){
     t2g = data.frame(term = TERM2GENE$term,
                      gene = TERM2GENE$symbol)
-    if (length(intersect(TERM2GENE$symbol, names(DEPs_list))) == 0){
+    if (length(intersect(TERM2GENE$symbol, names(ranking))) == 0){
       stop("The ranking given has not symbols as identificators")}
   }
   else if (by == "protein"){
     t2g = data.frame(term = TERM2GENE$term,
                      gene = TERM2GENE$protein)
-    if (length(intersect(TERM2GENE$protein, names(DEPs_list))) == 0){
+    if (length(intersect(TERM2GENE$protein, names(ranking))) == 0){
       stop("No one protein match between TERM2GENE and proteins given")}
   }
   
   t2g <- unique(t2g[!is.na(t2g$gene), ])
   
   analysis <-clusterProfiler::GSEA(
-    geneList = DEPs_list,
+    geneList = ranking,
     TERM2GENE = t2g,
     TERM2NAME = TERM2NAME
   )
