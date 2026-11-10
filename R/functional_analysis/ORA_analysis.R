@@ -41,7 +41,6 @@ ORA_analysis <- function(data, ontology, subontology, specie, gene_key,){
     if(!(specie %in% get_wp_organisms())){
       stop("Specie", specie, "is not in WikiPathways")
     }
-    
       result <- enrichGO(data[["Gene.Names"]], OrgDb = OrgDb)
   }
   
