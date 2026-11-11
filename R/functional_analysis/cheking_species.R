@@ -1,6 +1,60 @@
 # cheking_species.R
 #' This .R file will store functions to check if species are in annotation dataset
 #' 
+#' For GO species
+#' 
+#' @param specie specie to search
+#' 
+#' @export
+go_species <- function(specie, strain = NULL){
+  
+  stopifnot(is.character(specie), length(specie) == 1, !is.na(specie))
+  
+  if (strain != NULL){
+    stopifnot(is.character(strain), length(strain) == 1, !is.na(strain))
+    }
+  
+  
+  ###############
+  # LOOKUP TABLE
+  ###############
+  
+  orgdb_availables <- data.frame(
+    specie  = c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taurus", "Caenorhabditis elegans",
+                "Canis familiaris", "Drosophila melanogaster", "Danio rerio",
+                "Escherichia coli", "Escherichia coli", "Gallus gallus",
+                "Heterorhabditis bacteriophora", "Homo sapiens", "Mus musculus", "Macaca mulatta",
+                "Myxococcus xanthus", "Plasmodium falciparum", "Pan troglodytes", "Rattus norvegicus",
+                "Saccharomyces cerevisiae", "Sus scrofa", "Xenopus laevis"),
+    package = c("org.Ag.eg.db", "org.At.tair.db", "org.Bt.eg.db", "org.Ce.eg.db",
+                "org.Cf.eg.db", "org.Dm.eg.db", "org.Dr.eg.db",
+                "org.EcK12.eg.db", "org.EcSakai.eg.db", "org.Gg.eg.db",
+                "org.Hbacteriophora.eg.db", "org.Hs.eg.db", "org.Mm.eg.db", "org.Mmu.eg.db",
+                "org.Mxanthus.db", "org.Pf.plasmo.db", "org.Pt.eg.db", "org.Rn.eg.db",
+                "org.Sc.sgd.db", "org.Ss.eg.db", "org.Xl.eg.db"),
+    strain  = c(NA, NA, NA, NA,
+                NA, NA, NA,
+                "K12", "Sakai", NA,
+                NA, NA, NA, NA,
+                "DK 1622", NA, NA, NA,
+                NA, NA, NA),
+    stringsAsFactors = FALSE)
+  
+  specie <- tolower(specie)
+  
+  hit <- orgdb_availables[tolower(orgdb_availables$specie) == specie, ]
+  
+  if (nrow(hit) == 0){
+    return(NULL)
+  }
+  else{
+    rownames(hit) <- NULL
+    return (hit)
+  }
+}
+
+
+ 
 #' Function for KEGG species
 #' @param specie specie to search
 #' 
