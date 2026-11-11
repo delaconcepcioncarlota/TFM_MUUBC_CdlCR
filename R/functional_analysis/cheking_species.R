@@ -8,7 +8,10 @@
 
 kegg_species <- function(specie){
   
-  orgs_kegg <- readLines("https://rest.kegg.jp/list/genome")
+  if (is.empty(orgs_kegg)){
+    orgs_kegg <- get_kegg_org_list()
+  }
+  
   n <- length(orgs_kegg)
   
   ###############
@@ -54,11 +57,16 @@ kegg_species <- function(specie){
   ###############
   # SEARCHING
   ###############
-  idx <- grep(tolower(specie), tolower(orgs_df$specie), fixed = TRUE)
+  finded <- grepl(tolower(specie), tolower(orgs_df$specie), fixed = TRUE) | 
+    grepl(tolower(specie),tolower(orgs_df$conventional_name), fixed = TRUE)
   
-  if (length(idx) > 0){
-    return(orgs_df[idx, ])
+  if (length(which(finded)) > 0){
+    return(orgs_df[which(finded), ])
   } else {
-    return(NA)
+    return(NULL)
   }
+}
+
+get_kegg_org_list <- function(){
+  return(readLines("https://rest.kegg.jp/list/genome"))
 }
