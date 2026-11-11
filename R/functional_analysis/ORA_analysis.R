@@ -75,18 +75,31 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   if (!(TERM2NAME == NULL) & !(ncol(TERM2NAME) == 2)){
     stop("TERM2NAME should have just 2 columns")
   }
-  #FIX ME: control the names of the columns
+  #FIX ME: control the names of the columns¿?
   
   # The other params will not be checked because they will pass to enrichr function and it manages it
   
   
   
-  ######################
+  #########
   # SPECIE
-  ######################
+  #########
   
   # If specie does not appear on each annotation DBs lists, 
   # an ortholog should be searched and notificated with a message
+  
+  # For GO
+  
+  if (specie)
+  
+  # For KEGG
+    
+  in_kegg <- kegg_species(specie)
+  if (is.null(in_kegg)){
+    warning("The specie", specie, "was not founded on KEGG organism dataset.
+            An ortholog will be searched")
+  }
+  
   
   ######################
   # ENRICHMENT ANALYSIS
