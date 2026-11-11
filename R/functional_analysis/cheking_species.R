@@ -36,14 +36,19 @@ kegg_species <- function(specie){
   # Scientific name (before the brackets)
   scientific_name <- sub(" *\\(.*$", "", full_name)
   
-  # Conventional name (betweem the brackets)
+  # Conventional name (between the brackets)
   conventional_name <- as.character(rep(NA, n))
   conv_name <- substring(full_name, nchar(scientific_name) + 1)
   conv_name <- gsub("^ *\\(|\\) *$", "", conv_name)
   
+  has_conv <- which(conv_name != "")         
+  if (length(has_conv) > 0){
+    conventional_name[has_conv] <- conv_name[has_conv]
+  }
+  
   orgs_df <- data.frame("kegg_id" = kegg_ids,
                         "kegg_code"= kegg_codes,
-                        "specie"= species,
+                        "specie"= scientific_name,
                         "conventional_name" = conventional_name)
   
   ###############
