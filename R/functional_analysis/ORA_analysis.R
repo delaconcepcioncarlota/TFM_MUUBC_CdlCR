@@ -88,9 +88,9 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   # If specie does not appear on each annotation DBs lists, 
   # an ortholog should be searched and notificated with a message
   
-  # For GO
+  # For GO -> ... are for strain
   
-  if (specie)
+  in_GO <- go_species(specie, ...)
   
   # For KEGG
     
