@@ -31,7 +31,7 @@ kegg_species <- function(specie){
   full_name <- as.character(rep(NA, n))
   m <- regexpr("; .+$", orgs_kegg)
   if (any(m != -1)){
-    full_name[m != -1] <- gsub("; ", "", regmatches(orgs_kegg, m))}
+    full_name[m != -1] <- gsub("^; ", "", regmatches(orgs_kegg, m))}
 
   # Scientific name (before the brackets)
   scientific_name <- sub(" *\\(.*$", "", full_name)
