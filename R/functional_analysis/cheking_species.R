@@ -8,15 +8,18 @@
 
 kegg_species <- function(specie){
   
-  if (is.empty(orgs_kegg)){
-    orgs_kegg <- get_kegg_org_list()
-  }
+  
+  ##############
+  # DOWNLOADING
+  ##############
+  
+  orgs_kegg <- get_org_lists("https://rest.kegg.jp/list/genome")
   
   n <- length(orgs_kegg)
   
-  ###############
+  ###########
   # CLEANING
-  ###############
+  ###########
   
   # Every kegg ID start with a T and its followed by 5 numbers ()
   kegg_ids <- as.character(rep(NA, n))
@@ -54,9 +57,9 @@ kegg_species <- function(specie){
                         "specie"= scientific_name,
                         "conventional_name" = conventional_name)
   
-  ###############
+  ############
   # SEARCHING
-  ###############
+  ############
   finded <- grepl(tolower(specie), tolower(orgs_df$specie), fixed = TRUE) | 
     grepl(tolower(specie),tolower(orgs_df$conventional_name), fixed = TRUE)
   
@@ -67,6 +70,41 @@ kegg_species <- function(specie){
   }
 }
 
-get_kegg_org_list <- function(){
-  return(readLines("https://rest.kegg.jp/list/genome"))
-}
+
+# Internal function to control the kegg species download
+get_org_lists <- function(url){
+  
+  # Checking args
+  stopifnot(is.character(url), length(url)==1)
+  
+  # Downloading
+  warn_msg <- NULL
+  
+  res <- tryCatch(
+    withCallingHandlers(
+      expr = readLines(url),
+      warning = function(w){
+        warn_msg <<- conditionMessage(w)
+        # The message is not displayed on this moment
+        invokeRestart("muffleWarning") 
+      }),
+    error = function (e){
+      #FIX ME: si se van a poder ejecutar analisis para mas de una anotacion, poner warning no stop seguido de return NULL
+      stop("Could not download '", url, "'. ", conditionMessage(e),
+           if (!is.null(warn_msg)){
+             paste0(" (", warn_msg, ")"),
+            },call. = FALSE)
+    })
+  
+  if (length(res) == 0){
+    stop("The KEGG list downloaded from '", url, "' is empty", call. = FALSE)
+  }
+  
+  return(res)
+  
+  }
+
+
+
+
+
