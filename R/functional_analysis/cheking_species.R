@@ -45,6 +45,7 @@ go_species <- function(specie, strain = NULL){
   hit <- orgdb_availables[tolower(orgdb_availables$specie) == specie, ]
   
   if (nrow(hit) == 0){
+    warning("If the specie indicated has a strain, search the help to indicate it well.")
     return(NULL)
   }
   else{
@@ -62,6 +63,7 @@ go_species <- function(specie, strain = NULL){
 
 kegg_species <- function(specie){
   
+  stopifnot(is.character(specie), length(specie) == 1, !is.na(specie))
   
   ##############
   # DOWNLOADING
@@ -159,6 +161,32 @@ get_org_lists <- function(url){
   }
 
 
+# For WikiPathways (WP) annotation 
 
+wp_species <- function(specie){
+  
+  ###############
+  #CHECKING ARGS
+  ###############
+  
+  stopifnot(is.character(specie), length(specie) == 1, !is.na(specie))
+  
+  ####################
+  # AVAILABLE SPECIES
+  ####################
+  wp_available_annotation <- get_wp_organisms()
+  
+  ####################
+  # SEARCHING
+  ####################
+  
+  if (specie %in% wp_available_annotation){
+    return(specie)
+  }
+  else {
+    return(NULL)
+  }
+  
+}
 
 
