@@ -40,10 +40,10 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
     stop(comparison, "is not valid.")
   }
   
-  # Ontology should be %in% c("GO", "KEGG", "MKEGG", "WP", "WikiPathways", "CP", "PathwayCommons")
+  # Ontology should be %in% c("GO", "KEGG", "MKEGG", "WP", "CP")
   
-  if (!(ontology %in% c("GO", "KEGG", "MKEGG", "WP", "WikiPathways", "CP", "PathwayCommons"))){
-    stop("Ontology", ontology, "is not valid. One of GO, KEGG, MKEGG, WP, WikiPathways, CP and PathwayCommons is supported.")
+  if (!(ontology %in% c("GO", "KEGG", "MKEGG", "WP", "CP"))){
+    stop("Ontology", ontology, "is not valid. One of GO, KEGG, MKEGG, WP and CP is supported.")
   }
   
   # Subontology will be checked just if ontology == "GO" and should be %in% c("BP","MF","CC")
@@ -52,6 +52,8 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
       stop("Subontology", subontology, "for GO annotation is not supported.")
     }
   }
+  
+  
 
   
   # keyType depends on the ontology so, it will be checked on the enrichment function 
@@ -89,18 +91,65 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   # an ortholog should be searched and notificated with a message
   
   # For GO -> ... are for strain
-  
-  in_GO <- go_species(specie, ...)
-  
-  # For KEGG
-    
-  in_kegg <- kegg_species(specie)
-  if (is.null(in_kegg)){
-    warning("The specie", specie, "was not founded on KEGG organism dataset.
-            An ortholog will be searched")
+  if ("GO" %in% ontology){
+    in_GO <- go_species(specie, ...)
+    if (is.null(in_GO)){
+      warning("The specie", specie, "was not founded on GO annotation dataset.
+              An ortholog will be searched")
+    }
   }
   
+  # For KEGG and MKEGG
+  if ("KEGG" %in% ontology | "MKEGG" %in% ontology){
+    in_kegg <- kegg_species(specie)
+    if (is.null(in_kegg)){
+      warning("The specie", specie, "was not founded on KEGG or MKEGG annotation dataset.
+              An ortholog will be searched")
+    }
+  }
   
+  # For WP
+  if ("WP" %in% ontology){
+    in_WP <- WP_species(specie)
+    if (is.null(in_WP)){
+      warning("The specie", specie, "was not founded on WikiPathways annotation dataset.
+              An ortholog will be searched")
+    }
+  }
+  
+  # For CP (only Homo sapiens data)
+  
+  if ("CP" in ontology & specie == "Homo sapiens"){
+    in_CP <- TRUE
+  }
+  
+  else if (specie != "Homo sapiens" & length(ontology)==1){ 
+    # If just CP annotation is given, the analysis can not be carry out
+    stop("CP annotation analysis just can be carry out with Homo sapiens")
+    
+  else{
+    # If there are more annotations, a warning is shown and other annotations will be analyzed
+    warning("The specie", specie, "is not valid for Pathway Commons annotation db. 
+            Only Homo sapiens is supported.")
+    in_CP <- NULL
+  }
+    
+  #####################
+  # SEARCHING ORTHOLOG
+  #####################
+    
+  if ("GO" %in% ontology & in_GO == NULL){
+    search_GO_ortholog <- search_ortholog(specie, "GO")
+  }
+    
+  if (("KEGG" %in% ontology | "MKEGG" %in% ontology) & in_KEGG == NULL){
+    search_KEGG_ortholog <- 
+  }
+    
+  if ("WP" %in% ontology & in_WP == NULL){
+    search_WP_ortholog <- search_ortholog(specie, "WP")
+  }
+    
   ######################
   # ENRICHMENT ANALYSIS
   ######################
