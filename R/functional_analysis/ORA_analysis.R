@@ -40,10 +40,10 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
     stop(comparison, "is not valid.")
   }
   
-  # Ontology should be %in% c("GO", "KEGG", "MKEGG", "WP", "CP")
+  # Ontology should be %in% c("GO", "KEGG", "MKEGG", "WP", "PC")
   
-  if (!(ontology %in% c("GO", "KEGG", "MKEGG", "WP", "CP"))){
-    stop("Ontology", ontology, "is not valid. One of GO, KEGG, MKEGG, WP and CP is supported.")
+  if (!(ontology %in% c("GO", "KEGG", "MKEGG", "WP", "PC"))){
+    stop("Ontology", ontology, "is not valid. One of GO, KEGG, MKEGG, WP and PC is supported.")
   }
   
   # Subontology will be checked just if ontology == "GO" and should be %in% c("BP","MF","CC")
@@ -117,21 +117,21 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
     }
   }
   
-  # For CP (only Homo sapiens data)
+  # For PC (only Homo sapiens data)
   
-  if ("CP" in ontology & specie == "Homo sapiens"){
-    in_CP <- TRUE
+  if ("PC" in ontology & specie == "Homo sapiens"){
+    in_PC <- TRUE
   }
   
   else if (specie != "Homo sapiens" & length(ontology)==1){ 
-    # If just CP annotation is given, the analysis can not be carry out
-    stop("CP annotation analysis just can be carry out with Homo sapiens")
+    # If just PC annotation is given, the analysis can not be carry out
+    stop("PC annotation analysis just can be carry out with Homo sapiens")
     
   else{
     # If there are more annotations, a warning is shown and other annotations will be analyzed
     warning("The specie", specie, "is not valid for Pathway Commons annotation db. 
             Only Homo sapiens is supported.")
-    in_CP <- NULL
+    in_PC <- NULL
   }
     
   #####################
@@ -139,15 +139,15 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   #####################
     
   if ("GO" %in% ontology & in_GO == NULL){
-    search_GO_ortholog <- search_ortholog(specie, "GO")
+    searched_GO_ortholog <- find_ortholog(specie, "GO")
   }
     
   if (("KEGG" %in% ontology | "MKEGG" %in% ontology) & in_KEGG == NULL){
-    search_KEGG_ortholog <- 
+    searched_KEGG_ortholog <- find_ortholog(specie, "GO")
   }
     
   if ("WP" %in% ontology & in_WP == NULL){
-    search_WP_ortholog <- search_ortholog(specie, "WP")
+    searched_WP_ortholog <- find_ortholog(specie, "WP")
   }
     
   ######################
