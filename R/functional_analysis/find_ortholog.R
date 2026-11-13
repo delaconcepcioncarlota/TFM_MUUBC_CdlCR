@@ -14,6 +14,16 @@ find_ortholog <- function (data, specie, annotation_db){
   stopifnot(!is.character(specie), length(specie)!=1)
   stopifnot(!(annotation_db %in% c("GO", "KEGG", "MKEGG", "WP")))
   
+  ###########################
+  # OBTAINING SPECIE LINEAGE
+  ###########################
+  
+  specie_lineage <- tryCatch(UniProt.ws::queryUniProt(query = paste0('organism_name:"', specie, '"'),
+                           fields = c("accession", "organism_id", "lineage_ids"),
+                           n = 1),
+                           error = function(e) NULL
+                           )
+  
   ################################
   # OBTAINING CANDIDATES LINEAGES
   ################################
@@ -40,12 +50,21 @@ find_ortholog <- function (data, specie, annotation_db){
   # For KEGG and MKEGG annotation
   
   if (annotation_db == "KEGG" | annotation_db == "KEGG"){
-    # Obtainig KEGG and MKEGG candidates
+    # Obtaining KEGG and MKEGG candidates
     orgs_kegg <- .get_org_lists("https://rest.kegg.jp/list/genome")
     n <- length(orgs_kegg)
     orgs_df <- .get_KEGG_species(orgs_kegg, n)
     
-    lineage_candidates <- lapply(orgs_df, function (cnd){
+
+    
+    
+    
+    
+    # Obtaning lineages
+    
+    message("There exist high number of species with KEGG annotations. This will be take time.")
+    
+    lineage_candidates <- lapply(orgs_df$specie, function (cnd){
       tryCatch(UniProt.ws::queryUniProt(query = paste0('organism_name:"', cnd, '"'),
                                         fields = c("accession", "organism_id", "lineage_ids"),
                                         n = 1),
@@ -83,3 +102,26 @@ find_ortholog <- function (data, specie, annotation_db){
   
   
 }
+
+
+# Internal function -> to obtain TaxonomyIDs per level
+
+.get_taxIDs <- function(lineage){
+  
+  taxs_lin <- lineage["Taxonomic.lineage..Ids."][[1]] # To get it as character
+  
+  levels <- strsplit(taxs_lin, ",\\s*")[[1]] # To get it as character
+
+  taxid_rank <- data.frame(taxid = sub(" \\(.*", "", parts[[1]]),
+                             rank  = regmatches(parts[[1]], regexec(".*\\((.*)\\)", parts[[1]]))[[1]][2])
+
+}
+
+
+
+
+
+
+
+
+
