@@ -52,8 +52,6 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
       stop("Subontology", subontology, "for GO annotation is not supported.")
     }
   }
-  
-  
 
   
   # keyType depends on the ontology so, it will be checked on the enrichment function 
@@ -77,11 +75,9 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   if (!(TERM2NAME == NULL) & !(ncol(TERM2NAME) == 2)){
     stop("TERM2NAME should have just 2 columns")
   }
-  #FIX ME: control the names of the columns¿?
+  #FIX ME: control the names of the columns¿? 
   
   # The other params will not be checked because they will pass to enrichr function and it manages it
-  
-  
   
   #########
   # SPECIE
@@ -139,33 +135,33 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   #####################
     
   if ("GO" %in% ontology & in_GO == NULL){
-    searched_GO_ortholog <- find_ortholog(specie, "GO")
+    searched_GO_ortholog <- find_ortholog(data, specie, "GO")
   }
     
   if (("KEGG" %in% ontology | "MKEGG" %in% ontology) & in_KEGG == NULL){
-    searched_KEGG_ortholog <- find_ortholog(specie, "GO")
+    searched_KEGG_ortholog <- find_ortholog(data, specie, "GO")
   }
     
   if ("WP" %in% ontology & in_WP == NULL){
-    searched_WP_ortholog <- find_ortholog(specie, "WP")
+    searched_WP_ortholog <- find_ortholog(data, specie, "WP")
   }
     
   ######################
   # ENRICHMENT ANALYSIS
   ######################
   
-  data = data$data
+  DEPs_data = data$data
   
   if (ontology == "GO"){
-    result <- enrichGO(data[["Gene.Names"]], OrgDb = OrgDb)
+    result <- enrichGO(DEPs_data[["Gene.Names"]], OrgDb = OrgDb)
   }
   
   else if (ontology == "KEGG"){
-    result <- enrichKEGG(data[["Gene.Names"]], organism = organism)
+    result <- enrichKEGG(DEPs_data[["Gene.Names"]], organism = organism)
   }
   
   else if (ontology == "MKEGG"){
-    result <- enrichMKEGG(data[["Gene.Names"]], organism = organism)
+    result <- enrichMKEGG(DEPs_data[["Gene.Names"]], organism = organism)
   }
   
   else if (ontology == "WikiPathways" || ontology == "WP"){
@@ -173,10 +169,10 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
     if(!(specie %in% get_wp_organisms())){
       stop("Specie", specie, "is not in WikiPathways")
     }
-      result <- enrichWP(data[["Gene.Names"]], organism = organism, ...)
+      result <- enrichWP(DEPs_data[["Gene.Names"]], organism = organism, ...)
   }
   else if (ontology == "PathwayCommons" || ontology == "PC"){
-    result <- enrichPC(data[["Gene.Names"]], ...)
+    result <- enrichPC(DEPs_data[["Gene.Names"]], ...)
   }
 
 }
