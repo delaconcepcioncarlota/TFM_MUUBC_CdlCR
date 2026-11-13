@@ -114,7 +114,7 @@ kegg_species <- function(specie){
       #FIX ME: si se van a poder ejecutar analisis para mas de una anotacion, poner warning no stop seguido de return NULL
       stop("Could not download '", url, "'. ", conditionMessage(e),
            if (!is.null(warn_msg)){
-             paste0(" (", warn_msg, ")"),
+             paste0(" (", warn_msg, ")")
             },call. = FALSE)
     })
   
@@ -127,7 +127,6 @@ kegg_species <- function(specie){
 }
 
 # Internal function to clean KEGG available species
-
 .get_KEGG_species <- function(orgs_kegg, n){
   # Every kegg ID start with a T and its followed by 5 numbers ()
   kegg_ids <- as.character(rep(NA, n))
