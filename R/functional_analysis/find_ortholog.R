@@ -14,9 +14,44 @@ find_ortholog <- function (data, specie, annotation_db){
   stopifnot(!is.character(specie), length(specie)!=1)
   stopifnot(!(annotation_db %in% c("GO", "KEGG", "MKEGG", "WP")))
   
-  ####################
-  # RANKING CANDIDATES
-  ####################
+  ################################
+  # OBTAINING CANDIDATES LINEAGES
+  ################################
+  
+  # For GO annotation
+  if (annotation_db == "GO"){
+    candidates <- c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taurus", 
+                    "Caenorhabditis elegans", "Canis familiaris", 
+                    "Drosophila melanogaster", "Danio rerio",
+                    "Escherichia coli", "Escherichia coli", "Gallus gallus",
+                    "Heterorhabditis bacteriophora", "Homo sapiens", 
+                    "Mus musculus", "Macaca mulatta", "Myxococcus xanthus", 
+                    "Plasmodium falciparum", "Pan troglodytes", "Rattus norvegicus",
+                    "Saccharomyces cerevisiae", "Sus scrofa", "Xenopus laevis")
+    
+    lineage_candidates <- lapply(candidates, function (cnd){
+      tryCatch(UniProt.ws::queryUniProt(query = paste0('organism_name:"', cnd, '"'),
+                                        fields = c("accession", "organism_id", "lineage_ids"),
+                                        n = 1),
+               error = function(e) NULL)})
+    names(lineage_candidates) <- candidates
+  }
+  
+  # For KEGG and MKEGG annotation
+  
+  if (annotation_db == "KEGG" | annotation_db == "KEGG"){
+    # Obtainig KEGG and MKEGG candidates
+    orgs_kegg <- .get_org_lists("https://rest.kegg.jp/list/genome")
+    n <- length(orgs_kegg)
+    orgs_df <- .get_KEGG_species(orgs_kegg, n)
+    
+    lineage_candidates <- lapply(orgs_df, function (cnd){
+      tryCatch(UniProt.ws::queryUniProt(query = paste0('organism_name:"', cnd, '"'),
+                                        fields = c("accession", "organism_id", "lineage_ids"),
+                                        n = 1),
+               error = function(e) NULL)})
+    names(lineage_candidates) <- candidates
+  }
   
   # org_orth = the_closest
   
