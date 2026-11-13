@@ -15,7 +15,7 @@ source("./R/functional_analysis/GSEA_analysis.R")
 source("./R/plots/pathways_graphs.R")
 source("./R/plots/kegg_pathway_db.R")
 library(SummarizedExperiment, UniProt.ws)
-libray(clusterProfiler)
+library(clusterProfiler)
 #library(showtextdb, sysfonts)
 library(NADIA)
 
