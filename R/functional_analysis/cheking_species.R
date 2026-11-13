@@ -69,7 +69,7 @@ kegg_species <- function(specie){
   # DOWNLOADING
   ##############
   
-  orgs_kegg <- get_org_lists("https://rest.kegg.jp/list/genome")
+  orgs_kegg <- .get_org_lists("https://rest.kegg.jp/list/genome")
   
   n <- length(orgs_kegg)
   
@@ -77,41 +77,7 @@ kegg_species <- function(specie){
   # CLEANING
   ###########
   
-  # Every kegg ID start with a T and its followed by 5 numbers ()
-  kegg_ids <- as.character(rep(NA, n))
-  m <- regexpr("^T[0-9]{5}", orgs_kegg)
-  if (any(m != -1)){
-    kegg_ids[m != -1] <- regmatches(orgs_kegg, m)}
-  
-  # Organism code (between the tab and the ";")
-  kegg_codes <- as.character(rep(NA, n))
-  m <- regexpr("\t[a-z]+;", orgs_kegg)
-  if (any(m != -1)){
-    kegg_codes[m != -1] <- gsub("[\t;]", "", regmatches(orgs_kegg, m))}
-  
-  # Scientific and conventional names
-  full_name <- as.character(rep(NA, n))
-  m <- regexpr("; .+$", orgs_kegg)
-  if (any(m != -1)){
-    full_name[m != -1] <- gsub("^; ", "", regmatches(orgs_kegg, m))}
-
-  # Scientific name (before the brackets)
-  scientific_name <- sub(" *\\(.*$", "", full_name)
-  
-  # Conventional name (between the brackets)
-  conventional_name <- as.character(rep(NA, n))
-  conv_name <- substring(full_name, nchar(scientific_name) + 1)
-  conv_name <- gsub("^ *\\(|\\) *$", "", conv_name)
-  
-  has_conv <- which(conv_name != "")         
-  if (length(has_conv) > 0){
-    conventional_name[has_conv] <- conv_name[has_conv]
-  }
-  
-  orgs_df <- data.frame("kegg_id" = kegg_ids,
-                        "kegg_code"= kegg_codes,
-                        "specie"= scientific_name,
-                        "conventional_name" = conventional_name)
+  orgs_df <- .get_KEGG_species(orgs_kegg, n)
   
   ############
   # SEARCHING
@@ -127,8 +93,8 @@ kegg_species <- function(specie){
 }
 
 
-# Internal function to control the kegg species download
-get_org_lists <- function(url){
+# Internal function to control the KEGG annotation available species download
+.get_org_lists <- function(url){
   
   # Checking args
   stopifnot(is.character(url), length(url)==1)
@@ -158,7 +124,48 @@ get_org_lists <- function(url){
   
   return(res)
   
+}
+
+# Internal function to clean KEGG available species
+
+.get_KEGG_species <- function(orgs_kegg, n){
+  # Every kegg ID start with a T and its followed by 5 numbers ()
+  kegg_ids <- as.character(rep(NA, n))
+  m <- regexpr("^T[0-9]{5}", orgs_kegg)
+  if (any(m != -1)){
+    kegg_ids[m != -1] <- regmatches(orgs_kegg, m)}
+  
+  # Organism code (between the tab and the ";")
+  kegg_codes <- as.character(rep(NA, n))
+  m <- regexpr("\t[a-z]+;", orgs_kegg)
+  if (any(m != -1)){
+    kegg_codes[m != -1] <- gsub("[\t;]", "", regmatches(orgs_kegg, m))}
+  
+  # Scientific and conventional names
+  full_name <- as.character(rep(NA, n))
+  m <- regexpr("; .+$", orgs_kegg)
+  if (any(m != -1)){
+    full_name[m != -1] <- gsub("^; ", "", regmatches(orgs_kegg, m))}
+  
+  # Scientific name (before the brackets)
+  scientific_name <- sub(" *\\(.*$", "", full_name)
+  
+  # Conventional name (between the brackets)
+  conventional_name <- as.character(rep(NA, n))
+  conv_name <- substring(full_name, nchar(scientific_name) + 1)
+  conv_name <- gsub("^ *\\(|\\) *$", "", conv_name)
+  
+  has_conv <- which(conv_name != "")         
+  if (length(has_conv) > 0){
+    conventional_name[has_conv] <- conv_name[has_conv]
   }
+  
+  orgs_df <- data.frame("kegg_id" = kegg_ids,
+                        "kegg_code"= kegg_codes,
+                        "specie"= scientific_name,
+                        "conventional_name" = conventional_name)
+  return(orgs_df)
+}
 
 
 # For WikiPathways (WP) annotation 
