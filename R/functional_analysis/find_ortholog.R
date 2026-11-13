@@ -5,7 +5,7 @@
 #' @param annotation_db
 #'
 #' @export
-find_ortholog <- function (specie, annotation_db){
+find_ortholog <- function (data, specie, annotation_db){
   
   ################
   # CHECKING ARGS
@@ -31,7 +31,15 @@ find_ortholog <- function (specie, annotation_db){
   # MAKING ASSOCIATIONS
   ######################
   
-
+  orth_df <- orthogene::convert_orthologs(gene_df = data$data, 
+                                          gene_input = “Gene.Names”, 
+                                          gene_output = “columns”,
+                                          output_col = “Orth.Gene.Names”, 
+                                          input_species = specie, 
+                                          output_species = orth_candidate, 
+                                          non121_strategy = "drop_both_species", 
+                                          method = “gprofiler”) 
+  
   
   #########
   # RETURN
