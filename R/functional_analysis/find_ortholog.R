@@ -15,6 +15,12 @@ find_ortholog <- function (data, species, annotation_db){
             "annotation_db must be one of GO, KEGG, MKEGG, WP" = length(annotation_db) == 1 &&
               annotation_db %in% c("GO", "KEGG", "MKEGG", "WP"))
   
+  # The given species also has to be known by orthogene
+  if (!(tolower(sub("^(\\S+\\s+\\S+).*$", "\\1", species)) %in%
+        tolower(sub("^(\\S+\\s+\\S+).*$", "\\1", .get_orthogene_species())))){
+    stop("'", species, "' is not known by orthogene (g:Profiler)", call. = FALSE)
+  }
+  
   ###########################
   # OBTAINING SPECIES LINEAGE
   ###########################
