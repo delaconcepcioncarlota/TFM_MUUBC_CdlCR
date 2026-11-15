@@ -175,16 +175,27 @@ find_ortholog <- function (data, species, annotation_db){
   # FIX ME: names are compared by genus and species (first two words), so "Escherichia coli K-12" matches "Escherichia coli"
   binomial <- function (x) sub("^(\\S+\\s+\\S+).*$", "\\1", x)
   
+  use_kegg <- annotation_db %in% c("KEGG", "MKEGG")
+  n_failed <- 0
+  
   # The given species cannot be its own relative, and repeated candidates are queried once
   candidates <- unique(candidates[which(!startsWith(tolower(candidates), tolower(species)))])
   
-  use_kegg <- annotation_db %in% c("KEGG", "MKEGG")
-  n_failed <- 0
+  # The candidates have to be known by orthogene, otherwise the conversion fails later
+  kept <- candidates[which(tolower(binomial(candidates)) %in% tolower(binomial(.get_orthogene_species())))]
+  if (!use_kegg && length(setdiff(candidates, kept)) > 0){
+    message("Candidates not known by orthogene: ", paste(setdiff(candidates, kept), collapse = ", "))
+  }
+  candidates <- kept
+  
+  if (length(candidates) == 0){
+    warning("None of the ", annotation_db, " candidates is known by orthogene", call. = FALSE)
+    return(NULL)
+  }
   
   # FIX ME: names per UniProt query (GO and WP), check that the OR query is accepted and adjust the size
   chunk_size <- 25
   chunks     <- split(candidates, ceiling(seq_along(candidates) / chunk_size))
-  
   # Is any of these organisms inside the taxon of the level? TRUE / FALSE, NA if the query failed (UniProt)
   in_level <- function (ring_query, names_q){
     q   <- paste0("(", paste0('organism_name:"', names_q, '"', collapse = " OR "), ")")
