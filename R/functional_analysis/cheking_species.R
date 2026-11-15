@@ -3,12 +3,12 @@
 #' 
 #' For GO species
 #' 
-#' @param specie specie to search
+#' @param species species to search
 #' 
 #' @export
-go_species <- function(specie, strain = NULL){
+go_species <- function(species, strain = NULL){
   
-  stopifnot(is.character(specie), length(specie) == 1, !is.na(specie))
+  stopifnot(is.character(species), length(species) == 1, !is.na(species))
   
   if (strain != NULL){
     stopifnot(is.character(strain), length(strain) == 1, !is.na(strain))
@@ -20,7 +20,7 @@ go_species <- function(specie, strain = NULL){
   ###############
   
   orgdb_availables <- data.frame(
-    specie  = c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taurus", "Caenorhabditis elegans",
+    species  = c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taurus", "Caenorhabditis elegans",
                 "Canis familiaris", "Drosophila melanogaster", "Danio rerio",
                 "Escherichia coli", "Escherichia coli", "Gallus gallus",
                 "Heterorhabditis bacteriophora", "Homo sapiens", "Mus musculus", "Macaca mulatta",
@@ -40,12 +40,12 @@ go_species <- function(specie, strain = NULL){
                 NA, NA, NA),
     stringsAsFactors = FALSE)
   
-  specie <- tolower(specie)
+  species <- tolower(species)
   
-  hit <- orgdb_availables[tolower(orgdb_availables$specie) == specie, ]
+  hit <- orgdb_availables[tolower(orgdb_availables$species) == species, ]
   
   if (nrow(hit) == 0){
-    warning("If the specie indicated has a strain, search the help to indicate it well.")
+    warning("If the species indicated has a strain, search the help to indicate it well.")
     return(NULL)
   }
   else{
@@ -57,13 +57,13 @@ go_species <- function(specie, strain = NULL){
 
  
 #' Function for KEGG species
-#' @param specie specie to search
+#' @param species species to search
 #' 
 #' @export
 
-kegg_species <- function(specie){
+kegg_species <- function(species){
   
-  stopifnot(is.character(specie), length(specie) == 1, !is.na(specie))
+  stopifnot(is.character(species), length(species) == 1, !is.na(species))
   
   ##############
   # DOWNLOADING
@@ -82,8 +82,8 @@ kegg_species <- function(specie){
   ############
   # SEARCHING
   ############
-  finded <- grepl(tolower(specie), tolower(orgs_df$specie), fixed = TRUE) | 
-    grepl(tolower(specie),tolower(orgs_df$conventional_name), fixed = TRUE)
+  finded <- grepl(tolower(species), tolower(orgs_df$species), fixed = TRUE) | 
+    grepl(tolower(species),tolower(orgs_df$conventional_name), fixed = TRUE)
   
   if (length(which(finded)) > 0){
     return(orgs_df[which(finded), ])
@@ -102,21 +102,7 @@ kegg_species <- function(specie){
   # Downloading
   warn_msg <- NULL
   
-  res <- tryCatch(
-    withCallingHandlers(
-      expr = readLines(url),
-      warning = function(w){
-        warn_msg <<- conditionMessage(w)
-        # The message is not displayed on this moment
-        invokeRestart("muffleWarning") 
-      }),
-    error = function (e){
-      #FIX ME: si se van a poder ejecutar analisis para mas de una anotacion, poner warning no stop seguido de return NULL
-      stop("Could not download '", url, "'. ", conditionMessage(e),
-           if (!is.null(warn_msg)){
-             paste0(" (", warn_msg, ")")
-            },call. = FALSE)
-    })
+  res <- .get_res(url)
   
   if (length(res) == 0){
     stop("The KEGG list downloaded from '", url, "' is empty", call. = FALSE)
@@ -161,7 +147,7 @@ kegg_species <- function(specie){
   
   orgs_df <- data.frame("kegg_id" = kegg_ids,
                         "kegg_code"= kegg_codes,
-                        "specie"= scientific_name,
+                        "species"= scientific_name,
                         "conventional_name" = conventional_name)
   return(orgs_df)
 }
@@ -169,30 +155,69 @@ kegg_species <- function(specie){
 
 # For WikiPathways (WP) annotation 
 
-wp_species <- function(specie){
+#' @param species species to get WP annotation
+
+wp_species <- function(species){
   
   ###############
   #CHECKING ARGS
   ###############
   
-  stopifnot(is.character(specie), length(specie) == 1, !is.na(specie))
+  stopifnot(is.character(species), length(species) == 1, !is.na(species))
   
   ####################
   # AVAILABLE SPECIES
   ####################
+  
   wp_available_annotation <- get_wp_organisms()
   
   ####################
   # SEARCHING
   ####################
   
-  if (specie %in% wp_available_annotation){
-    return(specie)
+  if (species %in% wp_available_annotation){
+    return(species)
   }
   else {
     return(NULL)
   }
   
+}
+
+#' Internal function to get results from APIs
+
+.get_res <- function(url, reader = readLines, ..., empty_on = NULL, wait = 0.34){
+  
+  ###############
+  # CHECKING ARGS
+  ###############
+  stopifnot(is.character(url), length(url) == 1, is.function(reader),
+            is.numeric(wait), length(wait) == 1, wait >= 0)
+  
+  ###############
+  # DOWNLOADING
+  ###############
+  
+  Sys.sleep(wait)       # Always, before every call
+  warn_msg <- NULL
+  tryCatch(
+    withCallingHandlers(
+      expr = reader(url, ...),
+      warning = function(w){
+        warn_msg <<- conditionMessage(w)
+        # The message is not displayed at this moment
+        invokeRestart("muffleWarning")
+      }),
+    error = function(e){
+      # empty_on: HTTP codes that mean "nothing found", returned as NULL instead of an error
+      if (!is.null(empty_on) &&
+          isTRUE(grepl(paste0("HTTP status was '(", paste(empty_on, collapse = "|"), ")"), warn_msg))){
+        return(NULL)
+      }
+      stop("Could not download '", url, "'. ", conditionMessage(e),
+           if (!is.null(warn_msg)) paste0(" (", warn_msg, ")"),
+           call. = FALSE)
+    })
 }
 
 
