@@ -4,18 +4,16 @@
 #' The function loading_spectornaut will be the base
 #' The name is temp. This will be the final function
 #' 
-#' @params 
+#' @param spectronaut_path file path
 #' 
 #' 
 #' @export
  loading_spectronaut <- function(spectronaut_path, 
-                                    filtered = FALSE,
-                                    
-                                    # To filter data when filtered is FALSE
-                                    logFC = 1,
-                                    adj.Pvalue = 0.05,
-                                    
-                                    file_format = NULL){
+                                  filtered = FALSE,
+                                  # To filter data when filtered is FALSE
+                                  logFC = 1,
+                                  adj.Pvalue = 0.05,
+                                  file_format = NULL){
    
    valid_format="tsv" # FIX ME: si se ponen más -> valid_formats
    
@@ -70,7 +68,6 @@
    if (!is.logical(filtered) || length(filtered) != 1 || is.na(filtered)) {
      stop("`filtered` must be TRUE or FALSE.", call. = FALSE)
    }
-   
    
    #############################
    # READING DATA
@@ -170,9 +167,11 @@
    
    # Names starting with a number, a dot followed by a number, or an underscore
    # get the prefix "C."
-   fixed <- ifelse(grepl("^(\\.[0-9]|[0-9]|_)", original),
-                   paste0("C.", original),
-                   original)
+   fixed <- gsub("\\s*/\\s*", "-", original)
+   fixed <- gsub("\\s+", ".", fixed)
+   fixed <- ifelse(grepl("^(\\.[0-9]|[0-9]|_)", fixed),
+                   paste0("C.", fixed),
+                   fixed)
    
    # Warn about the names that have been modified
    changed <- original != fixed
