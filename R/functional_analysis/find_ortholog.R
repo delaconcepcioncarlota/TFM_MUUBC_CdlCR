@@ -118,7 +118,7 @@ find_ortholog <- function (data, species, annotation_db){
   for (orth_candidate in orths){
     
     orth_df <- tryCatch(orthogene::convert_orthologs(gene_df = data$data, 
-                                                     gene_input = "Gene.Names", 
+                                                     gene_input = "Protein.IDs", 
                                                      gene_output = "columns",
                                                      output_col = "Orth.Gene.Names", 
                                                      input_species = species, 

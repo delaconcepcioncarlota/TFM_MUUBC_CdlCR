@@ -24,8 +24,11 @@ kegg_enricher <- function(data, organism, keyType, ...){
     
     if (is.null(ortholog)){
     stop("KEGG analysis can not be carry out.
-         There not exist annotation data for the species neither orholog")
-      }
+         There not exist annotation data for the species neither ortholog.")
+    }
+    else {
+      organism <- ortholog
+    }
     }
   
   organism_kegg_info <- clusterProfiler::search_kegg_organism(organism, 
@@ -42,14 +45,57 @@ kegg_enricher <- function(data, organism, keyType, ...){
     data$data$Gene.Names,
     organism = organism_code,
     keyType = keyType, 
-    pvalueCutoff = 0.05,
-    pAdjustMethod = "BH",
     universe = #FIX ME, poner el universe,
-    minGSSize = 10,
-    maxGSSize = 500,
-    qvalueCutoff = 0.2,
-    use_internal_data = FALSE
+    ...
   )
 
+}
+
+# calling_enrichr_functions.R
+
+#' This file will manage different enrichr functions and the needs for each one
+#' 
+#' @export
+go_enricher <- function(data, organism, keyType, ont, ...){
+  
+  
+  ################
+  # CHECKING ARGS
+  ################
+  
+  stopifnot(is.character(organism), length(organism) == 1, !is.na(organism))
+  
+  ###############################
+  # CHECKING SPECIE AND ORTHOLOG
+  ###############################
+  
+  specie_db <- go_species(organism)
+  
+  if (is.null(specie_available)){
+    
+    orth_sp <- find_ortholog (gene, organism, "GO")
+    specie_db <- go_species(orth_sp)
+    
+    if (is.null(orth_sp)){
+      stop("GO analysis can not be carry out.
+         There not exist annotation data for the species neither ortholog.")
+    }
+    else {
+      specie_db <- orth_sp
+    }
+  }
+  
+  ####################
+  # CALLING enrichGO
+  ####################
+  
+  enrichGO(
+    gene = data$data$Gene.Names,
+    OrgDb = specie_db,
+    keyType = keyType, 
+    ont = ont, 
+    universe,
+    ...
+  )
   
 }
