@@ -25,7 +25,8 @@ Imports:
     rmarkdown,
     SummarizedExperiment,
     sysfonts,
-    showtext
+    showtext,
+    orthogene
 Suggests:
     testthat (>= 3.0.0),
     knitr,
