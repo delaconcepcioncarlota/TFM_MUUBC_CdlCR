@@ -204,3 +204,29 @@ add_steps <- function(se, step, from, params){
   
   return(se_new_metadata)
 }
+
+# Internal function to get results name and avoid overwrite results
+.res_names <- function (# BASIS
+                        method, annot, specification = NULL, 
+                        # COMPARISONS ANALYZED
+                        comparison, 
+                        # IF ORTHOLOGS ARE USED
+                        ortholog = FALSE, ortholog_sp = NULL){
+  if (ortholog == FALSE){
+    if (is.null(specification)){
+      res_name <- paste(method, annot, comparison, sep = "_")
+    }
+    else {
+      res_name <- paste(method, annot, specification, comparison, sep = "_")
+    }
+  }
+  if (ortholog == TRUE){
+    if (is.null(specification)){
+      res_name <- paste(method, annot, comparison, ortholog_sp, sep = "_")
+    }
+    else {
+      res_name <- paste(method, annot, specification, comparison, ortholog_sp, sep = "_")
+    }
+  }
+  return(res_name)
+}
