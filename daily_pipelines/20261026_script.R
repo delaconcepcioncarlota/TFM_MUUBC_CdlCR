@@ -1,8 +1,8 @@
 # 20261026 script
 # First run every functions
 
-#setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
-setwd("C:/Users/Administrador/Desktop/Master/UAM_MUBBC/CNB/Practicas/tfm_cdlcr/TFM_MUUBC_CdlCR")
+setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
+#setwd("C:/Users/Administrador/Desktop/Master/UAM_MUBBC/CNB/Practicas/tfm_cdlcr/TFM_MUUBC_CdlCR")
 
 source("./R/add_SE.R")
 source("./R/loading_data/loading_spectronaut.R")
@@ -15,7 +15,7 @@ source("./R/functional_analysis/GSEA_analysis.R")
 source("./R/plots/pathways_graphs.R")
 source("./R/plots/kegg_pathway_db.R")
 library(SummarizedExperiment, UniProt.ws)
-library(clusterProfiler)
+library(clusterProfiler, orthogene)
 #library(showtextdb, sysfonts)
 library(NADIA)
 
@@ -83,3 +83,10 @@ plots <- pathways_graphs(c("hsa05205","hsa03010"),
                          output_dir = "out")
 plots
 
+
+# ORA analysis
+
+source("./R/functional_analysis/ORA_analysis.R")
+source("./R/functional_analysis/calling_enrichr_functions.R")
+source("./R/functional_analysis/checking_species.R")
+source("./R/functional_analysis/find_ortholog.R")
