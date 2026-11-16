@@ -115,15 +115,16 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   
   # For PC (only Homo sapiens data)
   
-  if ("PC" in ontology & specie == "Homo sapiens"){
+  if ("PC" %in% ontology & specie == "Homo sapiens"){
     in_PC <- TRUE
   }
   
   else if (specie != "Homo sapiens" & length(ontology)==1){ 
     # If just PC annotation is given, the analysis can not be carry out
     stop("PC annotation analysis just can be carry out with Homo sapiens")
-    
-  else{
+  
+  }
+  else {
     # If there are more annotations, a warning is shown and other annotations will be analyzed
     warning("The specie", specie, "is not valid for Pathway Commons annotation db. 
             Only Homo sapiens is supported.")
