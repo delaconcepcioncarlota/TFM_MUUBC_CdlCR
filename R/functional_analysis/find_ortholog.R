@@ -10,7 +10,7 @@ find_ortholog <- function (data, species, annotation_db){
   ################
   # CHECKING ARGS
   ################
-
+  
   stopifnot("species must be a single character string" = is.character(species) && length(species) == 1,
             "annotation_db must be one of GO, KEGG, MKEGG, WP" = length(annotation_db) == 1 &&
               annotation_db %in% c("GO", "KEGG", "MKEGG", "WP"))
@@ -29,7 +29,7 @@ find_ortholog <- function (data, species, annotation_db){
                                                        fields = c("accession", "organism_id", "lineage_ids"),
                                                        n = 1),
                               error = function(e) NULL
-                              )
+  )
   
   # Getting specie, genus, family, order, class and phylum for the given species
   species_taxIDs <- .get_taxIDs(species_lineage)
@@ -50,7 +50,7 @@ find_ortholog <- function (data, species, annotation_db){
   
   # For GO annotation
   if (annotation_db == "GO"){
-    candidates <- c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taurus", 
+    candidates_GO <- c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taurus", 
                     "Caenorhabditis elegans", "Canis familiaris", 
                     "Drosophila melanogaster", "Danio rerio",
                     "Escherichia coli", "Escherichia coli", "Gallus gallus",
@@ -60,7 +60,7 @@ find_ortholog <- function (data, species, annotation_db){
                     "Saccharomyces cerevisiae", "Sus scrofa", "Xenopus laevis")
     
     # Closest organisms with GO annotation
-    go_orths <- .get_closest_orgs(rings, candidates, species, annotation_db)
+    go_orths <- .get_closest_orgs(rings, candidates_GO, species, annotation_db)
   }
   
   # For KEGG and MKEGG annotation
@@ -71,26 +71,21 @@ find_ortholog <- function (data, species, annotation_db){
     orgs_kegg <- .get_org_lists("https://rest.kegg.jp/list/genome")
     n <- length(orgs_kegg)
     
-    candidates <- .get_KEGG_species(orgs_kegg, n)
+    candidates_KEGG <- .get_KEGG_species(orgs_kegg, n)
     
     # Closest organisms with KEGG annotation (KEGG itself is asked for the organisms of each level)
-    kegg_orths <- .get_closest_orgs(rings, candidates$species, species, annotation_db)
+    kegg_orths <- .get_closest_orgs(rings, candidates_KEGG$species, species, annotation_db)
     
   }
   
   # For WP annotation
   if (annotation_db == "WP"){
-    candidates <- get_wp_organisms()
+    candidates_WP <- get_wp_organisms()
     
     # Closest organisms with WP annotation
-    wp_orths <- .get_closest_orgs(rings, candidates, species, annotation_db)
+    wp_orths <- .get_closest_orgs(rings, candidates_WP, species, annotation_db)
     
   }
-  
-
-  ######################
-  # MAKING ASSOCIATIONS
-  ######################
   
   ######################
   # MAKING ASSOCIATIONS
@@ -103,12 +98,14 @@ find_ortholog <- function (data, species, annotation_db){
                   "MKEGG" = kegg_orths,
                   "WP"    = wp_orths)
   
-  # .get_closest_orgs() already warned if no organism was found
   if (is.null(orths)){
+    # Already warned with .get_closest_orgs()
     return(NULL)
   }
   
-  # FIX ME: if there are many candidates (KEGG at a high level) each one is a call to g:Profiler, limit them, e.g. orths <- head(orths, 10)
+  # FIX ME: due to KEGG has high amount of annotated species, it's don't expected
+  # that some specie doesn't have annotated db. Then, due to is not expected execute this function for KEGG;
+  # manage high amount of candidates is not taken in count.
   
   orth_list <- list()
   conserved <- numeric(0)
@@ -157,13 +154,6 @@ find_ortholog <- function (data, species, annotation_db){
   # FIX ME: decide what find_ortholog has to return
   return(list(orth_df = orth_list[[best]], orth_candidate = best,
               conserved = conserved, loss_rate = 1 - conserved[[best]]))
-  
-  #########
-  # RETURN
-  #########
-  
-  
-  
 }
 
 
@@ -178,9 +168,10 @@ find_ortholog <- function (data, species, annotation_db){
             is.character(candidates), is.character(species), length(species) == 1,
             is.character(annotation_db), length(annotation_db) == 1)
   
-  # FIX ME: names are compared by genus and species (first two words), so "Escherichia coli K-12" matches "Escherichia coli"
+  # To clean strains and candidates variable names
   binomial <- function (x) sub("^(\\S+\\s+\\S+).*$", "\\1", x)
   
+  # Because KEGG annotation db has high amount of data and work with all each time takes too much time
   use_kegg <- annotation_db %in% c("KEGG", "MKEGG")
   n_failed <- 0
   
@@ -199,26 +190,33 @@ find_ortholog <- function (data, species, annotation_db){
     return(NULL)
   }
   
-  # FIX ME: names per UniProt query (GO and WP), check that the OR query is accepted and adjust the size
-  chunk_size <- 25
-  chunks     <- split(candidates, ceiling(seq_along(candidates) / chunk_size))
-  # Is any of these organisms inside the taxon of the level? TRUE / FALSE, NA if the query failed (UniProt)
-  in_level <- function (ring_query, names_q){
-    q   <- paste0("(", paste0('organism_name:"', names_q, '"', collapse = " OR "), ")")
-    res <- tryCatch(UniProt.ws::queryUniProt(query = c(ring_query, q), fields = "organism_name",
-                                             n = 1, collapse = "AND"),
-                    error = function (e) e)
-    if (inherits(res, "error")) return(NA)
-    NROW(res) > 0
+  #########################
+  # RINGS OF THE CANDIDATES
+  #########################
+  
+  cand_rings <- list()
+  
+  if (!use_kegg){
+    cand_rings <- lapply(candidates, function(cnd){
+      lineage <- tryCatch(UniProt.ws::queryUniProt(query = paste0('organism_name:"', cnd, '"'),
+                                                   fields = c("accession", "organism_id", "lineage_ids"),
+                                                   n = 1),
+                          error = function(e) NULL)
+      if (is.null(lineage) || NROW(lineage) == 0) return(NULL)
+      tryCatch(.get_rings(lineage), error = function(e) NULL)
+    })
+    names(cand_rings) <- candidates
+    n_failed <- n_failed + sum(vapply(cand_rings, is.null, logical(1)))
   }
   
-  ################################
+  ###########################
   # CANDIDATES INSIDE A LEVEL
-  ################################
+  ###########################
   
   # KEGG and MKEGG: KEGG lists its own organisms of the level (the candidates are all the KEGG organisms)
   # GO and WP: UniProt is asked if the candidates are inside the level
-  candidates_in_level <- function (taxid){
+  
+  .candidates_in_level <- function (taxid){
     
     if (use_kegg){
       hits <- .get_res(paste0("https://rest.kegg.jp/list/genome/", taxid), empty_on = 404)
@@ -230,35 +228,28 @@ find_ortholog <- function (data, species, annotation_db){
       return(unique(binomial(found)))
     }
     
-    ring_query <- paste0("taxonomy_id:", taxid)
-    organisms  <- character(0)
+    rank_level <- rings$rank[rings$taxid == taxid]
+    hits       <- character(0)
     
-    for (chunk in chunks){
-      
-      # One query per chunk: is there any candidate in this level?
-      hit <- in_level(ring_query, chunk)
-      if (is.na(hit)) n_failed <<- n_failed + 1
-      if (!isTRUE(hit)) next
-      
-      # Which ones? One query per candidate of the chunk
-      for (cnd in chunk){
-        hit_cnd <- in_level(ring_query, cnd)
-        if (is.na(hit_cnd)) n_failed <<- n_failed + 1
-        if (isTRUE(hit_cnd)) organisms <- c(organisms, cnd)
+    for (cnd in names(cand_rings)){
+      ring_cnd <- cand_rings[[cnd]]
+      if (is.null(ring_cnd)) next
+      if (any(ring_cnd$rank == rank_level & ring_cnd$taxid == taxid)){
+        hits <- c(hits, cnd)
       }
     }
-    return(organisms)
+    return(hits)
   }
-  
-  ###############
+
+  ############
   # SEARCHING
-  ###############
+  ############
   common_rank <- NULL
   organisms   <- NULL
   i <- 1
   
   while (is.null(common_rank) && i <= nrow(rings)){
-    found <- candidates_in_level(rings$taxid[i])
+    found <- .candidates_in_level(rings$taxid[i])
     
     if (length(found) > 0){
       common_rank <- rings[i, , drop = FALSE]     # The lowest level with candidates
@@ -267,13 +258,16 @@ find_ortholog <- function (data, species, annotation_db){
     i <- i + 1
   }
   
-  ###############
+  #########
   # RETURN
-  ###############
+  #########
+  
+  # If some UniProt query failed
   if (n_failed > 0){
     warning(n_failed, " queries to UniProt failed, the search may be incomplete", call. = FALSE)
   }
   
+  # If there arent any organism founded
   if (is.null(common_rank)){
     warning("No organism with ", annotation_db, " annotation was found close in the lineage of '",
             species, "'", call. = FALSE)
@@ -310,6 +304,24 @@ find_ortholog <- function (data, species, annotation_db){
   return(taxid_rank)
 }
 
+
+# FIX ME: find_ortholog() repeats this same filtering for the species, it could call .get_rings() instead
+
+.get_rings <- function(lineage){
+  
+  ###############
+  # GETTING RINGS
+  ###############
+  taxIDs <- .get_taxIDs(lineage)
+  ranks  <- c("species", "genus", "family", "order", "class", "phylum")
+  
+  ranks_supported <- data.frame(taxIDs[taxIDs$rank %in% ranks, ])
+  ranks_supported <- ranks_supported[nrow(ranks_supported):1, ]
+  
+  return(ranks_supported[ranks_supported$rank != "species", , drop = FALSE])
+}
+
+
 .get_orthogene_species <- function(){
   
   sp <- tryCatch(orthogene::all_species(method = "gprofiler", verbose = FALSE),
@@ -325,8 +337,3 @@ find_ortholog <- function (data, species, annotation_db){
   
   return(unique(as.character(sp[[col]])))
 }
-
-
-
-
-
