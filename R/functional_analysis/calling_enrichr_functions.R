@@ -41,13 +41,20 @@ kegg_enricher <- function(data, organism, keyType, ...){
   # CALLING enrichKEGG
   ####################
   
-  enrichKEGG(
+  KEGG_res <- enrichKEGG(
     data$data$Gene.Names,
     organism = organism_code,
     keyType = keyType, 
     universe = #FIX ME, poner el universe,
     ...
   )
+  
+  res_name <- .res_names(method, annot, specification, 
+                        comparison, 
+                        ortholog, ortholog_sp)
+  
+  add_results(data$se_track, KEGG_res, "KEGG", from = "DEPs", params = c(ortholog_sp, tax_level, coverage, lost),
+              record_step = TRUE)
 
 }
 
@@ -89,7 +96,7 @@ go_enricher <- function(data, organism, keyType, ont, ...){
   # CALLING enrichGO
   ####################
   
-  enrichGO(
+  GO_res <- enrichGO(
     gene = data$data$Gene.Names,
     OrgDb = specie_db,
     keyType = keyType, 
@@ -97,5 +104,16 @@ go_enricher <- function(data, organism, keyType, ont, ...){
     universe,
     ...
   )
+  
+  #################
+  # SAVING RESULTS
+  #################
+  
+  res_name <- .res_names(method, annot, specification, 
+                         comparison, 
+                         ortholog, ortholog_sp)
+  
+  add_results(data$se_track, GO_res, "GO", from = "DEPs", params = c(ortholog_sp, coverage, lost),
+              record_step = TRUE)
   
 }
