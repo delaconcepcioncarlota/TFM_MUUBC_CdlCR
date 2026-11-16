@@ -212,6 +212,17 @@ add_steps <- function(se, step, from, params){
                         comparison, 
                         # IF ORTHOLOGS ARE USED
                         ortholog = FALSE, ortholog_sp = NULL){
+  
+  # Simple checks
+  
+  is_string <- function (x) is.character(x) && length(x) == 1 && !is.na(x) && nzchar(x)
+  
+  stopifnot("method, annot and comparison must be single non-empty strings" =
+              is_string(method) && is_string(annot) && is_string(comparison),
+            "ortholog must be TRUE or FALSE" = is.logical(ortholog) && length(ortholog) == 1 && !is.na(ortholog),
+            "ortholog_sp must be a single string when ortholog = TRUE" = !ortholog || is_string(ortholog_sp))
+  
+  
   if (ortholog == FALSE){
     if (is.null(specification)){
       res_name <- paste(method, annot, comparison, sep = "_")
