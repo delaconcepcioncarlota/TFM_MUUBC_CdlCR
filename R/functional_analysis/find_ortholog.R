@@ -110,7 +110,8 @@ find_ortholog <- function (data, species, annotation_db){
   orth_list <- list()
   conserved <- numeric(0)
   failed    <- character(0)
-  n_genes   <- length(unique(data$data[["Gene.Names"]]))
+  ids       <- unique(data$data[["Protein.IDs"]])
+  n_genes   <- length(ids)
   
   for (orth_candidate in orths){
     
@@ -131,9 +132,8 @@ find_ortholog <- function (data, species, annotation_db){
     
     orth_list[[orth_candidate]] <- orth_df
     
-    # FIX ME: check with names(orth_df) that Gene.Names is kept next to Orth.Gene.Names
-    conserved[orth_candidate] <- length(unique(orth_df[["Gene.Names"]])) / n_genes
-  }
+    conserved[orth_candidate] <- length(unique(orth_df[["input_gene"]])) / n_genes
+    }
   
   if (length(failed) > 0){
     warning("No orthologs were obtained for: ", paste(failed, collapse = ", "), call. = FALSE)
@@ -143,17 +143,19 @@ find_ortholog <- function (data, species, annotation_db){
     return(NULL)
   }
   
-  #Search the closest with the higher proteins conserved
+  # Search the closest with the higher proteins conserved
+  # FIX ME: divergence analysis to select the nearest organism¿?
   best <- names(conserved)[which.max(conserved)]
-  # FIX ME: which.max keeps the first one in case of a tie, decide the tiebreak (e.g. the closest in the lineage)
-  
+
   #########
   # RETURN
   #########
   
   # FIX ME: decide what find_ortholog has to return
-  return(list(orth_df = orth_list[[best]], orth_candidate = best,
-              conserved = conserved, loss_rate = 1 - conserved[[best]]))
+  return(list(orth_df = orth_list[[best]], 
+              orth_candidate = best,
+              conserved = conserved, 
+              loss_rate = 1 - conserved[[best]]))
 }
 
 
