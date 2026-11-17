@@ -60,7 +60,7 @@ find_ortholog <- function (data, species, annotation_db){
                     "Saccharomyces cerevisiae", "Sus scrofa", "Xenopus laevis")
     
     # Closest organisms with GO annotation
-    go_orths <- .get_closest_orgs(rings, candidates_GO, species, annotation_db)
+    go_orths, rank_level <- .get_closest_orgs(rings, candidates_GO, species, annotation_db)
   }
   
   # For KEGG and MKEGG annotation
@@ -74,7 +74,7 @@ find_ortholog <- function (data, species, annotation_db){
     candidates_KEGG <- .get_KEGG_species(orgs_kegg, n)
     
     # Closest organisms with KEGG annotation (KEGG itself is asked for the organisms of each level)
-    kegg_orths <- .get_closest_orgs(rings, candidates_KEGG$species, species, annotation_db)
+    kegg_orths, rank_level <- .get_closest_orgs(rings, candidates_KEGG$species, species, annotation_db)
     
   }
   
@@ -83,7 +83,7 @@ find_ortholog <- function (data, species, annotation_db){
     candidates_WP <- get_wp_organisms()
     
     # Closest organisms with WP annotation
-    wp_orths <- .get_closest_orgs(rings, candidates_WP, species, annotation_db)
+    wp_orths, rank_level <- .get_closest_orgs(rings, candidates_WP, species, annotation_db)
     
   }
   
@@ -150,12 +150,12 @@ find_ortholog <- function (data, species, annotation_db){
   #########
   # RETURN
   #########
-  
-  # FIX ME: decide what find_ortholog has to return
+
   return(list(orth_df = orth_list[[best]], 
               orth_candidate = best,
               conserved = conserved, 
-              loss_rate = 1 - conserved[[best]]))
+              loss_rate = 1 - conserved[[best]],
+              tax_level = rank_level))
 }
 
 
@@ -240,7 +240,7 @@ find_ortholog <- function (data, species, annotation_db){
         hits <- c(hits, cnd)
       }
     }
-    return(hits)
+    return(hits,rank_level)
   }
 
   ############

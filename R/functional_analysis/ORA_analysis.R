@@ -11,7 +11,9 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   
   # Data should have $data and $se_track
   if (!(names(data) %in% c("data","se_track"))){
+    
     stop("Object has not a list with data and se_track objects")
+    
     if(!(class(data$se_track) == "SummarizedExperiment")){
       stop(data, "$se_track have to be an object of SummarizedExperiment class")
     }
@@ -130,50 +132,42 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
             Only Homo sapiens is supported.")
     in_PC <- NULL
   }
-    
-  #####################
-  # SEARCHING ORTHOLOG
-  #####################
-    
-  if ("GO" %in% ontology & in_GO == NULL){
-    searched_GO_ortholog <- find_ortholog(data, specie, "GO")
-  }
-    
-  if (("KEGG" %in% ontology | "MKEGG" %in% ontology) & in_KEGG == NULL){
-    searched_KEGG_ortholog <- find_ortholog(data, specie, "GO")
-  }
-    
-  if ("WP" %in% ontology & in_WP == NULL){
-    searched_WP_ortholog <- find_ortholog(data, specie, "WP")
-  }
+
     
   ######################
   # ENRICHMENT ANALYSIS
   ######################
   
-  DEPs_data = data$data
+  # Ortholog search and conversion is realized on find_ortholog function (inside each enricher function)
   
-  if (ontology == "GO"){
-    result <- enrichGO(DEPs_data[["Gene.Names"]], OrgDb = OrgDb)
-  }
+  # If there are more than one comparision to analyze
   
-  else if (ontology == "KEGG"){
-    result <- enrichKEGG(DEPs_data[["Gene.Names"]], organism = organism)
-  }
-  
-  else if (ontology == "MKEGG"){
-    result <- enrichMKEGG(DEPs_data[["Gene.Names"]], organism = organism)
-  }
-  
-  else if (ontology == "WikiPathways" || ontology == "WP"){
+  for (comp in comparison){
     
-    if(!(specie %in% get_wp_organisms())){
-      stop("Specie", specie, "is not in WikiPathways")
+    if (ontology == "GO"){
+      result <- go_enricher(data, OrgDb = OrgDb, comp = comp)
     }
-      result <- enrichWP(DEPs_data[["Gene.Names"]], organism = organism, ...)
+    
+    else if (ontology == "KEGG"){
+      result <- kegg_enricher(data, organism = organism, comp = comp)
+    }
+    
+    else if (ontology == "MKEGG"){
+      result <- kegg_enricher(data, organism = organism, comp = comp)
+    }
+    
+    else if (ontology == "WP"){
+      
+      if(!(specie %in% get_wp_organisms())){
+        stop("Specie", specie, "is not in WikiPathways")
+      }
+      result <- WP_enricher(data, organism = organism, ...)
+    }
+    else if (ontology == "PC"){
+      result <- enrichPC(DEPs_data[["Gene.Names"]], ...)
+    }
+    
   }
-  else if (ontology == "PathwayCommons" || ontology == "PC"){
-    result <- enrichPC(DEPs_data[["Gene.Names"]], ...)
-  }
+
 
 }
