@@ -21,7 +21,7 @@ add_assays <- function(se, from, to, new_matrix, params){
   
   #If to already exists
   if (to %in% assayNames(se)){
-    stop("Assay '", to, "' already exists in '", deparse(substitute(se))[1], "'")
+    warning("Assay '", to, "' already exists in '", deparse(substitute(se))[1], "'")
   }
   
   #If there is nothing to add, or it does not fit in se
@@ -76,7 +76,7 @@ add_results <- function(se, new_result, transformation, from = NULL, params = NU
   
   #If the result is already carried out
   if (transformation %in% names(metadata(se)$results)){
-    stop("The '", transformation, "' result already exists in '", deparse(substitute(se))[1], "'")
+    warning("The '", transformation, "' result already exists in '", deparse(substitute(se))[1], "'")
   }
   
   #####################
@@ -192,7 +192,7 @@ add_steps <- function(se, step, from, params){
   
   #If the step is already recorded
   if (step %in% names(se_new_metadata$steps)){
-    stop("The step '", step, "' is already recorded")
+    warning("The step '", step, "' is already recorded")
   }
   
   #####################
