@@ -10,7 +10,7 @@
 #' @param comp comparision to be tested
 #' 
 #' @export
-kegg_enricher <- function(data, organism, keyType = "uniprot", comp...){
+kegg_enricher <- function(data, organism, keyType = "uniprot", comp, method = c("KEGG", "MKEGG"),...){
   
   
   ################
@@ -27,12 +27,13 @@ kegg_enricher <- function(data, organism, keyType = "uniprot", comp...){
 
   if (is.null(specie_available)){
     
-    ortholog_res <- find_ortholog (data$data$Protein.IDs['Comparison' == comp,], organism, "KEGG")
-    
-    if (is.null(ortholog)){
+    ortholog_res <- find_ortholog(data, organism, method)
+
+    if (is.null(ortholog_res)){
     stop("KEGG analysis can not be carry out.
          There not exist annotation data for the species neither ortholog.")
     }
+    
     else {
       ortholog_df <- ortholog_res$orth_df
       ortholog_sp <- ortholog_res$orth_candidate
@@ -42,7 +43,11 @@ kegg_enricher <- function(data, organism, keyType = "uniprot", comp...){
       tax_level <- ortholog_res$tax_level
       
       pairs <- unique(ortholog_df[,c("input_gene", "ortholog_gene")])
-      anyDuplicated(pairs$input_gene)
+      
+      if (anyDuplicated(pairs$input_gene) > 0){
+        warning("Some proteins have more than one ortholog; only the first one is kept")
+        pairs <- pairs[!duplicated(pairs$input_gene), ]
+      }
       
       combined_df <- merge(data$data, pairs,
                            by.x = "Protein.IDs",
@@ -55,62 +60,47 @@ kegg_enricher <- function(data, organism, keyType = "uniprot", comp...){
                                                               by = "scientific_name", 
                                                               ignore.case = TRUE)
   organism_kegg_code <- organism_kegg_info$kegg_code
+  stopifnot(length(organism_kegg_code) == 1)
+  
   
   ####################
   # CALLING enrichKEGG
   ####################
   
-  data_to_analyze <- if (is.null(specie_available)){
-                      # NAs will be ommited
-                      unique(na.omit(combined_df$ortholog_gene))
-                    } else {
-                      # Original data will be use
-                      data$data$Protein.IDs['Comparison' == comp,]
-                    }
-  if (method = "KEGG"){
-    
-    KEGG_res <- enrichKEGG(
-      data_to_analyze,
-      organism = organism_code,
-      keyType = keyType, 
-      universe = data$data$Protein.IDs,
-      ...
-    )
-    
-    res_name <- .res_names(method, annot, specification, 
-                           comparison, 
-                           ortholog, ortholog_sp)
-    
-    res_track <- add_results(data$se_track, KEGG_res, "KEGG", from = "DEPs", 
-                             params = c(ortholog_sp, tax_level, coverage, lost),
-                             record_step = TRUE)
-    
-    return(list(data = KEGG_res,
-                se_track = res_track))
+  base_df <- if (use_ortholog) combined_df else data$data
+  
+  id_col  <- if (use_ortholog) "ortholog_gene" else "Protein.IDs"
+  
+  universe <- unique(na.omit(base_df[[id_col]]))
+  gene     <- unique(na.omit(base_df[[id_col]][which(base_df$Change %in% c("Up", "Down"))]))
+  
+  if (use_ortholog){
+    # With an ortholog the IDs must be UniProt (keyType "uniprot"); see .symbols_to_uniprot() below
+    stopifnot(keyType == "uniprot")
+    # FIX ME: new, universe and gene are converted with the same table, so they keep the same IDs
+    map      <- .symbols_to_uniprot(universe, .get_taxid(organism))
+    universe <- unique(map$uniprot)
+    gene     <- unique(map$uniprot[map$symbol %in% gene])
   }
   
-  else if (method == "MKEGG"){
-    
-    MKEGG_res <- enrichMKEGG(
-      data_to_analyze,
-      organism = organism_code,
-      keyType = keyType, 
-      universe = data$data$Protein.IDs,
-      ...
-    )
-    
-    res_name <- .res_names(method, annot, specification, 
-                           comparison, 
-                           ortholog, ortholog_sp)
-    
-    res_track <- add_results(data$se_track, MKEGG_res, "MKEGG", from = "DEPs", 
-                             params = c(ortholog_sp, tax_level, coverage, lost),
-                             record_step = TRUE)
-    
-    return(list(data = MKEGG_res,
-                se_track = res_track))
-  }
-
+  enrich_fun <- if (method == "KEGG") enrichKEGG 
+                else enrichMKEGG
+  
+  res <- enrich_fun(gene = gene, organism = organism_kegg_code, 
+                    keyType = keyType, universe = universe, ...)
+  
+  res_name <- .res_names(method = "ORA", annot = method, comparison = comp,
+                         ortholog = use_ortholog, ortholog_sp = ortholog_sp)
+  
+  # FIX ME: changed, saved with res_name (it was "KEGG") and params is a list (coverage and lost did not exist)
+  # FIX ME: check that "DEPs" is the assay or step you want in from
+  
+  res_track <- add_results(data$se_track, res, res_name, from = "DEPs",
+                           params = list(ortholog_sp = ortholog_sp, tax_level = tax_level,
+                                         conserved = conserved_data, loss_rate = loss_rate_orth),
+                           record_step = TRUE)
+  
+  return(list(data = res, se_track = res_track))
 }
 
 
@@ -118,9 +108,9 @@ kegg_enricher <- function(data, organism, keyType = "uniprot", comp...){
 #'
 #' @param data data to analyze
 #' @param organism organism fro the data were get
-#' @param ont subontology for GO (CC, CP, MP)
+#' @param ont subontology for GO (BP, MF, CC).
 #' @param comp comparision to be tested
-
+#' 
 #' @export
 go_enricher <- function(data, organism, keyType, ont, comp,  ...){
   
@@ -139,9 +129,9 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
   
   if (is.null(specie_available)){
     
-    ortholog_res <- find_ortholog (gene, organism, "GO")
+    ortholog_res <- find_ortholog (data, organism, "GO")
 
-    if (is.null(orth_sp)){
+    if (is.null(ortholog_res)){
       stop("GO analysis can not be carry out.
          There not exist annotation data for the species neither ortholog.")
     }
@@ -163,30 +153,39 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
     }
   }
   
+  stopifnot(nrow(specie_db) == 1, requireNamespace(specie_db$package, quietly = TRUE))
+  orgdb <- getExportedValue(specie_db$package, specie_db$package)
+  
+  
   ####################
   # CALLING enrichGO
   ####################
   
-  GO_res <- enrichGO(
-    gene = data$data$Gene.Names,
-    OrgDb = specie_db,
-    keyType = keyType, 
-    ont = ont, 
-    universe,
-    ...
-  )
+  base_df  <- if (use_ortholog) combined_df else data$data
+  id_col   <- if (use_ortholog) "ortholog_gene" else "Gene.Names"
+  universe <- unique(na.omit(base_df[[id_col]]))
+  gene     <- unique(na.omit(base_df[[id_col]][which(base_df$Change %in% c("Up", "Down"))]))
+  
+  
+  GO_res <- enrichGO(gene = gene, 
+                     OrgDb = orgdb, 
+                     keyType = keyType, 
+                     ont = ont, 
+                     universe = universe, ...)
   
   #################
   # SAVING RESULTS
   #################
   
-  res_name <- .res_names(method, annot, specification, 
-                         comparison, 
-                         ortholog, ortholog_sp)
+  res_name <- .res_names(method = "ORA", annot = "GO", specification = ont, comparison = comp,
+                         ortholog = use_ortholog, ortholog_sp = ortholog_sp)
   
-  add_results(data$se_track, GO_res, "GO", from = "DEPs", params = c(ortholog_sp, coverage, lost),
-              record_step = TRUE)
-  
+  res_track <- add_results(data$se_track, GO_res, res_name, from = "DEPs",
+                           params = list(ortholog_sp = ortholog_sp, tax_level = tax_level,
+                                         conserved = conserved_data, loss_rate = loss_rate_orth),
+                           record_step = TRUE)
+  return(list(data = GO_res, se_track = res_track))
+
 }
 
 
@@ -195,7 +194,7 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
 #' @param comp comparision to be tested
 #' 
 #' @export
-wp_enricher <- function(data, organism, comp...){
+wp_enricher <- function(data, organism, comp, ...){
   
   
   ################
@@ -267,4 +266,39 @@ wp_enricher <- function(data, organism, comp...){
   
   return(list(data = WP_res,
               se_track = res_track))
+}
+
+#' Internal function -> to convert gene symbols of a species into UniProt accessions
+#'
+#' Each symbol is mapped to ONE entry: evidence at protein level first, then reviewed
+#' entries, then the first accession (so the result is reproducible).
+
+.symbols_to_uniprot <- function(symbols, taxid, only_experimental = TRUE){
+  
+  stopifnot(is.character(symbols), length(taxid) == 1,
+            is.logical(only_experimental), length(only_experimental) == 1)
+
+  res <- UniProt.ws::mapUniProt(from = "Gene_Name", to = "UniProtKB",
+                                columns = c("accession", "reviewed", "protein_existence"),
+                                query = list(taxId = taxid, ids = symbols))
+  names(res) <- make.names(names(res))
+
+  experimental <- grepl("protein level", res$Protein.existence, ignore.case = TRUE)
+  reviewed     <- grepl("^reviewed", res$Reviewed, ignore.case = TRUE)
+  
+  if (only_experimental){
+    res          <- res[experimental, ]
+    reviewed     <- reviewed[experimental]
+    experimental <- experimental[experimental]
+  }
+  
+  ord      <- order(res$From, -(2 * experimental + reviewed), res$Entry)
+  res      <- res[ord, ]
+  reviewed <- reviewed[ord]
+  one      <- !duplicated(res$From)
+  
+  return(data.frame(symbol   = res$From[one],
+                    uniprot  = res$Entry[one],
+                    reviewed = reviewed[one],
+                    stringsAsFactors = FALSE))
 }
