@@ -135,7 +135,7 @@ add_plots <- function(se, new_plot, plot, from = NULL, params = NULL,
   
   #If the plot is already carried out
   if (plot %in% names(metadata(se)$plots)){
-    stop("The '", plot, "' plot already exists in '", deparse(substitute(se))[1], "'")
+    warning("The '", plot, "' plot already exists in '", deparse(substitute(se))[1], "'")
   }
   
   #####################
