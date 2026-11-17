@@ -3,49 +3,62 @@
 #' @param 
 #' 
 #' @export
-ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyType,PvalCutOff, adjPvalMethod, qvalCutOff, TERM2GENE, TERM2NAME, ... ){
+ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","CC"), 
+                         specie, keyType_GO,keyType_KEGG = "uniprot",
+                         PvalCutOff, adjPvalMethod, qvalCutOff, 
+                         TERM2GENE, TERM2NAME, ... ){
   
   ######################
   # CHECKING PARAMETERS
   ######################
   
+  data_name <- deparse(substitute(data))[1]
+  
   # Data should have $data and $se_track
-  if (!(names(data) %in% c("data","se_track"))){
+  if (!all(c("data", "se_track") %in% names(data))){
     
     stop("Object has not a list with data and se_track objects")
     
     if(!(class(data$se_track) == "SummarizedExperiment")){
-      stop(data, "$se_track have to be an object of SummarizedExperiment class")
+      stop(data_name, "$se_track have to be an object of SummarizedExperiment class")
     }
     if(!(class(data$data)== "data.frame")){
-      stop(data, "$data have to be a data.frame. It is a", class(data$data))
+      stop(data_name, "$data have to be a data.frame. It is a", class(data$data))
     }
   }
   
   # Also $data should have all proteins which are identified
   # reagardless of the significance and the FC
   
+  original_df <- assay(data$se_track, assayNames(data$se_track)[1])
+  
   for (comp in comparison){
-    
-    original_data <- assayNames(data$se_track)[1]
-    original_df <- assay(data$se_track, original_data)
-    
     if (!(nrow(original_df[original_df$Comparison == comp,]) == nrow(data$data[data$data$Comparison == comp, ]) )){
-      stop("Loaded data should have same dimensions as the original data (ideally all identified proteins).")
+      stop("Loaded data should have same dimensions as the original 
+           data (ideally all identified proteins).")
     }
   }
   
   # Comparision should appear on metadata(data$se_track)$Comparisons
   
   comparisons <- data$data$Comparison
-  if (!(comparison %in% comparisons)){
-    stop(comparison, "is not valid.")
+  # All() because comparison can have several values
+  if (!all(comparison %in% comparisons)){
+    stop("Not valid comparison(s): ", paste(setdiff(comparison, comparisons), 
+                                            collapse = ", "))
   }
   
   # Ontology should be %in% c("GO", "KEGG", "MKEGG", "WP", "PC")
   
-  if (!(ontology %in% c("GO", "KEGG", "MKEGG", "WP", "PC"))){
-    stop("Ontology", ontology, "is not valid. One of GO, KEGG, MKEGG, WP and PC is supported.")
+  if (!all(ontology %in% c("GO", "KEGG", "MKEGG", "WP", "PC"))){
+    stop("Ontology ", paste(ontology, collapse = ", "), " is not valid. 
+         One of GO, KEGG, MKEGG, WP and PC is supported.")
+  }
+   
+  if ("GO" %in% ontology){
+    if (length(subontology) != 1 || !(subontology %in% c("BP", "MF", "CC"))){
+      stop("Subontology for GO annotation is not supported.")
+    }
   }
   
   # Subontology will be checked just if ontology == "GO" and should be %in% c("BP","MF","CC")
@@ -54,13 +67,12 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
       stop("Subontology", subontology, "for GO annotation is not supported.")
     }
   }
-
   
   # keyType depends on the ontology so, it will be checked on the enrichment function 
   
   # PvalCutOff and QvalCutOff should be positives
   
-  if (PvalCutOff < 0 | qvalCutOff < 0){
+  if (PvalCutOff < 0 || qvalCutOff < 0){
     stop("CutOffs should be positives")
   }
   
@@ -68,16 +80,15 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   
   # TERM2GENE should have at least two columns
   
-  if (!(TERM2GENE == NULL) & !(ncol(TERM2GENE) >= 2)){
+  if (!is.null(TERM2GENE) && ncol(TERM2GENE) < 2){
     stop("TERM2GENE should have at least 2 columns")
   }
   
   # TERM2NAME should have just 2 columns
   
-  if (!(TERM2NAME == NULL) & !(ncol(TERM2NAME) == 2)){
+  if (!is.null(TERM2NAME) && ncol(TERM2NAME) != 2){
     stop("TERM2NAME should have just 2 columns")
   }
-  #FIX ME: control the names of the columns¿? 
   
   # The other params will not be checked because they will pass to enrichr function and it manages it
   
@@ -90,8 +101,8 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   
   # For GO -> ... are for strain
   if ("GO" %in% ontology){
-    in_GO <- go_species(specie, ...)
-    if (is.null(in_GO)){
+    in_go <- go_species(specie, ...)
+    if (is.null(in_go)){
       warning("The specie", specie, "was not founded on GO annotation dataset.
               An ortholog will be searched")
     }
@@ -108,8 +119,8 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   
   # For WP
   if ("WP" %in% ontology){
-    in_WP <- WP_species(specie)
-    if (is.null(in_WP)){
+    in_wp <- wp_species(specie)
+    if (is.null(in_wp)){
       warning("The specie", specie, "was not founded on WikiPathways annotation dataset.
               An ortholog will be searched")
     }
@@ -117,20 +128,22 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   
   # For PC (only Homo sapiens data)
   
-  if ("PC" %in% ontology & specie == "Homo sapiens"){
-    in_PC <- TRUE
-  }
-  
-  else if (specie != "Homo sapiens" & length(ontology)==1){ 
-    # If just PC annotation is given, the analysis can not be carry out
-    stop("PC annotation analysis just can be carry out with Homo sapiens")
-  
-  }
-  else {
-    # If there are more annotations, a warning is shown and other annotations will be analyzed
-    warning("The specie", specie, "is not valid for Pathway Commons annotation db. 
-            Only Homo sapiens is supported.")
-    in_PC <- NULL
+  in_pc <- NULL
+  if ("PC" %in% ontology){
+    if (specie == "Homo sapiens"){
+      in_pc <- TRUE
+    } 
+    else if (length(ontology) == 1){
+      # If just PC annotation is given, the analysis can not be carry out
+      stop("PC annotation analysis just can be carry out with Homo sapiens")
+    } 
+    else {
+      # If there are more annotations, a warning is shown and other annotations will be analyzed
+      warning("The specie ", specie, " is not valid for Pathway Commons 
+              annotation db. Only Homo sapiens is supported.")
+      # FIX ME: new, PC is removed so the loop does not try it
+      ontology <- setdiff(ontology, "PC")
+    }
   }
 
     
@@ -138,36 +151,54 @@ ORA_analysis <- function(data, comparison, ontology, subontology, specie, keyTyp
   # ENRICHMENT ANALYSIS
   ######################
   
+  results <- list()
+  
   # Ortholog search and conversion is realized on find_ortholog function (inside each enricher function)
   
   # If there are more than one comparision to analyze
   
-  for (comp in comparison){
+  for (onto in ontology){
     
-    if (ontology == "GO"){
-      result <- go_enricher(data, OrgDb = OrgDb, comp = comp)
-    }
+    subs <- if (onto == "GO") subontology 
+            else NA_character_
     
-    else if (ontology == "KEGG"){
-      result <- kegg_enricher(data, organism = organism, comp = comp)
-    }
-    
-    else if (ontology == "MKEGG"){
-      result <- kegg_enricher(data, organism = organism, comp = comp)
-    }
-    
-    else if (ontology == "WP"){
-      
-      if(!(specie %in% get_wp_organisms())){
-        stop("Specie", specie, "is not in WikiPathways")
+    for (subont in subs){
+      for (comp in comparison){
+        
+        # The enrichers receive the data filtered by comparison and the se_track accumulated so far
+        data_comp      <- data
+        data_comp$data <- data$data[data$data$Comparison == comp, ]
+        
+        if (onto == "GO"){
+          result <- go_enricher(data_comp, organism = specie, keyType = keyType_GO, 
+                                ont = subont, comp = comp, pvalueCutoff = PvalCutOff, 
+                                pAdjustMethod = adjPvalMethod, qvalueCutoff = qvalCutOff, ...)
+        }
+        else if (onto %in% c("KEGG", "MKEGG")){
+          result <- kegg_enricher(data_comp, organism = specie, method = onto, 
+                                  keyType = keyType_KEGG, comp = comp,
+                                  pvalueCutoff = PvalCutOff, 
+                                  pAdjustMethod = adjPvalMethod, 
+                                  qvalueCutoff = qvalCutOff, ...)
+        }
+        else if (onto == "WP"){
+          # FIX ME: changed, the stop() of L161-163 is removed (an ortholog is searched when the species is not in WP)
+          result <- wp_enricher(data_comp, organism = specie, comp = comp,
+                                pvalueCutoff = PvalCutOff, 
+                                pAdjustMethod = adjPvalMethod, 
+                                qvalueCutoff = qvalCutOff, ...)
+        }
+        else if (onto == "PC"){
+          result <- pc_enricher(data_comp, comp = comp, ...)
+        }
+        
+        # The se_track is updated each iteration to avoid lost the previous results 
+        data$se_track <- result$se_track
+        
+        results[[paste(c(onto, if (!is.na(subont)) subont, comp), collapse = "_")]] <- result$data
       }
-      result <- WP_enricher(data, organism = organism, ...)
     }
-    else if (ontology == "PC"){
-      result <- enrichPC(DEPs_data[["Gene.Names"]], ...)
-    }
-    
   }
-
-
+  
+  return(data)
 }
