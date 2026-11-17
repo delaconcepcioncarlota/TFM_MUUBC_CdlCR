@@ -67,9 +67,11 @@ kegg_enricher <- function(data, organism, keyType = "uniprot", comp, method = c(
   # CALLING enrichKEGG
   ####################
   
-  base_df <- if (use_ortholog) combined_df else data$data
+  base_df <- if (use_ortholog) combined_df 
+             else data$data
   
-  id_col  <- if (use_ortholog) "ortholog_gene" else "Protein.IDs"
+  id_col  <- if (use_ortholog) "ortholog_gene" 
+             else "Protein.IDs"
   
   universe <- unique(na.omit(base_df[[id_col]]))
   gene     <- unique(na.omit(base_df[[id_col]][which(base_df$Change %in% c("Up", "Down"))]))
@@ -161,8 +163,10 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
   # CALLING enrichGO
   ####################
   
-  base_df  <- if (use_ortholog) combined_df else data$data
-  id_col   <- if (use_ortholog) "ortholog_gene" else "Gene.Names"
+  base_df  <- if (use_ortholog) combined_df 
+              else data$data
+  id_col   <- if (use_ortholog) "ortholog_gene" 
+              else "Gene.Names"
   universe <- unique(na.omit(base_df[[id_col]]))
   gene     <- unique(na.omit(base_df[[id_col]][which(base_df$Change %in% c("Up", "Down"))]))
   
@@ -195,7 +199,6 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
 #' 
 #' @export
 wp_enricher <- function(data, organism, comp, ...){
-  
   
   ################
   # CHECKING ARGS
@@ -240,32 +243,41 @@ wp_enricher <- function(data, organism, comp, ...){
   # CALLING enrichWP
   ####################
   
-  data_to_analyze <- if (is.null(specie_available)){
-    # NAs will be ommited
-    unique(na.omit(combined_df$ortholog_gene))
-  } else {
-    # Original data will be use
-    data$data$Protein.IDs['Comparison' == comp,]
+  base_df <- if (use_ortholog) combined_df
+             else data$data
+  sig     <- which(base_df$Change %in% c("Up", "Down"))
+  
+  if (is.null(specie_available)){
+    sym_universe <- unique(na.omit(base_df$ortholog_gene))
+    sym_gene     <- unique(na.omit(base_df$ortholog_gene[sig]))
+    map          <- .symbols_to_uniprot(sym_universe, .get_taxid(organism))
+    up_universe  <- unique(map$uniprot)
+    up_gene      <- unique(map$uniprot[map$symbol %in% sym_gene])
+  } 
+  
+  else {
+    up_universe  <- unique(na.omit(base_df$Protein.IDs))
+    up_gene      <- unique(na.omit(base_df$Protein.IDs[sig]))
   }
   
-  WP_res <- enrichWP(
-    data_to_analyze,
-    organism = organism_code,
-    keyType = keyType, 
-    universe = data$data$Protein.IDs,
-    ...
-  )
+  ent      <- .uniprot_to_entrez(up_universe)
+  universe <- unique(ent$entrez)
+  gene     <- unique(ent$entrez[ent$uniprot %in% up_gene])
   
-  res_name <- .res_names(method, annot, specification, 
-                         comparison, 
-                         ortholog, ortholog_sp)
+  WP_res <- enrichWP(gene = gene, 
+                     organism = organism, 
+                     universe = universe, ...)
   
-  res_track <- add_results(data$se_track, WP_res, "WP", from = "DEPs", 
-                           params = c(ortholog_sp, tax_level, coverage, lost),
+  res_name <- .res_names(method = "ORA", annot = "WP", comparison = comp,
+                         ortholog = use_ortholog, ortholog_sp = ortholog_sp)
+  
+  res_track <- add_results(data$se_track, WP_res, res_name, from = "DEPs",
+                           params = list(ortholog_sp = ortholog_sp, 
+                                         tax_level = tax_level, conserved = conserved_data, 
+                                         loss_rate = loss_rate_orth),
                            record_step = TRUE)
+  return(list(data = WP_res, se_track = res_track))
   
-  return(list(data = WP_res,
-              se_track = res_track))
 }
 
 #' Internal function -> to convert gene symbols of a species into UniProt accessions
@@ -301,4 +313,13 @@ wp_enricher <- function(data, organism, comp, ...){
                     uniprot  = res$Entry[one],
                     reviewed = reviewed[one],
                     stringsAsFactors = FALSE))
+}
+
+.uniprot_to_entrez <- function(uniprot){
+  
+  stopifnot(is.character(uniprot))
+
+  res <- UniProt.ws::mapUniProt(from = "UniProtKB_AC-ID", to = "GeneID", query = uniprot)
+  
+  return(data.frame(uniprot = res$From, entrez = res$To, stringsAsFactors = FALSE))
 }
