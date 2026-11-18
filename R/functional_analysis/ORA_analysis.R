@@ -184,8 +184,8 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
                                 qvalueCutoff = qvalCutOff, ...)
         }
         else if (onto == "PC"){
-          result, pc_data <- pc_enricher(data_comp, keyType = c("hgnc", "uniprot"), 
-                                        comp, save_pc_version = FALSE, pc_data
+          c(result, pc_data) <- pc_enricher(data_comp, keyType = c("hgnc", "uniprot"), 
+                                        comp, save_pc_version = FALSE, pc_data,
                                         fixed_pc_version = FALSE, file_path = NULL, ...)
         }
         
