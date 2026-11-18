@@ -73,7 +73,7 @@ kegg_enricher <- function(data, organism, keyType = "uniprot", comp, method = c(
   id_col  <- if (use_ortholog) "ortholog_gene" 
              else "Protein.IDs"
   
-  universe <- unique(na.omit(base_df[[id_col]]))
+  universe <- unique(na.omit(base_df[[id_col]])) 
   gene     <- unique(na.omit(base_df[[id_col]][which(base_df$Change %in% c("Up", "Down"))]))
   
   if (use_ortholog){
@@ -192,7 +192,7 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
 
 }
 
-
+#'WikiPathways enrichment analysis
 #' @param data data to analyze
 #' @param organism organism fro the data were get (listed in get_wp_organisms())
 #' @param comp comparision to be tested
@@ -280,6 +280,123 @@ wp_enricher <- function(data, organism, comp, ...){
   
 }
 
+#' Pathway Commons enrichment analysis function (only Homo sapiens)
+#'
+#' @param data_comp list with $data, a data.frame of ONE comparison with the columns Protein.IDs
+#'   (keyType "uniprot") or Gene.Names (keyType "hgnc"), and Change (Up, Down or No change),
+#'   and $se_track, the SummarizedExperiment where the result is tracked
+#' @param keyType "hgnc" (the IDs are taken from Gene.Names) or "uniprot" (from Protein.IDs)
+#' @param comp comparison to be tested
+#' @param save_pc_version if TRUE, the current Pathway Commons data are downloaded and saved
+#'   in file_path (.rds) with .download_PC_data(). FALSE by default
+#' @param fixed_pc_version if TRUE, the Pathway Commons data are read from file_path (.rds) with
+#'   .load_PC_data() instead of downloading the latest version. FALSE by default
+#' @param file_path path of the .rds file WITHOUT the extension. Needed if save_pc_version or
+#'   fixed_pc_version is TRUE
+#' @param ... arguments passed to enrichPC() (and then to enricher())
+#'
+#' @return list with $data (the result of clusterProfiler::enrichPC()) and $se_track
+#'   (the se_track with the result and its step added)
+#'
+#' @export
+pc_enricher <- function(data_comp, keyType = c("hgnc", "uniprot"), comp, pc_data,
+                        save_pc_version = FALSE, fixed_pc_version = FALSE, file_path = NULL, ...){
+  
+  ###############
+  # CHECKING ARGS
+  ###############
+
+  keyType <- match.arg(keyType)
+  
+  if (keyType == "uniprot"){
+    warning("keyType 'uniprot': the Pathway Commons file read by enrichPC seems 
+            to have HGNC symbols, so the UniProt IDs may not match", call. = FALSE)
+  }
+  
+  stopifnot(is.list(data_comp), is.data.frame(data_comp$data),
+            inherits(data_comp$se_track, "SummarizedExperiment"),
+            is.character(comp), length(comp) == 1, !is.na(comp),
+            is.logical(save_pc_version), length(save_pc_version) == 1, !is.na(save_pc_version),
+            is.logical(fixed_pc_version), length(fixed_pc_version) == 1, !is.na(fixed_pc_version))
+  
+  # FIX ME: new, both options need the path of the .rds file (without the extension)
+  if (save_pc_version || fixed_pc_version){
+    stopifnot("file_path has to be given when save_pc_version or fixed_pc_version is TRUE" =
+                is.character(file_path) && length(file_path) == 1 && !is.na(file_path))
+  }
+  
+  ######################
+  # PATHWAY COMMONS DATA
+  ######################
+  
+  # Downloading data just the first pc_enrich calling
+  if (save_pc_version && pc_data == FALSE ){
+    pc_data <- .download_PC_data(file_path)
+  }
+  
+  pcdata <- NULL
+  
+  if (fixed_pc_version){
+    if (!file.exists(paste0(file_path, ".rds"))){
+      stop("The file '", paste0(file_path, ".rds"), "' does not exist,
+           create it with save_pc_version = TRUE", call. = FALSE)
+    }
+    pcdata <- .load_PC_data(file_path)
+  }
+  
+  #################
+  # SELECTING GENES
+  #################
+  
+  id_col <- switch(keyType,
+                   uniprot = "Protein.IDs",
+                   hgnc    = "Gene.Names")
+  
+  stopifnot(all(c(id_col, "Change") %in% colnames(data_comp$data)))
+  
+  base_df <- data_comp$data
+  
+  universe <- unique(na.omit(base_df[[id_col]])) # 
+  gene     <- unique(na.omit(base_df[[id_col]][which(base_df$Change %in% c("Up", "Down"))]))
+  
+  ##################
+  # CALLING enrichPC
+  ##################
+  
+  if (fixed_pc_version){
+    # enrichrPC dowloads the last version automatically
+    PC_res <- enricher(gene, gson = pcdata, universe = universe, ...)
+    
+    if (!is.null(PC_res)){
+      PC_res@ontology <- pcdata@gsname
+      PC_res@organism <- pcdata@species
+    }
+  } else {
+    PC_res <- enrichPC(gene, universe = universe, ...)
+  }
+  
+  ################
+  # SAVING RESULTS
+  ################
+  
+  if(!in.null(PC_res)){
+    res_name  <- .res_names(method = "ORA", annot = "PC", comparison = comp)
+  }
+  else {
+    warning("PC doesn't return any enrichment")
+  }
+  
+  pc_file <- if (fixed_pc_version) paste0(file_path, ".rds") 
+             else NULL
+  
+  res_track <- add_results(data_comp$se_track, PC_res, res_name, from = "DEPs",
+                           params = list(keyType = keyType, pc_file = pc_file,
+                                         pc_md5 = if (fixed_pc_version) unname(tools::md5sum(pc_file)) else NULL),
+                           record_step = TRUE)
+  
+  return(list(data = PC_res, se_track = res_track), pc_data)
+}
+
 #' Internal function -> to convert gene symbols of a species into UniProt accessions
 #'
 #' Each symbol is mapped to ONE entry: evidence at protein level first, then reviewed
@@ -323,4 +440,23 @@ wp_enricher <- function(data, organism, comp, ...){
   res <- UniProt.ws::mapUniProt(from = "UniProtKB_AC-ID", to = "GeneID", query = uniprot)
   
   return(data.frame(uniprot = res$From, entrez = res$To, stringsAsFactors = FALSE))
+}
+
+# Saving PC version 
+.download_PC_data <- function (file_name){
+  url  <- clusterProfiler:::get_pc_gmtfile()
+  dest <- basename(url)
+  # FIX ME: dest is a name in the working directory, so the .gmt.gz stays there; file.path(tempdir(), basename(url)) would not leave it
+  download.file(url, dest, mode = "wb")
+  
+  # Parse it and save the result in gson format
+  # FIX ME: untested that read.gmt.pc() accepts a local path (get_pc_data gives it a URL)
+  pcdata <- clusterProfiler::read.gmt.pc(dest, output = "gson")
+  saveRDS(pcdata, paste0(file_name, ".rds"))
+  return ()
+}
+# Loading PC version 
+.load_PC_data <- function(file_name){
+  pcdata <- readRDS(paste0(file_name, ".rds"))
+  return (pcdata)
 }

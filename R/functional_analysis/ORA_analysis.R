@@ -6,7 +6,7 @@
 ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","CC"), 
                          specie, keyType_GO,keyType_KEGG = "uniprot",
                          PvalCutOff, adjPvalMethod, qvalCutOff, 
-                         TERM2GENE, TERM2NAME, ... ){
+                         TERM2GENE = NULL, TERM2NAME = NULL, ... ){
   
   ######################
   # CHECKING PARAMETERS
@@ -56,18 +56,11 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   }
    
   if ("GO" %in% ontology){
-    if (length(subontology) != 1 || !(subontology %in% c("BP", "MF", "CC"))){
+    if (all(subontology %in% c("BP", "MF", "CC"))){
       stop("Subontology for GO annotation is not supported.")
     }
   }
-  
-  # Subontology will be checked just if ontology == "GO" and should be %in% c("BP","MF","CC")
-  else if (ontology == "GO"){
-    if(!(subontology %in% c("BP","MF","CC"))){
-      stop("Subontology", subontology, "for GO annotation is not supported.")
-    }
-  }
-  
+
   # keyType depends on the ontology so, it will be checked on the enrichment function 
   
   # PvalCutOff and QvalCutOff should be positives
@@ -157,6 +150,8 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   
   # If there are more than one comparision to analyze
   
+  pc_data = FALSE
+  
   for (onto in ontology){
     
     subs <- if (onto == "GO") subontology 
@@ -189,7 +184,9 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
                                 qvalueCutoff = qvalCutOff, ...)
         }
         else if (onto == "PC"){
-          result <- pc_enricher(data_comp, comp = comp, ...)
+          result, pc_data <- pc_enricher(data_comp, keyType = c("hgnc", "uniprot"), 
+                                        comp, save_pc_version = FALSE, pc_data
+                                        fixed_pc_version = FALSE, file_path = NULL, ...)
         }
         
         # The se_track is updated each iteration to avoid lost the previous results 
