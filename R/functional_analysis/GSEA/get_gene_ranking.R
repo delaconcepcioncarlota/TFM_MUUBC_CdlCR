@@ -54,7 +54,13 @@
 #'   score).
 #' @param gene_col Name of the column of `data_list$data` with the gene names (default
 #'   `"Gene.Names"`).
-#' @param names_sep Separator between gene names inside one row (default `";"`).
+#' @param protein_col Name of the column of `data_list$data` with the protein identifiers (default
+#'   `"Protein.IDs"`). If it is in the table, a second ranking named with the proteins
+#'   (`ranking_protein`) is built from the same scores. `NULL` skips it.
+#' @param multi_protein How to handle protein groups with several accessions (separated by
+#'   `names_sep`) in the protein ranking: `"split"` (default, one entry per accession, all with
+#'   the score of the group) or `"first"`.
+#' @param names_sep Separator between identifiers inside one row (default `";"`).
 #' @param from Name of the assay of `data_list$se_track` that holds the differential
 #'   results the ranking is built from (default `"DEPs"`). It is only used to record
 #'   the origin of the steps.
@@ -62,9 +68,10 @@
 #' @return A list with two elements:
 #'   \itemize{
 #'     \item `data`: list with one element per ranked comparison, named with the
-#'       name of the comparison. Each element is a list with two objects:
+#'       name of the comparison. Each element is a list with three objects:
 #'       `ranking`, a named numeric vector (names = genes) sorted in decreasing
-#'       order of the score given by `ranking_method`, and `ranking_info`, a list
+#'       order of the score given by `ranking_method`; `ranking_protein`, the same scores named with
+#'       the protein accessions (`NULL` if `protein_col` is not available); and `ranking_info`, a list
 #'       with the number of input rows, rows excluded, rows with several gene
 #'       names, the `multi_gene` option used, repeated genes found, the
 #'       `repeated_genes` option used, genes in the ranking and the
@@ -80,6 +87,7 @@
 #' genes_df <- data.frame(
 #'   Comparison = rep(c("B_vs_A", "C_vs_A"), each = 5),
 #'   Gene.Names = rep(c("G1", "G2;G3", "G4", "", "G1"), 2),
+#'   Protein.IDs = rep(c("P1", "P2;P3", "P4", "P5", "P6"), 2),
 #'   logFC      = c(1.2, -0.8, 0.3, 2.0, 0.5, -1.1, 0.9, 0.4, 1.5, -0.2),
 #'   P.Value    = c(0.01, 0.20, 0.50, 0.03, 0.30, 0.02, 0.10, 0.40, 0.05, 0.60),
 #'   adj.P.Val  = c(0.03, 0.40, 0.60, 0.06, 0.45, 0.05, 0.20, 0.50, 0.10, 0.70),
@@ -95,6 +103,8 @@
 #' names(res)                               # "data" "se_track"
 #' res$data[["B_vs_A"]]$ranking
 #' res$data[["B_vs_A"]]$ranking_info
+#' # The same scores named with the proteins (P5 is ranked here, its row has no gene name)
+#' res$data[["B_vs_A"]]$ranking_protein
 #'
 #' # What was added to the SE object
 #' names(S4Vectors::metadata(res$se_track)$results)   # "gene_ranking"
@@ -112,6 +122,8 @@ get_gene_ranking <- function(data_list,
                              multi_gene = c("ask", "first", "split"),
                              repeated_genes = c("MAX", "MIN"),
                              gene_col = "Gene.Names",
+                             protein_col = "Protein.IDs",
+                             multi_protein = c("split", "first"),
                              names_sep = ";",
                              from = "DEPs") {
   
@@ -135,6 +147,7 @@ get_gene_ranking <- function(data_list,
   ranking_method <- match.arg(ranking_method)
   repeated_genes <- match.arg(toupper(repeated_genes), c("MAX", "MIN"))
   multi_gene     <- match.arg(multi_gene)
+  multi_protein  <- match.arg(multi_protein)
   comparison_col <- "Comparison"
   needed <- switch(ranking_method, signed_Pval = c("logFC", "adj.P.Val"), ranking_method)
   missing_cols <- setdiff(c(comparison_col, gene_col, needed), names(data_list$data))
@@ -146,6 +159,13 @@ get_gene_ranking <- function(data_list,
   
   if (length(not_numeric) > 0) {
     stop("Column(s) must be numeric: ", paste(not_numeric, collapse = ", "), call. = FALSE)
+  }
+  
+  # The protein ranking is built only if the column with the proteins exists
+  build_protein <- !is.null(protein_col) && protein_col %in% names(data_list$data)
+  if (!is.null(protein_col) && !build_protein) {
+    warning("Column '", protein_col, "' (`protein_col`) not found in `data_list$data`: ",
+            "the protein ranking is not built.", call. = FALSE)
   }
   
   ##############################
@@ -190,54 +210,46 @@ get_gene_ranking <- function(data_list,
   }
   
   # Rank each comparison separately.
-  rankings <- list()
-  counts   <- list()
+  rankings         <- list()
+  rankings_protein <- list()
+  counts           <- list()
   for (cmp in comparison) {
     
-    # Rows of this comparison, with their score and gene names.
+    # Rows of this comparison, with their score. The score is the same for both
+    # identifiers: only the names change.
     d     <- data_list$data[data_list$data[[comparison_col]] %in% cmp, , drop = FALSE]
     score <- d[[ranking_method]]
-    genes <- as.character(d[[gene_col]])
     
-    # Exclude rows without a usable score or without a gene name.
-    ok      <- is.finite(score) & !is.na(genes) & nzchar(trimws(genes))
-    n_input <- length(score)
-    score   <- score[ok]
-    genes   <- genes[ok]
-    
-    # Separate the gene names that share a row, trim spaces, drop empty pieces and
-    # keep the first name or one entry per gene, as set in `multi_gene`.
-    parts <- strsplit(genes, names_sep, fixed = TRUE)
-    parts <- lapply(parts, function(p) { p <- trimws(p); p[nzchar(p)] })
-    n_multi <- sum(lengths(parts) > 1)
-    if (multi_gene == "first") {
-      parts <- lapply(parts, function(p) p[seq_len(min(1L, length(p)))])
-    }
-    score <- rep(score, times = lengths(parts))
-    names(score) <- unlist(parts, use.names = FALSE)
-    if (length(score) == 0) {
+    # Genes: rows without a usable score or without a gene name are excluded, the rows
+    # with several gene names are handled according to `multi_gene`, the highest ("MAX")
+    # or the lowest ("MIN") score of each repeated gene is kept and the genes are sorted
+    # from the highest to the lowest score.
+    g <- .rank_vector(score, as.character(d[[gene_col]]), multi_gene, names_sep, repeated_genes)
+    if (length(g$ranking) == 0) {
       stop("Comparison '", cmp, "': no gene with a valid name and score was found.", call. = FALSE)
     }
     
-    # Repeated genes are not expected: count them and keep the highest ("MAX") or
-    # the lowest ("MIN") score of each one.
-    score <- score[order(score, decreasing = (repeated_genes == "MAX"))]
-    n_dup <- sum(duplicated(names(score)))
-    score <- score[!duplicated(names(score))]
+    # Proteins: the same steps with the protein accessions
+    p <- NULL
+    if (build_protein) {
+      p <- .rank_vector(score, as.character(d[[protein_col]]), multi_protein, names_sep, repeated_genes)
+    }
     
-    # Sort the genes from the highest to the lowest score, as GSEA requires.
-    score <- sort(score, decreasing = TRUE)
-    
-    rankings[[cmp]] <- score
+    rankings[[cmp]] <- g$ranking
+    if (!is.null(p) && length(p$ranking) > 0) {
+      rankings_protein[[cmp]] <- p$ranking
+    }
     counts[[cmp]] <- list(
       comparison           = cmp,
-      n_rows_input         = n_input,
-      n_rows_excluded      = sum(!ok),
-      n_rows_multi_gene    = n_multi,
+      n_rows_input         = g$n_input,
+      n_rows_excluded      = g$n_excluded,
+      n_rows_multi_gene    = g$n_multi,
       multi_gene           = multi_gene,
-      n_repeated_genes     = n_dup,
+      n_repeated_genes     = g$n_dup,
       repeated_genes       = repeated_genes,
-      n_genes_ranked       = length(score),
+      n_genes_ranked       = length(g$ranking),
+      n_proteins_ranked    = if (is.null(p)) NA_integer_ else length(p$ranking),
+      multi_protein        = if (build_protein) multi_protein else NA_character_,
       ranking_method       = ranking_method
     )
   }
@@ -262,7 +274,7 @@ get_gene_ranking <- function(data_list,
   
   # One element per comparison, named after it, with its ranking and its information.
   output <- lapply(comparison, function(cmp) {
-    list(ranking = rankings[[cmp]], ranking_info = counts[[cmp]])
+    list(ranking = rankings[[cmp]], ranking_protein = rankings_protein[[cmp]], ranking_info = counts[[cmp]])
   })
   names(output) <- comparison
   
@@ -278,7 +290,7 @@ get_gene_ranking <- function(data_list,
   # One step per comparison: its params are the ranking information.
   for (cmp in comparison) {
     metadata(se_new) <- add_steps(se = se_new, step = paste0("gene_ranking_", cmp),
-                                             from = from, params = counts[[cmp]])
+                                  from = from, params = counts[[cmp]])
   }
   
   #####################
@@ -340,4 +352,52 @@ get_gene_ranking <- function(data_list,
   )
   if (choice == 0) stop("No option selected.", call. = FALSE)
   c("first", "split")[choice]
-}
+}
+
+
+#' Rank one set of identifiers by their score (internal)
+#'
+#' Internal helper of [get_gene_ranking()]. It is used for the genes and for the
+#' proteins, so both rankings follow exactly the same steps.
+#'
+#' @param score Numeric vector with the score of each row.
+#' @param ids Character vector with the identifiers of each row (one or several,
+#'   separated by `names_sep`).
+#' @param multi `"first"` or `"split"`: what is done with the rows with several identifiers.
+#' @param names_sep Separator between identifiers inside one row.
+#' @param repeated_genes `"MAX"` or `"MIN"`: score kept for a repeated identifier.
+#' @return A list with `ranking` (named numeric vector sorted in decreasing order, it can
+#'   be empty), `n_input`, `n_excluded`, `n_multi` and `n_dup`.
+#' @keywords internal
+#' @noRd
+.rank_vector <- function(score, ids, multi, names_sep, repeated_genes) {
+  
+  # Exclude rows without a usable score or without an identifier.
+  ok      <- is.finite(score) & !is.na(ids) & nzchar(trimws(ids))
+  n_input <- length(score)
+  score   <- score[ok]
+  ids     <- ids[ok]
+  
+  # Separate the identifiers that share a row, trim spaces, drop empty pieces and
+  # keep the first one or one entry per identifier, as set in `multi`.
+  parts   <- strsplit(ids, names_sep, fixed = TRUE)
+  parts   <- lapply(parts, function(p) { p <- trimws(p); p[nzchar(p)] })
+  n_multi <- sum(lengths(parts) > 1)
+  if (multi == "first") {
+    parts <- lapply(parts, function(p) p[seq_len(min(1L, length(p)))])
+  }
+  score <- rep(score, times = lengths(parts))
+  names(score) <- unlist(parts, use.names = FALSE)
+  
+  # Repeated identifiers: keep the highest ("MAX") or the lowest ("MIN") score, then
+  # sort from the highest to the lowest score, as GSEA requires.
+  n_dup <- 0L
+  if (length(score) > 0) {
+    score <- score[order(score, decreasing = (repeated_genes == "MAX"))]
+    n_dup <- sum(duplicated(names(score)))
+    score <- score[!duplicated(names(score))]
+    score <- sort(score, decreasing = TRUE)
+  }
+  
+  list(ranking = score, n_input = n_input, n_excluded = sum(!ok), n_multi = n_multi, n_dup = n_dup)
+}
