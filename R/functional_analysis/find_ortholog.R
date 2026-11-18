@@ -1,6 +1,7 @@
 # find_ortholog.R
 #' File where the function to find orthologs where developed
 #' 
+#' @param data list with $data (data.frame filtered by comparison) and $se_track (SE object)
 #' @param species
 #' @param annotation_db
 #'
@@ -50,17 +51,10 @@ find_ortholog <- function (data, species, annotation_db){
   
   # For GO annotation
   if (annotation_db == "GO"){
-    candidates_GO <- c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taurus", 
-                    "Caenorhabditis elegans", "Canis familiaris", 
-                    "Drosophila melanogaster", "Danio rerio",
-                    "Escherichia coli", "Escherichia coli", "Gallus gallus",
-                    "Heterorhabditis bacteriophora", "Homo sapiens", 
-                    "Mus musculus", "Macaca mulatta", "Myxococcus xanthus", 
-                    "Plasmodium falciparum", "Pan troglodytes", "Rattus norvegicus",
-                    "Saccharomyces cerevisiae", "Sus scrofa", "Xenopus laevis")
+    candidates_GO <- candidates_GO <- unique(.go_orgdb_table()$species)
     
     # Closest organisms with GO annotation
-    go_orths, rank_level <- .get_closest_orgs(rings, candidates_GO, species, annotation_db)
+    go_orths <- .get_closest_orgs(rings, candidates_GO, species, annotation_db)
   }
   
   # For KEGG and MKEGG annotation
@@ -74,7 +68,7 @@ find_ortholog <- function (data, species, annotation_db){
     candidates_KEGG <- .get_KEGG_species(orgs_kegg, n)
     
     # Closest organisms with KEGG annotation (KEGG itself is asked for the organisms of each level)
-    kegg_orths, rank_level <- .get_closest_orgs(rings, candidates_KEGG$species, species, annotation_db)
+    kegg_orths <- .get_closest_orgs(rings, candidates_KEGG$species, species, annotation_db)
     
   }
   
@@ -83,7 +77,7 @@ find_ortholog <- function (data, species, annotation_db){
     candidates_WP <- get_wp_organisms()
     
     # Closest organisms with WP annotation
-    wp_orths, rank_level <- .get_closest_orgs(rings, candidates_WP, species, annotation_db)
+    wp_orths <- .get_closest_orgs(rings, candidates_WP, species, annotation_db)
     
   }
   
@@ -97,6 +91,7 @@ find_ortholog <- function (data, species, annotation_db){
                   "KEGG"  = kegg_orths,
                   "MKEGG" = kegg_orths,
                   "WP"    = wp_orths)
+  rank_level <- attr(orths, "common_rank")
   
   if (is.null(orths)){
     # Already warned with .get_closest_orgs()
@@ -115,13 +110,11 @@ find_ortholog <- function (data, species, annotation_db){
   
   for (orth_candidate in orths){
     
-    orth_df <- tryCatch(orthogene::convert_orthologs(gene_df = data$data, 
-                                                     gene_input = "Protein.IDs", 
+    orth_df <- tryCatch(orthogene::convert_orthologs(gene_df = ids,
                                                      gene_output = "columns",
-                                                     output_col = "Orth.Gene.Names", 
-                                                     input_species = species, 
-                                                     output_species = orth_candidate, 
-                                                     non121_strategy = "drop_both_species", 
+                                                     input_species = species,
+                                                     output_species = orth_candidate,
+                                                     non121_strategy = "drop_both_species",
                                                      method = "gprofiler"),
                         error = function (e) NULL)
     
@@ -240,7 +233,7 @@ find_ortholog <- function (data, species, annotation_db){
         hits <- c(hits, cnd)
       }
     }
-    return(hits,rank_level)
+    return(hits)
   }
 
   ############
