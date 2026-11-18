@@ -14,6 +14,11 @@ add_assays <- function(se, from, to, new_matrix, params){
   # CHECKING PARAMETERS
   #####################
   
+  # To avoid overwrite the original data
+  if (to == from){
+    stop("'to' and 'from' are the same assay: '", to, "'")
+  }
+  
   #If from does not exist
   if (!(from %in% assayNames(se))){
     stop("Assay '", from, "' not found in '", deparse(substitute(se))[1], "'")
@@ -222,6 +227,7 @@ add_steps <- function(se, step, from, params){
             "ortholog must be TRUE or FALSE" = is.logical(ortholog) && length(ortholog) == 1 && !is.na(ortholog),
             "ortholog_sp must be a single string when ortholog = TRUE" = !ortholog || is_string(ortholog_sp))
   
+  if (ortholog) ortholog_sp <- gsub("\\s+", "_", ortholog_sp)
   
   if (ortholog == FALSE){
     if (is.null(specification)){
