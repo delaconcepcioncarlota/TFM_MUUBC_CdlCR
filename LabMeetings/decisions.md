@@ -1,0 +1,168 @@
+---
+title: "PROA decisions"
+author: "Carlota de la Concepción Ruiz"
+date: "2026-11-18"
+output: html_document
+---
+
+# How to manage protein groups?
+
+In order to not lost high amount of data, the number of protein groups identified in the whole universe was counted. Due to the data nature, there are not identifications with NA or empty cells. 
+
+Due to the percentage of protein groups is lower than in this dataset (FIX ME, try more) we consider that set drop as default could be a good option
+
+```{r}
+> ids <- spectronaut_DEPs$data$Protein.IDs
+
+> length(ids[is.na(ids) & !nzchar(trimws(ids))])
+[1] 0
+
+> length(ids)                             # filas totales
+[1] 108910
+
+> sum(grepl(";", ids, fixed = TRUE))      # filas con grupo de proteínas
+[1] 795
+
+> mean(grepl(";", ids, fixed = TRUE)) * 100           # % de filas que son grupos
+[1] 0.7299605
+```
+
+## For each comparison
+
+Due to the analysis are make it for each comparison, the protein group proportion analysis was carried out for each comparison and, as they have the same identifications (for each protein, there are data for every comparison).
+
+Due to the statistical analysis, proteins without abundance were already removed. 
+
+ASK: Identifications keept -> at least... per sample
+
+Due to this, for each comparison, the proteins are the same ones. 
+
+```{r}
+> d <- spectronaut_DEPs$data
+> round(tapply(grepl(";", d$Protein.IDs, fixed = TRUE), d$Comparison, mean) * 100, 1)
+ C.24H.10MTA-24H.0MTA  C.24H.50MTA-24H.0MTA C.24H.50MTA-24H.10MTA   C.48H.0MTA-24H.0MTA  C.48H.0MTA-24H.10MTA 
+                  0.7                   0.7                   0.7                   0.7                   0.7 
+ C.48H.0MTA-24H.50MTA  C.48H.10MTA-24H.0MTA C.48H.10MTA-24H.10MTA C.48H.10MTA-24H.50MTA  C.48H.10MTA-48H.0MTA 
+                  0.7                   0.7                   0.7                   0.7                   0.7 
+ C.48H.50MTA-24H.0MTA C.48H.50MTA-24H.10MTA C.48H.50MTA-24H.50MTA  C.48H.50MTA-48H.0MTA C.48H.50MTA-48H.10MTA 
+                  0.7                   0.7                   0.7                   0.7                   0.7 
+```
+
+Due to, the number of protein groups is as lower as we can see on these results, drop option will be the default one.
+
+## Solution
+
+In order to manage this, which could be caused for isoformes presence, if the proteins grouped are converted just to a one gen, the row is mantained.
+
+```{r}
+> grp <- d[grepl(";", d$Protein.IDs, fixed = TRUE), ]
+> genes_per_group <- vapply(strsplit(as.character(grp$Gene.Names), ";", fixed = TRUE),
++                           function(x){ x <- trimws(x[!is.na(x)]); length(unique(x[nzchar(x)])) },
++                           numeric(1))
+
+> table(genes_per_group)     # 0 = sin nombre de gen, 1 = un solo gen (isoformas), >1 = genes distintos
+genes_per_group
+  1   2   3   5   7   9  # Number of gene names in one row
+ 60 465 165  60  15  30  # Number of rows with the up feature
+ 
+> head(grp[genes_per_group == 1, c("Protein.IDs", "Gene.Names")])
+           Protein.IDs Gene.Names
+327  A0A0B4J2D5;P0DPI2      GATD3
+882      P63092;Q5JWF2       GNAS
+991  A0A0B4J2D5;P0DPI2      GATD3
+2061     P63092;Q5JWF2       GNAS
+3098 A0A0B4J2D5;P0DPI2      GATD3
+3907     P63092;Q5JWF2       GNAS
+
+> unique(grp[genes_per_group == 1, c("Protein.IDs", "Gene.Names")]$Gene.Names)
+[1] "GATD3" "GNAS"  "NACA"  "ERCC6"
+
+> table(grp[genes_per_group == 1, c("Protein.IDs", "Gene.Names")]$Gene.Names)
+
+ERCC6 GATD3  GNAS  NACA 
+   15    15    15    15 
+
+> length(unique(spectronaut_DEPs$data$Comparison))
+[1] 15
+
+```
+In this case, four genes matched to two proteins (in one protein group). Is not a high amount of data but conserve them, should be considerer.
+
+Each protein group, as was already indicated, appear one time per comparison.
+
+Option: oneGene -> keeps 
+
+## How much genes has each protein group and how much proteins return the same gene?
+
+```{r}
+
+d <- spectronaut_DEPs$data
+
+> pg <- unique(d[, c("Protein.IDs", "Gene.Names")])
+> pg <- pg[!is.na(pg$Protein.IDs) & nzchar(trimws(pg$Protein.IDs)), ]
+
+> pieces <- function (x){
++     lapply(strsplit(as.character(x), ";", fixed = TRUE),
++            function (p){ p <- trimws(p[!is.na(p)]); unique(p[nzchar(p)]) })
++ }
+> prot <- pieces(pg$Protein.IDs)
+> gene <- pieces(pg$Gene.Names)
+
+> pg$n_proteins  <- lengths(prot)
+> pg$n_genes     <- lengths(gene)
+# Accesiones con el mismo código base (P12345 y P12345-2 son isoformas de la misma proteína)
+> pg$n_canonical <- lengths(lapply(prot, function (p) unique(sub("-[0-9]+$", "", p))))
+
+# Tipo de relación entre proteínas y genes
+> pg$type <- ifelse(pg$n_genes == 0, "no gene name",
++            ifelse(pg$n_proteins == 1 & pg$n_genes == 1, "1 protein - 1 gene",
++            ifelse(pg$n_proteins == 1 & pg$n_genes >  1, "1 protein - several genes",
++            ifelse(pg$n_proteins >  1 & pg$n_genes == 1, "several proteins - 1 gene",
++             "several proteins - several genes"))))
+
+# ¿Los genes de la fila se parecen? (heurística)
+> pg$similar_genes <- vapply(gene, function (g) length(g) > 1 && length(unique(substr(g, 1, 4))) == 1, logical(1))
+
+
+> table(pg$type)
+
+              1 protein - 1 gene        1 protein - several genes                     no gene name 
+                            7192                               12                                4 
+       several proteins - 1 gene several proteins - several genes 
+                               4                               49 
+
+> # Cruce de proteínas por genes (filas: nº de accesiones, columnas: nº de genes distintos)
+> table(proteins = pg$n_proteins, genes = pg$n_genes)
+        genes
+proteins    0    1    2    3    4    5    7    9   10   14
+      1     4 7192    7    2    1    0    0    0    1    1
+      2     0    4   31    3    0    0    0    0    0    0
+      3     0    0    0    8    0    0    1    0    0    0
+      5     0    0    0    0    0    4    0    1    0    0
+      10    0    0    0    0    0    0    0    1    0    0
+
+```
+
+There are several lots of unique proteins which matched with several genes. Also, a high amount of grotein groups (several proteins) matched to several genes, which is not weird
+
+```{r}
+> # Cuántas filas de spectronaut_DEPs$data afecta cada tipo
+> key_d  <- paste(d$Protein.IDs, d$Gene.Names)
+> key_pg <- paste(pg$Protein.IDs, pg$Gene.Names)
+> table(pg$type[match(key_d, key_pg)])
+
+              1 protein - 1 gene        1 protein - several genes                     no gene name 
+                          107875                              180                               60 
+       several proteins - 1 gene several proteins - several genes 
+                              60                              735 
+```
+
+In geneal, is not high lost. Due to this, drop it is the default option. 
+
+Some options as heuristic mixture for 1 protein - several genes will be availables. 
+
+Then, I decide to give some options.
+
+For multigene, if the name is as much similar as could consider it the same, the first one will be conserved. 
+
+For multiprotein, if the genes recovered are the same, they are going to be mixed just in one and the analysis will continue
