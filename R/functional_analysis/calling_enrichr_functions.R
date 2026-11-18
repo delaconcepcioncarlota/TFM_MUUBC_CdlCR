@@ -318,7 +318,8 @@ wp_enricher <- function(data, organism, comp, ...){
 .uniprot_to_entrez <- function(uniprot){
   
   stopifnot(is.character(uniprot))
-
+  
+  # Mapping
   res <- UniProt.ws::mapUniProt(from = "UniProtKB_AC-ID", to = "GeneID", query = uniprot)
   
   return(data.frame(uniprot = res$From, entrez = res$To, stringsAsFactors = FALSE))
