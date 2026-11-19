@@ -11,8 +11,7 @@ source("./R/functional_analysis/checking_species.R")
 source("./R/functional_analysis/find_ortholog.R")
 # LIBRARIES
 library(SummarizedExperiment, UniProt.ws)
-library(clusterProfiler, orthogene)
-
+library(clusterProfiler, enrichplot, orthogene)
 
 ###############
 # LOADING DATA
@@ -110,13 +109,13 @@ length(metadata(se_dup)$results) == 3
 # It can take time (g:Profiler, UniProt and KEGG are queried); fix the problems of ORA_analysis first
 # Species is your variable with the species name
 warns <- character(0)
-
+species <- "Homo sapiens"
 out <- tryCatch(
   withCallingHandlers(
     ORA_analysis(data = spectronaut_DEPs, comparison = comparisons[1:2],
-                 ontology = "GO", subontology = "BP", specie = species, keyType = "SYMBOL",
-                 PvalCutOff = 0.05, adjPvalMethod = "BH", qvalCutOff = 0.2,
-                 TERM2GENE = NULL, TERM2NAME = NULL),
+                 ontology = "GO", subontology = "BP", specie = species, 
+                 keyType_GO = "SYMBOL",
+                 PvalCutOff = 0.05, adjPvalMethod = "BH", qvalCutOff = 0.2),
     warning = function(w){
       warns <<- c(warns, conditionMessage(w))
       invokeRestart("muffleWarning")
