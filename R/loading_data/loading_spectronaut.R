@@ -102,53 +102,27 @@
    
    
    #############################
-   # OBTAINING GENE NAMES
+   # OBTAINING SYMBOLS & ENTREZ
    #############################
    
-   ids <- unique(unlist(strsplit(spectronaut_raw$ProteinGroups, ";")))
+   # Unique protein groups (avoid repeating work 15 times)
+   unique_groups <- unique(spectronaut_raw$ProteinGroups)
    
-   # Map IDs to gene names and muffling the mapUniProt warnings
-   map <- withCallingHandlers(
-     UniProt.ws::mapUniProt(from = "UniProtKB_AC-ID", to = "Gene_Name", query = ids),
+   # Unique UniProt IDs
+   ids <- unique(unlist(strsplit(unique_groups, ";")))
+   
+   # SYMBOL mapping
+   symbol_map <- withCallingHandlers(
+     UniProt.ws::mapUniProt(
+       from = "UniProtKB_AC-ID",
+       to = "Gene_Name",
+       query = ids
+     ),
      warning = function(w) invokeRestart("muffleWarning")
    )
    
-   # Individual IDs that could not be mapped
-   unmapped_ids <- setdiff(ids, map$From)
-   if (length(unmapped_ids) > 0) {
-     warning(length(unmapped_ids), " ID(s) not mapped: ", show_ids(unmapped_ids),
-             call. = FALSE)
-   }
-   
-   
-   # Saving all gene names of each protein group
-   
-   gene_lookup <- split(map$To, map$From)
-   # Collapsed with a ;
-   group_ids   <- strsplit(spectronaut_raw$ProteinGroups, ";") 
-   gene_names  <- vapply(group_ids, function(g) {
-     genes <- unique(unlist(gene_lookup[g]))
-     genes <- genes[!is.na(genes) & nzchar(genes)]
-     if (length(genes) == 0) NA_character_ else paste(genes, collapse = ";")
-   }, character(1))
-   
-   # Protein groups that could not be identified (none of the IDs has a gene name)
-   no_gene <- is.na(gene_names)
-   if (any(no_gene)) {
-     warning(sum(no_gene), " protein group(s) could not be identified (no gene name ",
-             "for any of their IDs): ",
-             show_ids(unique(spectronaut_raw$ProteinGroups[no_gene])),
-             call. = FALSE)
-   }
-   
-   #############################
-   # OBTAINING ENTREZ IDS
-   #############################
-   
-   ids <- unique(unlist(strsplit(spectronaut_raw$ProteinGroups, ";")))
-   
-   # Map UniProt -> Entrez
-   map <- withCallingHandlers(
+   # ENTREZ mapping
+   entrez_map <- withCallingHandlers(
      UniProt.ws::mapUniProt(
        from = "UniProtKB_AC-ID",
        to = "GeneID",
@@ -157,37 +131,125 @@
      warning = function(w) invokeRestart("muffleWarning")
    )
    
-   # IDs that could not be mapped
-   unmapped_ids <- setdiff(ids, map$From)
+   # IDs not mapped by either method
+   mapped_ids <- union(symbol_map$From, entrez_map$From)
+   
+   unmapped_ids <- setdiff(ids, mapped_ids)
+   
    if (length(unmapped_ids) > 0) {
-     warning(length(unmapped_ids), " ID(s) not mapped: ",
-             show_ids(unmapped_ids),
-             call. = FALSE)
+     warning(
+       length(unmapped_ids),
+       " UniProt ID(s) could not be mapped to either Symbol or Entrez: ",
+       show_ids(unmapped_ids),
+       call. = FALSE
+     )
    }
    
-   # Save all Entrez IDs of each protein group
-   entrez_lookup <- split(map$To, map$From)
+   # Lookups
+   symbol_lookup <- split(symbol_map$To, symbol_map$From)
+   entrez_lookup <- split(entrez_map$To, entrez_map$From)
    
-   group_ids <- strsplit(spectronaut_raw$ProteinGroups, ";")
+   # Annotation table for UNIQUE protein groups
+   annotation_tbl <- data.frame(
+     ProteinGroups = unique_groups,
+     Gene.Names = NA_character_,
+     EntrezID = NA_character_,
+     stringsAsFactors = FALSE
+   )
    
-   entrez_ids <- vapply(group_ids, function(g) {
-     entrez <- unique(unlist(entrez_lookup[g]))
+   for (i in seq_along(unique_groups)) {
+     
+     pg_ids <- strsplit(unique_groups[i], ";", fixed = TRUE)[[1]]
+     
+     symbols <- unique(unlist(symbol_lookup[pg_ids]))
+     symbols <- symbols[!is.na(symbols) & nzchar(symbols)]
+     
+     entrez <- unique(unlist(entrez_lookup[pg_ids]))
      entrez <- entrez[!is.na(entrez) & nzchar(entrez)]
      
-     if (length(entrez) == 0)
-       NA_character_
+     annotation_tbl$Gene.Names[i] <-
+       if (length(symbols))
+         paste(symbols, collapse = ";")
      else
-       paste(entrez, collapse = ";")
-   }, character(1))
-   
-   # Protein groups without Entrez ID
-   no_entrez <- is.na(entrez_ids)
-   if (any(no_entrez)) {
-     warning(sum(no_entrez),
-             " protein group(s) could not be mapped to Entrez IDs: ",
-             show_ids(unique(spectronaut_raw$ProteinGroups[no_entrez])),
-             call. = FALSE)
+       NA_character_
+     
+     annotation_tbl$EntrezID[i] <-
+       if (length(entrez))
+         paste(entrez, collapse = ";")
+     else
+       NA_character_
    }
+   
+   # Coverage statistics
+   has_symbol <- !is.na(annotation_tbl$Gene.Names)
+   has_entrez <- !is.na(annotation_tbl$EntrezID)
+   
+   both <- has_symbol & has_entrez
+   only_symbol <- has_symbol & !has_entrez
+   only_entrez <- !has_symbol & has_entrez
+   none <- !has_symbol & !has_entrez
+   
+   # Warnings
+   if (any(none)) {
+     warning(
+       sum(none),
+       " protein group(s) without Symbol nor Entrez: ",
+       show_ids(annotation_tbl$ProteinGroups[none]),
+       call. = FALSE
+     )
+   }
+   
+   if (any(only_symbol)) {
+     warning(
+       sum(only_symbol),
+       " protein group(s) mapped only to Symbol (",
+       round(100 * mean(only_symbol), 2),
+       "%).",
+       call. = FALSE
+     )
+   }
+   
+   if (any(only_entrez)) {
+     warning(
+       sum(only_entrez),
+       " protein group(s) mapped only to EntrezID (",
+       round(100 * mean(only_entrez), 2),
+       "%).",
+       call. = FALSE
+     )
+   }
+   
+   # Summary table
+   annotation_summary <- data.frame(
+     Proteins.Total = nrow(annotation_tbl),
+     Both.Names = sprintf(
+       "%d (%.2f%%)",
+       sum(both),
+       100 * sum(both) / nrow(annotation_tbl)
+     ),
+     Only.Symbol = sprintf(
+       "%d (%.2f%%)",
+       sum(only_symbol),
+       100 * sum(only_symbol) / nrow(annotation_tbl)
+     ),
+     Only.Entrez = sprintf(
+       "%d (%.2f%%)",
+       sum(only_entrez),
+       100 * sum(only_entrez) / nrow(annotation_tbl)
+     ),
+     No.Match = sprintf(
+       "%d (%.2f%%)",
+       sum(none),
+       100 * sum(none) / nrow(annotation_tbl)
+     ),
+     check.names = FALSE
+   )
+   
+   # Attach back to full dataset
+   idx <- match(spectronaut_raw$ProteinGroups, annotation_tbl$ProteinGroups)
+   
+   gene_names <- annotation_tbl$Gene.Names[idx]
+   entrez_ids <- annotation_tbl$EntrezID[idx]
 
    #############################
    # P-VALUE ADJUSTMENT
@@ -262,6 +324,8 @@
                                                                     "filtered" = filtered,
                                                                     "file_format" = file_format
                                                                   )))
+   se_spectronaut$annotation_summary <- annotation_summary
+   se_spectronaut$protein_annotations <- annotation_tbl
    return(se_spectronaut)
    
  }
