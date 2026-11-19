@@ -1,23 +1,27 @@
 # GSEA_analysis.R
 
-#' @param data List with the elements data (all the proteins identified) 
-#' and se_track (SummarizedExperiment).
+#' @param data List with the elements data (data.frame with all the proteins identified, with a Comparison column) 
+#' and se_track (SummarizedExperiment). It is the same object as in ORA_analysis
 #' @param comparison Comparison(s) on which the GSEA will be carried out
 #' @param ontology One or more of "GO", "KEGG", "MKEGG", "WP" and "PC"
 #' @param subontology Subontologies of GO: "BP", "MF" and/or "CC"
 #' @param specie Species of the data
 #' @param keyType_GO Identifier used to match the ranking with the GO annotation
-#' @param keyType_KEGG Identifier used to match the ranking with KEGG: "uniprot" or "symbol"
-#' @param PvalCutOff Cut-off of the adjusted p-value 
-#' @param adjPvalMethod Method to adjust the p-values
+#' @param keyType_KEGG Identifier used to match the ranking with KEGG: "uniprot" (Protein.IDs) or "symbol" (Gene.Names)
+#' @param PvalCutOff Cut-off of the adjusted p-value (pvalueCutoff of clusterProfiler::GSEA)
+#' @param adjPvalMethod Method to adjust the p-values (pAdjustMethod of clusterProfiler::GSEA)
 #' @param ranking_method Column used to rank the proteins: "logFC" (default), "P.Value", "adj.P.Val" or "signed_Pval".
-#' Just the ranking depends on it, genes and proteins keep the same scores.
-#' @param multi_gene What is done with the rows with several gene names (get_gene_ranking)
-#' @param multi_protein What is done with the protein groups with several accessions (get_gene_ranking)
-#' @param repeated_genes What is done with the identifiers that appear several times (get_gene_ranking)
+#' The ranking only depends on it: the genes and the proteins keep the same scores. The identification of 
+#' the proteins and the genes (protein groups, rows with several genes) is not managed here, it is managed in 
+#' the step processing_DEPs
+#' @param repeated_genes What is done with the identifiers that appear several times (get_gene_ranking): 
+#' "drop" (default, all their entries are excluded), "MAX" or "MIN"
 #' @param TERM2GENE Dataset of genes associated to terms. NULL as default, it is obtained from the annotation. 
+#' It can be the output of get_kegg_geneset() or a data.frame with the columns term and gene. 
+#' It can only be given with one ontology (and one subontology)
 #' @param TERM2NAME Dataset of names associated to the terms. NULL as default
-#' @param kegg_link,kegg_list Files downloaded from KEGG (link/pathway/<org> and list/pathway/<org>). NULL as default
+#' @param kegg_link,kegg_list Files downloaded from KEGG (link/pathway/<org> and list/pathway/<org>). 
+#' NULL as default, they are downloaded
 #' @param ... Other parameters passed to clusterProfiler::GSEA (minGSSize, maxGSSize, nPerm, eps, method...)
 #' 
 #' @return The same list given in data, with the results saved in metadata(se_track)$results
@@ -26,9 +30,13 @@
 GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF", "CC"), 
                           specie, keyType_GO, keyType_KEGG = "uniprot",
                           PvalCutOff, adjPvalMethod, 
-                          ranking_method = "logFC", multi_gene = "first", 
-                          multi_protein = "split", repeated_genes = "MAX",
+                          # FIX ME: mismos parametros que ORA_analysis salvo qvalCutOff (GSEA no lo tiene). ranking_method y repeated_genes
+                          # son del ranking. La gestion de protein groups y de filas con varios genes YA NO esta aqui: se hace en
+                          # processing_DEPs (.manage_identification). repeated_genes se queda aqui porque depende del valor (MAX/MIN) de cada comparacion.
+                          ranking_method = "logFC", repeated_genes = "drop",
                           TERM2GENE = NULL, TERM2NAME = NULL, 
+                          # FIX ME: TERM2GENE y TERM2NAME aqui SI se usan (en ORA_analysis se comprueban pero no se pasan a los enrichers).
+                          # kegg_link y kegg_list son nuevos y se pasan a get_kegg_geneset().
                           kegg_link = NULL, kegg_list = NULL, ...){
   
   ######################
@@ -79,7 +87,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
       stop("Subontology ", paste(subontology, collapse = ", "), " for GO annotation is not supported.", call. = FALSE)
     }
   }
-  
+
   # keyType of KEGG: the ranking can be named with proteins or with genes
   if (any(c("KEGG", "MKEGG") %in% ontology)){
     if (!(length(keyType_KEGG) == 1 && keyType_KEGG %in% c("uniprot", "symbol"))){
@@ -126,6 +134,8 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   
   # For GO
   if ("GO" %in% ontology){
+    # FIX ME: en ORA_analysis se pasaba ... a go_species, que solo tiene un argumento: aqui no. wp_species() no la he
+    # visto, comprueba que existe.
     in_go <- go_species(specie)
     if (is.null(in_go)){
       warning("The specie ", specie, " was not founded on GO annotation dataset. ",
@@ -172,36 +182,30 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   ##########
   
   # The ranking only depends on the column of ranking_method: the data are ordered by it and the genes 
-  # and the proteins keep the same scores. It is the same for every annotation, so all the comparisons 
-  # are ranked once and saved in the SE object. If the SE object already has it, that one is used.
-  saved_ranking <- S4Vectors::metadata(data$se_track)$results$gene_ranking
+  # and the proteins keep the same scores. But each comparison has its own ranking (its own fold changes), 
+  # so each one is saved in the SE object as the result geneRank_<comparison> (and the step with the same name). 
+
+  repeated_norm <- if (tolower(repeated_genes[1]) == "drop") "drop" else toupper(repeated_genes[1])
+  saved         <- S4Vectors::metadata(data$se_track)$results
   
-  if (is.null(saved_ranking)){
-    tmp_ranking <- tryCatch(get_gene_ranking(data, ranking_method = ranking_method, 
-                                             multi_gene = multi_gene, 
-                                             multi_protein = multi_protein,
-                                             repeated_genes = repeated_genes),
-                            error = function (e) e)
-    if (inherits(tmp_ranking, "error")){
-      stop("The ranking could not be obtained: ", conditionMessage(tmp_ranking), call. = FALSE)
-    }
-    
-    rankings      <- tmp_ranking$data
+  needs_ranking <- vapply(comparison, function (cc){
+    old <- saved[[paste0("geneRank_", cc)]]
+    is.null(old) || 
+      !identical(old$ranking_info$ranking_method, ranking_method) ||
+      !identical(old$ranking_info$repeated_genes, repeated_norm)
+  }, logical(1))
+  
+  if (any(needs_ranking)){
+    tmp_ranking   <- get_gene_ranking(data, comparison = comparison[needs_ranking], 
+                                      ranking_method = ranking_method, repeated_genes = repeated_genes)
     data$se_track <- tmp_ranking$se_track
-  } else {
-    rankings <- saved_ranking
-    
-    used_method <- vapply(comparison, function (cc){
-      m <- rankings[[cc]]$ranking_info$ranking_method
-      if (is.null(m)) NA_character_ else m
-    }, character(1))
-    
-    if (anyNA(used_method) || any(used_method != ranking_method)){
-      stop("The ranking saved in ", data_name, "$se_track does not have all the comparisons ",
-           "or it was made with another ranking_method", call. = FALSE)
-    }
-    message("The ranking saved in ", data_name, "$se_track is used")
   }
+  if (any(!needs_ranking)){
+    message("The ranking saved in ", data_name, "$se_track is used for: ", paste(comparison[!needs_ranking], collapse = ", "))
+  }
+  
+  rankings        <- S4Vectors::metadata(data$se_track)$results[paste0("geneRank_", comparison)]
+  names(rankings) <- comparison
   
   ######################
   # ENRICHMENT ANALYSIS
@@ -236,7 +240,6 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   return(data)
 }
 
-
 # Internal function -> to obtain the annotation (TERM2GENE and TERM2NAME) of the given annotation db.
 # It returns the same structure for every annotation. If the species is not on the annotation db, 
 # the ortholog is searched and the annotation of the ortholog is obtained
@@ -264,6 +267,8 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   # KEGG
   ######
   
+  # FIX ME: KEGG usa tus funciones get_kegg_geneset() y kegg_term2gene(). MKEGG, GO, WP y PC estan sin hacer
+  # (paran antes con un aviso).
   # Identifier of TERM2GENE which is compared with the ranking
   id <- c(uniprot = "protein", symbol = "symbol")[[keyType]]
   
@@ -285,6 +290,8 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
                 info = attr(TERM2GENE, "geneset_info"), orth = NULL, organism = specie))
   }
   
+  # FIX ME: el codigo se busca por nombre exacto en la tabla de kegg_species() (la de list/genome), para que todo el
+  # flujo use la misma tabla de organismos.
   ## The code of the organism on KEGG
   .kegg_code <- function (sp_info, sp_name){
     if (is.null(sp_info)) return(NA_character_)
@@ -298,6 +305,8 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   if (is.na(org_code)){
     message("The specie ", specie, " is not on KEGG. Searching orthologs")
     
+    # FIX ME: find_ortholog recibe TODOS los datos (no una comparacion) y se llama una vez por anotacion, asi los genes
+    # conservados son los mismos en todas las comparaciones.
     orth <- find_ortholog(data = data, species = specie, annotation_db = "KEGG")
     if (is.null(orth)){
       stop("No ortholog with KEGG annotation was found for ", specie, call. = FALSE)
@@ -322,6 +331,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   
   ## KEGG pathways. If kegg_link is NULL they are downloaded, TERM2NAME is in an attribute
   # FIX ME: check that conv_method = "uniprot_ws" works with species different from human
+  # FIX ME: id_type es solo el identificador que hace falta (symbol o protein) para ahorrar una pasada por UniProt.
   T2G <- get_kegg_geneset(organism_code = org_code, 
                           kegg_link = kegg_link, 
                           kegg_list = kegg_list, 
@@ -336,6 +346,8 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
 }
 
 
+# FIX ME: funcion NUEVA, la unica que ejecuta el GSEA: elige el ranking, cambia los nombres por los del ortologo si
+# hace falta, llama a GSEA() y guarda el resultado.
 # Internal function -> GSEA for any annotation. It uses the ranking named with the identifier of the annotation
 
 .run_gsea <- function(ranking_comp, annot, comp, annotation, subont = NA_character_, se_track, 
@@ -351,6 +363,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   # RANKING OF THE ID USED
   ########################
   
+  # FIX ME: el ranking es el mismo (mismos valores), solo cambian los nombres segun el identificador de la anotacion.
   ranking <- if (annot$id == "protein") ranking_comp$ranking_protein else ranking_comp$ranking
   if (is.null(ranking)){
     stop("The ranking of ", comp, " has not ", annot$id, " identifiers. ",
@@ -361,6 +374,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   # ORTHOLOGS
   ###########
   
+  # FIX ME: con ortologos solo se usan simbolos de gen (find_ortholog trabaja con Gene.Names). Sin probar.
   # The ranking has the genes of the ortholog
   if (!is.null(annot$orth)){
     in_col   <- intersect(c("input_gene", "Gene.Names"), colnames(annot$orth$orth_df))[1]
@@ -403,17 +417,23 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   # SAVING IN SE OBJECT
   #####################
   
+  # FIX ME: nombre del resultado con tu .res_names (metodo, anotacion, subontologia, comparacion y especie del ortologo).
   res_name <- .res_names(method = "GSEA", annot = annotation, 
                          specification = if (is.na(subont)) NULL else subont,
                          comparison = comp,
                          ortholog = !is.null(annot$orth), 
                          ortholog_sp = if (is.null(annot$orth)) NULL else annot$organism)
   
+  ranking_info <- ranking_comp$ranking_info
+  
   # Adding GSEA result to SE object metadata (the step is recorded with the same name)
+  # FIX ME: from es ahora el ranking de ESTA comparacion (geneRank_<comparacion>), que es un resultado, no un assay (la funcion
+  # antigua tenia "gene_ranking"); comprueba que add_steps lo admite. En params queda la informacion del ranking y de la
+  # anotacion (geneset_info, ortologos).
   se_new <- add_results(se = se_track,
                         new_result = analysis,
                         transformation = res_name,
-                        from = "gene_ranking",
+                        from = paste0("geneRank_", comp),
                         params = list(comparison = comp,
                                       annotation = annotation,
                                       subontology = subont,
@@ -426,7 +446,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
                                       annotation_source = if (is.null(annot$orth)) annotation else paste0("orthology:", annot$organism),
                                       loss_rate = if (is.null(annot$orth)) 0 else annot$orth$loss_rate,
                                       geneset_info = annot$info,
-                                      ranking_info = ranking_comp$ranking_info))
+                                      ranking_info = ranking_info))
   
   # Returning GSEA result and SE object
   list(data = analysis, 
