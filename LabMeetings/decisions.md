@@ -166,3 +166,61 @@ Then, I decide to give some options.
 For multigene, if the name is as much similar as could consider it the same, the first one will be conserved. 
 
 For multiprotein, if the genes recovered are the same, they are going to be mixed just in one and the analysis will continue
+
+## Another option, consider the ProteinDescriptions
+
+Protein descriptions contains one protein description for each protein identified, 
+so, protein groups have as many descriptions as proteins in the protein group. 
+I thought that other way to analyze the similarity between proteins in order to avoid 
+data duplication separating the proteins in different ones is analyze the descriptions 
+and try to keep the most informative description and protein
+
+This decision could compromise the result due to the kept protein could not be 
+annotated on any dataset
+
+For this reason, i also consider kept the protein which has more annotations on 
+different annotation data sets although it has shorter protein description.
+
+All of these cases, which are not expected to be a lot, will be saved on metadata 
+(also in raw data) in the SE objects in order to be able to analyze the other 
+proteins in any case. 
+
+This could be tricky for low annotated organisms.
+
+So, the steps could be, for protein groups with more than one gene:
+
+1. Search the protein description for each protein of the protein group
+
+2. Analyze the mutual information
+
+3. If it is fairly high (i should analyze which threshold im going to establish
+as default), analyze the most annotated
+
+4. Keeps the most annotated protein and save the others on ProteinGroups_solve in 
+metadata(data$se_track) in order to be able to analyze it if one of these proteins 
+were become relevant.
+
+In this way, we could kept more proteins without duplicating data.
+
+```{r}
+> ProteinGroups <- spectronaut_DEPs$data[grepl(";", spectronaut_DEPs$data$Protein.IDs, fixed = TRUE), ]
+> PG <- ProteinGroups[,c("Protein.IDs", "ProteinDescriptions")]
+> head (PG)
+              Protein.IDs                                                                                                                                                             ProteinDescriptions
+327     A0A0B4J2D5;P0DPI2 Putative glutamine amidotransferase-like class 1 domain-containing protein 3B, mitochondrial;Glutamine amidotransferase-like class 1 domain-containing protein 3, mitochondrial
+642  P0DP23;P0DP24;P0DP25                                                                                                                                          Calmodulin-1;Calmodulin-2;Calmodulin-3
+882         P63092;Q5JWF2                                        Guanine nucleotide-binding protein G(s) subunit alpha isoforms short;Guanine nucleotide-binding protein G(s) subunit alpha isoforms XLas
+991     A0A0B4J2D5;P0DPI2 Putative glutamine amidotransferase-like class 1 domain-containing protein 3B, mitochondrial;Glutamine amidotransferase-like class 1 domain-containing protein 3, mitochondrial
+1359        P12532;P17540                                                                                                     Creatine kinase U-type, mitochondrial;Creatine kinase S-type, mitochondrial
+1487        P0C0S5;Q71UI9                                                                                                                                                     Histone H2A.Z;Histone H2A.V
+
+```
+
+For example, the lines 642 and 1487, have three calmodulines adn two histones 
+respectively. Keep just one, of them could be the most conservative option, 
+maintaining the presence of the calmoduline protein without duplicating the 
+universe (every protein identification for each comparison used to make functional 
+statistic).
+
+
+
