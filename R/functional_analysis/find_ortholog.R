@@ -33,17 +33,7 @@ find_ortholog <- function (data, species, annotation_db){
   )
   
   # Getting specie, genus, family, order, class and phylum for the given species
-  species_taxIDs <- .get_taxIDs(species_lineage)
-  
-  # Lineage ranks availables
-  
-  ranks <- c("species", "genus", "family", "order", "class", "phylum")
-  
-  ranks_supported <- data.frame(species_taxIDs[species_taxIDs$rank %in% ranks,])
-  ranks_supported <- ranks_supported[nrow(ranks_supported):1,] # Re-orderer
-  
-  rings <- ranks_supported[ranks_supported$rank != "species", , drop = FALSE]
-  
+  rings <- .get_rings(species_lineage)
   
   ################################
   # OBTAINING CANDIDATES LINEAGES
@@ -98,8 +88,9 @@ find_ortholog <- function (data, species, annotation_db){
     return(NULL)
   }
   
-  # FIX ME: due to KEGG has high amount of annotated species, it's don't expected
-  # that some specie doesn't have annotated db. Then, due to is not expected execute this function for KEGG;
+  # Due to KEGG has high amount of annotated species, it's don't expected
+  # that some specie doesn't have annotated db. Then, due to is not expected 
+  # execute this function for KEGG,
   # manage high amount of candidates is not taken in count.
   
   orth_list <- list()

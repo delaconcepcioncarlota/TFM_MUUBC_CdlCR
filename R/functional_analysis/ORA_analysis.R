@@ -4,7 +4,7 @@
 #' 
 #' @export
 ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","CC"), 
-                         specie, keyType_GO,keyType_KEGG = "uniprot",
+                         specie, keyType_GO = "ENTREZID",keyType_KEGG = "uniprot",
                          PvalCutOff, adjPvalMethod, qvalCutOff, 
                          TERM2GENE = NULL, TERM2NAME = NULL, ... ){
   
@@ -15,16 +15,14 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   data_name <- deparse(substitute(data))[1]
   
   # Data should have $data and $se_track
-  if (!all(c("data", "se_track") %in% names(data))){
-    
+  if (!is.list(data) || !all(c("data", "se_track") %in% names(data))){
     stop("Object has not a list with data and se_track objects")
-    
-    if(!(class(data$se_track) == "SummarizedExperiment")){
-      stop(data_name, "$se_track have to be an object of SummarizedExperiment class")
-    }
-    if(!(class(data$data)== "data.frame")){
-      stop(data_name, "$data have to be a data.frame. It is a", class(data$data))
-    }
+  }
+  if (!inherits(data$se_track, "SummarizedExperiment")){
+    stop(data_name, "$se_track have to be an object of SummarizedExperiment class")
+  }
+  if (!is.data.frame(data$data)){
+    stop(data_name, "$data have to be a data.frame. It is a ", class(data$data)[1])
   }
   
   # Also $data should have all proteins which are identified
@@ -56,8 +54,8 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   }
    
   if ("GO" %in% ontology){
-    if (all(subontology %in% c("BP", "MF", "CC"))){
-      stop("Subontology for GO annotation is not supported.")
+    if (!all(subontology %in% c("BP", "MF", "CC"))){
+      stop("Subontology ", paste(subontology, collapse = ", "), " for GO annotation is not supported.")
     }
   }
 
@@ -94,9 +92,9 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   
   # For GO -> ... are for strain
   if ("GO" %in% ontology){
-    in_go <- go_species(specie, ...)
+    in_go <- go_species(specie)
     if (is.null(in_go)){
-      warning("The specie", specie, "was not founded on GO annotation dataset.
+      warning("The specie", specie, " was not founded on GO annotation dataset.
               An ortholog will be searched")
     }
   }
@@ -105,7 +103,7 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   if ("KEGG" %in% ontology | "MKEGG" %in% ontology){
     in_kegg <- kegg_species(specie)
     if (is.null(in_kegg)){
-      warning("The specie", specie, "was not founded on KEGG or MKEGG annotation dataset.
+      warning("The specie", specie, " was not founded on KEGG or MKEGG annotation dataset.
               An ortholog will be searched")
     }
   }
@@ -114,7 +112,7 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   if ("WP" %in% ontology){
     in_wp <- wp_species(specie)
     if (is.null(in_wp)){
-      warning("The specie", specie, "was not founded on WikiPathways annotation dataset.
+      warning("The specie", specie, " was not founded on WikiPathways annotation dataset.
               An ortholog will be searched")
     }
   }
@@ -184,18 +182,20 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
                                 qvalueCutoff = qvalCutOff, ...)
         }
         else if (onto == "PC"){
-          c(result, pc_data) <- pc_enricher(data_comp, keyType = c("hgnc", "uniprot"), 
-                                        comp, save_pc_version = FALSE, pc_data,
-                                        fixed_pc_version = FALSE, file_path = NULL, ...)
+          result  <- pc_enricher(data_comp, keyType = "hgnc", comp = comp, pc_data = pc_data,
+                                 save_pc_version = FALSE, fixed_pc_version = FALSE, file_path = NULL, ...)
+          pc_data <- result$pc_data
         }
         
         # The se_track is updated each iteration to avoid lost the previous results 
         data$se_track <- result$se_track
         
         results[[paste(c(onto, if (!is.na(subont)) subont, comp), collapse = "_")]] <- result$data
+
       }
     }
   }
   
-  return(data)
+  attr(results, "se_track") <- data$se_track
+  return(results)
 }

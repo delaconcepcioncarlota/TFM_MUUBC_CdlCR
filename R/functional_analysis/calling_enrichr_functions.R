@@ -19,12 +19,19 @@ kegg_enricher <- function(data, organism, keyType = "uniprot", comp, method = c(
   
   stopifnot(is.character(organism), length(organism) == 1, !is.na(organism))
 
+  method <- match.arg(method)
+  
   ###############################
   # CHECKING SPECIE AND ORTHOLOG
   ###############################
   
   specie_available <- kegg_species(organism)
   use_ortholog <- is.null(specie_available)
+  
+  ortholog_sp    <- NULL
+  conserved_data <- NULL
+  loss_rate_orth <- NULL
+  tax_level      <- NULL
   
   if (use_ortholog){
     
@@ -86,8 +93,8 @@ kegg_enricher <- function(data, organism, keyType = "uniprot", comp, method = c(
     gene     <- unique(map$uniprot[map$symbol %in% gene])
   }
   
-  enrich_fun <- if (method == "KEGG") enrichKEGG 
-                else enrichMKEGG
+  enrich_fun <- if (method == "KEGG") clusterProfiler::enrichKEGG 
+                else clusterProfiler::enrichMKEGG
   
   res <- enrich_fun(gene = gene, organism = organism_kegg_code, 
                     keyType = keyType, universe = universe, ...)
@@ -122,7 +129,7 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
   # CHECKING ARGS
   ################
   
-  stopifnot(is.character(organism), length(organism) == 1, !is.na(organism))
+  stopifnot(length(organism) == 1, !is.na(organism))
   
   ###############################
   # CHECKING SPECIE AND ORTHOLOG
@@ -130,6 +137,11 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
   
   specie_db <- go_species(organism)
   use_ortholog <- is.null(specie_db)
+  
+  ortholog_sp    <- NULL
+  conserved_data <- NULL
+  loss_rate_orth <- NULL
+  tax_level      <- NULL
   
   if (use_ortholog){
     
@@ -148,7 +160,11 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
       tax_level <- ortholog_res$tax_level
       
       pairs <- unique(ortholog_df[,c("input_gene", "ortholog_gene")])
-      anyDuplicated(pairs$input_gene)
+      
+      if (anyDuplicated(pairs$input_gene) > 0){
+        warning("Some proteins have more than one ortholog; only the first one is kept", call. = FALSE)
+        pairs <- pairs[!duplicated(pairs$input_gene), ]
+      }
       
       combined_df <- merge(data$data, pairs,
                            by.x = "Protein.IDs",
@@ -157,8 +173,11 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
     }
   }
   
-  stopifnot(nrow(specie_db) == 1, requireNamespace(specie_db$package, quietly = TRUE))
-  orgdb <- getExportedValue(specie_db$package, specie_db$package)
+  stopifnot("There is no OrgDb package for the species" = is.character(specie_db) && length(specie_db) == 1)
+  if (!requireNamespace(specie_db, quietly = TRUE)){
+    stop("Package ", specie_db, " is not installed: BiocManager::install(\"", specie_db, "\")", call. = FALSE)
+  }
+  orgdb <- getExportedValue(specie_db, specie_db)
   
   
   ####################
@@ -182,6 +201,11 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
   #################
   # SAVING RESULTS
   #################
+  
+  if (is.null(GO_res)){
+    warning("GO ", ont, ": no enrichment result for ", comp, call. = FALSE)
+    return(list(data = NULL, se_track = data$se_track))
+  }
   
   res_name <- .res_names(method = "ORA", annot = "GO", specification = ont, comparison = comp,
                          ortholog = use_ortholog, ortholog_sp = ortholog_sp)
@@ -215,9 +239,14 @@ wp_enricher <- function(data, organism, comp, ...){
   specie_available <- wp_species(organism)
   use_ortholog <- is.null(specie_available)
   
+  ortholog_sp    <- NULL
+  conserved_data <- NULL
+  loss_rate_orth <- NULL
+  tax_level      <- NULL
+  
   if (use_ortholog){
     
-    ortholog_res <- find_ortholog (data$data$Protein.IDs['Comparison' == comp,], organism, "WP")
+    ortholog_res <- find_ortholog(data, organism, "WP")
     
     if (is.null(ortholog)){
       stop("WP analysis can not be carry out.
@@ -232,7 +261,11 @@ wp_enricher <- function(data, organism, comp, ...){
       tax_level <- ortholog_res$tax_level
       
       pairs <- unique(ortholog_df[,c("input_gene", "ortholog_gene")])
-      anyDuplicated(pairs$input_gene)
+      
+      if (anyDuplicated(pairs$input_gene) > 0){
+        warning("Some proteins have more than one ortholog; only the first one is kept", call. = FALSE)
+        pairs <- pairs[!duplicated(pairs$input_gene), ]
+      }
       
       combined_df <- merge(data$data, pairs,
                            by.x = "Protein.IDs",
@@ -270,6 +303,11 @@ wp_enricher <- function(data, organism, comp, ...){
   WP_res <- enrichWP(gene = gene, 
                      organism = organism, 
                      universe = universe, ...)
+  
+  if (is.null(WP_res)){
+    warning("WP: no enrichment result for ", comp, call. = FALSE)
+    return(list(data = NULL, se_track = data$se_track))
+  }
   
   res_name <- .res_names(method = "ORA", annot = "WP", comparison = comp,
                          ortholog = use_ortholog, ortholog_sp = ortholog_sp)
@@ -333,8 +371,9 @@ pc_enricher <- function(data_comp, keyType = c("hgnc", "uniprot"), comp, pc_data
   ######################
   
   # Downloading data just the first pc_enrich calling
-  if (save_pc_version && pc_data == FALSE ){
-    pc_data <- .download_PC_data(file_path)
+  if (save_pc_version && isFALSE(pc_data)){
+    .download_PC_data(file_path)
+    pc_data <- TRUE
   }
   
   pcdata <- NULL
@@ -382,12 +421,12 @@ pc_enricher <- function(data_comp, keyType = c("hgnc", "uniprot"), comp, pc_data
   # SAVING RESULTS
   ################
   
-  if(!in.null(PC_res)){
-    res_name  <- .res_names(method = "ORA", annot = "PC", comparison = comp)
+  if (is.null(PC_res)){
+    warning("PC doesn't return any enrichment", call. = FALSE)
+    return(list(data = NULL, se_track = data_comp$se_track, pc_data = pc_data))
   }
-  else {
-    warning("PC doesn't return any enrichment")
-  }
+  
+  res_name  <- .res_names(method = "ORA", annot = "PC", comparison = comp)
   
   pc_file <- if (fixed_pc_version) paste0(file_path, ".rds") 
              else NULL
@@ -397,7 +436,7 @@ pc_enricher <- function(data_comp, keyType = c("hgnc", "uniprot"), comp, pc_data
                                          pc_md5 = if (fixed_pc_version) unname(tools::md5sum(pc_file)) else NULL),
                            record_step = TRUE)
   
-  return(list(data = PC_res, se_track = res_track), pc_data)
+  return(list(data = PC_res, se_track = res_track, pc_data = pc_data))
 }
 
 #' Internal function -> to convert gene symbols of a species into UniProt accessions
