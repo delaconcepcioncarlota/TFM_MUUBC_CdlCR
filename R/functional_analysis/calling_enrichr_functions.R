@@ -24,8 +24,9 @@ kegg_enricher <- function(data, organism, keyType = "uniprot", comp, method = c(
   ###############################
   
   specie_available <- kegg_species(organism)
-
-  if (is.null(specie_available)){
+  use_ortholog <- is.null(specie_available)
+  
+  if (use_ortholog){
     
     ortholog_res <- find_ortholog(data, organism, method)
 
@@ -128,8 +129,9 @@ go_enricher <- function(data, organism, keyType, ont, comp,  ...){
   ###############################
   
   specie_db <- go_species(organism)
+  use_ortholog <- is.null(specie_db)
   
-  if (is.null(specie_available)){
+  if (use_ortholog){
     
     ortholog_res <- find_ortholog (data, organism, "GO")
 
@@ -211,8 +213,9 @@ wp_enricher <- function(data, organism, comp, ...){
   ###############################
   
   specie_available <- wp_species(organism)
+  use_ortholog <- is.null(specie_available)
   
-  if (is.null(specie_available)){
+  if (use_ortholog){
     
     ortholog_res <- find_ortholog (data$data$Protein.IDs['Comparison' == comp,], organism, "WP")
     
@@ -247,7 +250,7 @@ wp_enricher <- function(data, organism, comp, ...){
              else data$data
   sig     <- which(base_df$Change %in% c("Up", "Down"))
   
-  if (is.null(specie_available)){
+  if (use_ortholog){
     sym_universe <- unique(na.omit(base_df$ortholog_gene))
     sym_gene     <- unique(na.omit(base_df$ortholog_gene[sig]))
     map          <- .symbols_to_uniprot(sym_universe, .get_taxid(organism))
