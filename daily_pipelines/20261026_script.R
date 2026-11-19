@@ -11,11 +11,11 @@ source("./R/loading_data/loading_nadia.R")
 source("./R/processing_DEPs.R")
 source("./R/functional_analysis/genesets/get_kegg_geneset.R")
 source("./R/functional_analysis/GSEA/get_gene_ranking.R")
-source("./R/functional_analysis/GSEA_analysis.R")
+source("./R/functional_analysis/GSEA_analysis_v0.R")
 source("./R/plots/pathways_graphs.R")
 source("./R/plots/kegg_pathway_db.R")
 library(SummarizedExperiment, UniProt.ws)
-library(clusterProfiler, orthogene)
+library(clusterProfiler, orthogene, enrichr)
 #library(showtextdb, sysfonts)
 library(NADIA)
 
@@ -41,7 +41,7 @@ nadia_DEPs <- processing_DEPs(nadia_raw, data_type="NADIA")
 
 spectronaut_orderer <- get_gene_ranking(spectronaut_DEPs, 
                                         ranking_method = "logFC", 
-                                        comparison = "C.48H 50MTA / 48H 0MTA", 
+                                        comparison = "C.48H.50MTA-48H.0MTA", 
                                         multi_gene = "first", 
                                         repeated_genes = "MAX")
 

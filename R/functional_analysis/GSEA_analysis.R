@@ -213,7 +213,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   
   # Ortholog search and conversion is realized on find_ortholog function (inside .get_annotation)
   
-  for (onto in ontology){
+pero  for (onto in ontology){
     
     subs    <- if (onto == "GO") subontology else NA_character_
     keyType <- switch(onto, "GO" = keyType_GO, "KEGG" = keyType_KEGG, "MKEGG" = keyType_KEGG, NULL)
