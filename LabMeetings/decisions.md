@@ -227,3 +227,28 @@ proteins could be involved on the study (for cancer some cancer regulators,
 depending on the tissue or other type of situations which could be informative) 
 comparing with studies already made.
 
+# Which kind of plots im going to made?
+
+## clusterProfiler plots
+
+| Function | ORA | GSEA | What it shows |
+|---|---|---|---|
+| `dotplot()` | ✓ | ✓ | Terms with GeneRatio/NES and significance (colour) and dot size |
+| `manhattanplot()` | ✓ | ✓ | Terms grouped by ontology or group, with −log10(significance) on the y-axis |
+| `cnetplot()` | ✓ | ✓ | Gene–term network. In GSEA it only draws the core enrichment genes |
+| `emapplot()` | ✓ | ✓ | Enrichment map (terms sharing genes). Requires `pairwise_termsim()` |
+| `treeplot()` | ✓ | ✓ | Hierarchical clustering of terms. Requires `pairwise_termsim()` |
+| `upsetplot()` | ✓ | ✓ | In ORA, gene overlap between terms. In GSEA, fold change distribution per category |
+| `barplot()` | ✓ | – (*) | Bars with Count/GeneRatio and colour by p.adjust |
+| `heatplot()` | ✓ | – (*) | Gene × term heatmap |
+| `ssplot()` | ✓ | – (*) | MDS projection of terms. Requires `pairwise_termsim()` |
+| `goplot()` | ✓ (GO only) | – | GO induced graph built from `enrichGO` |
+| `volplot()` | ✓ | – | log2(FoldEnrichment) vs −log10(p.adjust) |
+| `ridgeplot()` | – | ✓ | Fold change distribution of the core enrichment genes |
+| `gseaplot()` / `gseaplot2()` | – | ✓ | Running score and ranked list (`gseaplot2` supports several sets at once) |
+| `gsearank()` | – | ✓ | Ranking of the genes in a specific set |
+| `hplot()` | – | ✓ | One running score panel per gene set, horizontal layout |
+| `pmcplot()` | independent | independent | Trend of the terms in PubMed Central, querying Europe PMC |
+
+FIX ME: (*) The documentation I reviewed only demonstrates `barplot()`, `heatplot()` and `ssplot()` with ORA results. I have not verified whether they accept `gseaResult` in your enrichplot version, so test it before exposing them for GSEA in PROA.
+
