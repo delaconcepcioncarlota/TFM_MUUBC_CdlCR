@@ -176,7 +176,7 @@ data duplication separating the proteins in different ones is analyze the descri
 and try to keep the most informative description and protein
 
 This decision could compromise the result due to the kept protein could not be 
-annotated on any dataset
+annotated on any dataset.
 
 For this reason, i also consider kept the protein which has more annotations on 
 different annotation data sets although it has shorter protein description.
@@ -222,5 +222,8 @@ maintaining the presence of the calmoduline protein without duplicating the
 universe (every protein identification for each comparison used to make functional 
 statistic).
 
-
+If the ProteinDescription have not any coincidence, could be searched which 
+proteins could be involved on the study (for cancer some cancer regulators, 
+depending on the tissue or other type of situations which could be informative) 
+comparing with studies already made.
 
