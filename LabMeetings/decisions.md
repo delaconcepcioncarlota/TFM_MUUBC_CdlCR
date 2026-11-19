@@ -5,7 +5,7 @@ date: "2026-11-18"
 output: html_document
 ---
 
-# How to manage protein groups?
+# How to manage protein groups at loading step?
 
 In order to not lost high amount of data, the number of protein groups identified in the whole universe was counted. Due to the data nature, there are not identifications with NA or empty cells. 
 

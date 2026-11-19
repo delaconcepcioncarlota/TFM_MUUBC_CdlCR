@@ -141,7 +141,54 @@
              call. = FALSE)
    }
    
+   #############################
+   # OBTAINING ENTREZ IDS
+   #############################
    
+   ids <- unique(unlist(strsplit(spectronaut_raw$ProteinGroups, ";")))
+   
+   # Map UniProt -> Entrez
+   map <- withCallingHandlers(
+     UniProt.ws::mapUniProt(
+       from = "UniProtKB_AC-ID",
+       to = "GeneID",
+       query = ids
+     ),
+     warning = function(w) invokeRestart("muffleWarning")
+   )
+   
+   # IDs that could not be mapped
+   unmapped_ids <- setdiff(ids, map$From)
+   if (length(unmapped_ids) > 0) {
+     warning(length(unmapped_ids), " ID(s) not mapped: ",
+             show_ids(unmapped_ids),
+             call. = FALSE)
+   }
+   
+   # Save all Entrez IDs of each protein group
+   entrez_lookup <- split(map$To, map$From)
+   
+   group_ids <- strsplit(spectronaut_raw$ProteinGroups, ";")
+   
+   entrez_ids <- vapply(group_ids, function(g) {
+     entrez <- unique(unlist(entrez_lookup[g]))
+     entrez <- entrez[!is.na(entrez) & nzchar(entrez)]
+     
+     if (length(entrez) == 0)
+       NA_character_
+     else
+       paste(entrez, collapse = ";")
+   }, character(1))
+   
+   # Protein groups without Entrez ID
+   no_entrez <- is.na(entrez_ids)
+   if (any(no_entrez)) {
+     warning(sum(no_entrez),
+             " protein group(s) could not be mapped to Entrez IDs: ",
+             show_ids(unique(spectronaut_raw$ProteinGroups[no_entrez])),
+             call. = FALSE)
+   }
+
    #############################
    # P-VALUE ADJUSTMENT
    #############################
@@ -192,6 +239,7 @@
      Protein.IDs = spectronaut_raw$ProteinGroups,
      Comparison  = spectronaut_raw$Comparison..group1.group2.,
      Gene.Names  = gene_names,
+     EntrezID    = entrez_ids,
      logFC       = spectronaut_raw$AVG.Log2.Ratio,
      P.Value     = spectronaut_raw$Pvalue,
      adj.P.Val   = spectronaut_raw$pValAdj,
