@@ -1,3 +1,5 @@
+# SOURCES
+# Functions developed for ORA analysis (and others needed)
 source("./R/add_SE.R")
 source("./R/loading_data/loading_spectronaut.R")
 source("./R/loading_data/loading_data_generic_functions.R")
@@ -7,7 +9,7 @@ source("./R/functional_analysis/ORA_analysis.R")
 source("./R/functional_analysis/calling_enrichr_functions.R")
 source("./R/functional_analysis/checking_species.R")
 source("./R/functional_analysis/find_ortholog.R")
-#' LIBRARIES
+# LIBRARIES
 library(SummarizedExperiment, UniProt.ws)
 library(clusterProfiler, orthogene)
 
@@ -67,7 +69,7 @@ nrow(grid)
 anyNA(grid$res_name)
 anyDuplicated(grid$res_name)
 
-# Nnames with spaces come from the ortholog species, decide if they have to be replaced
+# Names with spaces come from the ortholog species, decide if they have to be replaced
 sum(grepl("\\s", grid$res_name))
 head(grid$res_name[grid$ortholog], 3)
 
@@ -105,7 +107,7 @@ length(metadata(se_dup)$results) == 3
 # REAL RUN, 2 COMPARISONS AND ONE ONTOLOGY
 ##########################################
 
-# Iit can take time (g:Profiler, UniProt and KEGG are queried); fix the problems of ORA_analysis first
+# It can take time (g:Profiler, UniProt and KEGG are queried); fix the problems of ORA_analysis first
 # Species is your variable with the species name
 warns <- character(0)
 
