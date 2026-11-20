@@ -467,21 +467,31 @@ pc_enricher <- function(data, se_track, keyType = c("hgnc", "uniprot"), pc_data 
   return(PC_res)
 }
 
-#' Internal function -> to convert gene symbols of a species into UniProt accessions
-#'
-#' Each symbol is mapped to one entry: evidence at protein level first, then reviewed
-#' entries, then the first accession (so the result is reproducible).
 
+#' Gene symbols of a species to UniProt accessions
+#' 
+#' Each symbol is mapped to one entry: evidence at protein level first, then reviewed entries, then the first accession 
+#' (so the result is reproducible).
+#'
+#' @param symbols character vector with the gene symbols.
+#' @param taxid taxonomy ID of the species (a single value).
+#' @param only_experimental if `TRUE` (default), only the entries with evidence 
+#'   at protein level are kept, so the symbols without it are not in the result.
+#'
+#' @return A data.frame with `symbol`, `uniprot` (the accession chosen for the symbol) and `reviewed` (`TRUE` if that entry is 
+#'   reviewed). One row per symbol found.
+#'
+#' @noRd
 .symbols_to_uniprot <- function(symbols, taxid, only_experimental = TRUE){
   
   stopifnot(is.character(symbols), length(taxid) == 1,
             is.logical(only_experimental), length(only_experimental) == 1)
-
+  
   res <- UniProt.ws::mapUniProt(from = "Gene_Name", to = "UniProtKB",
                                 columns = c("accession", "reviewed", "protein_existence"),
                                 query = list(taxId = taxid, ids = symbols))
   names(res) <- make.names(names(res))
-
+  
   experimental <- grepl("protein level", res$Protein.existence, ignore.case = TRUE)
   reviewed     <- grepl("^reviewed", res$Reviewed, ignore.case = TRUE)
   
@@ -502,6 +512,13 @@ pc_enricher <- function(data, se_track, keyType = c("hgnc", "uniprot"), pc_data 
                     stringsAsFactors = FALSE))
 }
 
+#' UniProt accessions to Entrez IDs
+#' 
+#' @param uniprot character vector with the UniProt accessions.
+#' @return A data.frame with `uniprot` and `entrez`. A protein can have several rows (several proteins)
+#'   which share one Entrez ID. The accessions that are not mapped are not in the result.
+#' @keywords internal
+#' @noRd
 .uniprot_to_entrez <- function(uniprot){
   
   stopifnot(is.character(uniprot))
@@ -512,17 +529,49 @@ pc_enricher <- function(data, se_track, keyType = c("hgnc", "uniprot"), pc_data 
   return(data.frame(uniprot = res$From, entrez = res$To, stringsAsFactors = FALSE))
 }
 
-# Saving PC version 
+#' Save the latest version of Pathway Commons (internal)
+#'
+#' Reads the latest version of Pathway Commons in memory and saves it as a GSON object in an .rds file. 
+#' The address and the date are saved with it, in the attribute `pc_info`, in order to save the version in the se_track.
+#'
+#' @param file_name path of the .rds file WITHOUT the extension.
+#' @return `NULL`, invisibly. The file `<file_name>.rds` is created.
+#' @keywords internal
+#' @noRd
 .download_PC_data <- function (file_name){
   
-  # FIX ME: cambiado. get_pc_data() del propio paquete descarga y lee el archivo en memoria, asi que ya no se crea ningun .gz (ni temporal):
-  # lo unico que queda en disco es el .rds que indicas en file_name. Antes devolvia return (), que escribia NULL en la consola.
-  pcdata <- clusterProfiler:::get_pc_data(output = "gson")
+  # clusterProfiler function is used
+  url <- clusterProfiler:::get_pc_gmtfile()
+  stopifnot("There is not a unique file of Pathway Commons in the latest version" = length(url) == 1)
+  
+  pcdata <- clusterProfiler::read.gmt.pc(url, output = "gson")
+  attr(pcdata, "pc_info") <- .pc_info(url)
+  
   saveRDS(pcdata, paste0(file_name, ".rds"))
   
   invisible(NULL)
 }
-# Loading PC version 
+
+#' Version of Pathway Commons from the address of its file
+#'
+#' @param url address of the file.
+#' @return A list with `pc_version`, `pc_url` and `pc_accessed` (today's date).
+#' @noRd
+.pc_info <- function(url){
+  
+  version <- unique(sub(".*/(v[0-9]+)/[^/]*$", "\\1", url))
+  
+  return(list(pc_version  = if (length(version) == 1 && grepl("^v[0-9]+$", version)) version else NA_character_,
+              pc_url      = paste(url, collapse = ";"),
+              pc_accessed = as.character(Sys.Date())))
+}
+
+
+#' Load a saved version of Pathway Commons (internal)
+#'
+#' @param file_name path of the .rds file WITHOUT the extension.
+#' @return The GSON object saved by `.download_PC_data()`.
+#' @noRd
 .load_PC_data <- function(file_name){
   pcdata <- readRDS(paste0(file_name, ".rds"))
   return (pcdata)
