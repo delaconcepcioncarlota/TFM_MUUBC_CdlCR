@@ -1,5 +1,5 @@
 # checking_species.R
-#' This .R file will store functions to check if species are in annotation dataset
+# This .R file will store functions to check if species are in annotation dataset
 
 #' The lookups of [go_species()], [kegg_species()] and [wp_species()] in one function, so the analysis functions ask the
 #' same question for every annotation. Pathway Commons only has *Homo sapiens*.
@@ -36,7 +36,7 @@ species_in_db <- function(species, onto){
          MKEGG = kegg_species(species),
          WP    = wp_species(species),
          PC    = if (tolower(species) == "homo sapiens") species else NULL)
-
+}
   
 #' For Gene Ontology (GO) annotation 
 #' 
