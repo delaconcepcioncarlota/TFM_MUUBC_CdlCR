@@ -93,7 +93,9 @@ kegg_enricher <- function(data, se_track, organism, keyType = "uniprot",
   if (use_ortholog){
     # With an ortholog the IDs must be UniProt (keyType "uniprot")
     stopifnot(keyType == "uniprot")
-    # FIX ME: universe and gene are converted with the same table, so they keep the same IDs
+    # The universe and the genes are converted with the same table, 
+    # so every gene is also in the universe 
+    # If universe genes does not match with any UniProt entry, will be lost
     map      <- .symbols_to_uniprot(universe, .get_taxid(organism))
     universe <- unique(map$uniprot)
     gene     <- unique(map$uniprot[map$symbol %in% gene])
@@ -386,7 +388,7 @@ pc_enricher <- function(data, se_track, keyType = c("hgnc", "uniprot"), pc_data 
             is.logical(save_pc_version), length(save_pc_version) == 1, !is.na(save_pc_version),
             is.logical(fixed_pc_version), length(fixed_pc_version) == 1, !is.na(fixed_pc_version))
   
-  # FIX ME: new, both options need the path of the .rds file (without the extension)
+  # Both options need the path of the .rds file
   if (save_pc_version || fixed_pc_version){
     stopifnot("file_path has to be given when save_pc_version or fixed_pc_version is TRUE" =
                 is.character(file_path) && length(file_path) == 1 && !is.na(file_path))
