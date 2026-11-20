@@ -1,10 +1,62 @@
 # checking_species.R
 #' This .R file will store functions to check if species are in annotation dataset
+
+#' The lookups of [go_species()], [kegg_species()] and [wp_species()] in one function, so the analysis functions ask the
+#' same question for every annotation. Pathway Commons only has *Homo sapiens*.
+#'
+#' @param species scientific name of the species, e.g. `"Homo sapiens"`.
+#' @param onto annotations supported are `"GO"`, `"KEGG"`, `"MKEGG"`, `"WP"` and `"PC"`.
+#'
+#' @return `NULL` if the species is not in the annotation. Otherwise, what its lookup returns:
 #' 
-#' For GO species
+#'  * for GO, the name of the OrgDb package
+#'  * for KEGG and MKEGG, the table of organisms
+#'  * for WP, the name of the species
+#'  * for PC, the species.
+#'
+#' @family species checks
+#'
+#' @examples
+#' species_in_db("Homo sapiens", "GO")        # "org.Hs.eg.db"
+#' species_in_db("Homo sapiens", "PC")        # "Homo sapiens"
+#' species_in_db("Mus musculus", "PC")        # NULL: Pathway Commons only has Homo sapiens
+#' \donttest{
+#' species_in_db("Homo sapiens", "KEGG")      # table of KEGG organisms
+#' }
+#'
+#' @export
+species_in_db <- function(species, onto){
+  
+  stopifnot(is.character(species), length(species) == 1, !is.na(species),
+            onto %in% c("GO", "KEGG", "MKEGG", "WP", "PC"))
+  
+  switch(onto,
+         GO    = go_species(species),
+         KEGG  = ,
+         MKEGG = kegg_species(species),
+         WP    = wp_species(species),
+         PC    = if (tolower(species) == "homo sapiens") species else NULL)
+
+  
+#' For Gene Ontology (GO) annotation 
 #' 
-#' @param species species to search (availables in .go_orgdb_table())
-#' 
+#' Looks for the species in the table of the OrgDb packages that are supported for GO (availables in .go_orgdb_table()). 
+#' It does not need internet neither checks whether the package is installed.
+#'
+#' @param species scientific name of the species.
+#' @param strain strain of the species, only for the ones that have several (e.g. `"K12"` or `"Sakai"` for *Escherichia coli*). 
+#' `NA` (default) if the species has no strain.
+#'
+#' @return A character of length 1 with the name of the OrgDb package. `NULL`, with a warning, if the 
+#'   species (or the strain) is not in the table, or if it has several strains and none was chosen.
+#'
+#' @family species checks
+#'
+#' @examples
+#' go_species("Homo sapiens")                      # "org.Hs.eg.db"
+#' go_species("Escherichia coli", strain = "K12")  # "org.EcK12.eg.db"
+#' go_species("Ovis aries")                        # NULL, with a warning: it has no OrgDb in the table
+#'
 #' @export
 go_species <- function(species, strain = NA){
   
@@ -55,9 +107,28 @@ go_species <- function(species, strain = NA){
   return (hit$package)
 }
 
-#' Function for KEGG species
-#' @param species species to search
+#' For KEGG annotation 
 #' 
+#' Downloads the list of organisms of KEGG (`https://rest.kegg.jp/list/genome`) and looks for the species. It needs internet,
+#' and it queries KEGG every time it is called (KEGG limits the queries to 3 per second). 
+#' KEGG and MKEGG use the same organisms.
+#'
+#' @param species scientific name of the species, or its conventional name. 
+#' The scientific name is searched at the beginning of the names of KEGG, 
+#' so `"Escherichia coli"` finds all its strains.
+#'
+#' @return A data.frame with one row per organism found and the columns `kegg_id`, `kegg_code` (e.g. `"hsa"`), `species` 
+#'   (scientific name) and `conventional_name`. `NULL` if there is none.
+#'
+#' @family species checks
+#'
+#' @examples
+#' \donttest{
+#' kegg_species("Homo sapiens")      # kegg_code "hsa"
+#' kegg_species("Sus scrofa")        # kegg_code "ssc"
+#' kegg_species("Zzzz zzzz")         # NULL
+#' }
+#'
 #' @export
 
 kegg_species <- function(species){
@@ -84,7 +155,7 @@ kegg_species <- function(species){
 
   finded <- startsWith(tolower(orgs_df$species), tolower(species)) |
                        tolower(orgs_df$conventional_name) %in% tolower(species)
-  
+
   ##########
   # RETURNS
   ##########
@@ -97,7 +168,12 @@ kegg_species <- function(species){
 }
 
 
-# Internal function to control the KEGG annotation available species download
+#' Download the list of organisms of KEGG
+#'
+#' @param url address of the list, e.g. `"https://rest.kegg.jp/list/genome"`.
+#' @return Character vector with one line per organism. It stops if the list is empty.
+#' @keywords internal
+#' @noRd
 .get_org_lists <- function(url){
   
   # Checking args
@@ -116,7 +192,13 @@ kegg_species <- function(species){
   
 }
 
-# Internal function to clean KEGG available species
+#' Clean the list of organisms of KEGG
+#'
+#' @param orgs_kegg lines of the list of KEGG (the output of `.get_org_lists()`).
+#' @param n number of lines.
+#' @return A data.frame with `kegg_id`, `kegg_code`, `species` and `conventional_name`.
+#' @keywords internal
+#' @noRd
 .get_KEGG_species <- function(orgs_kegg, n){
   # Every kegg ID start with a T and its followed by 5 numbers ()
   kegg_ids <- as.character(rep(NA, n))
@@ -157,10 +239,24 @@ kegg_species <- function(species){
 }
 
 
-# For WikiPathways (WP) annotation 
-
-#' @param species species to get WP annotation
-
+#' For WikiPathways (WP) annotation 
+#'  
+#' Looks for the species in the organisms that WikiPathways supports (`clusterProfiler::get_wp_organisms()`). It needs 
+#' internet.
+#'
+#' @param species scientific name of the species.
+#'
+#' @return A character of length 1 with the name of the species as WikiPathways writes it. `NULL` if it is not available.
+#'
+#' @family species checks
+#'
+#' @examples
+#' \donttest{
+#' wp_species("Homo sapiens")      # "Homo sapiens"
+#' wp_species("Ovis aries")        # NULL
+#' }
+#'
+#' @export
 wp_species <- function(species){
   
   ###############
@@ -192,8 +288,18 @@ wp_species <- function(species){
   }
 }
 
-#' Internal function to get results from APIs
-
+#' Get results from the APIs 
+#' 
+#' Reads a web address with a pause before every call (KEGG limitations) and with its own error message.
+#'
+#' @param url address to read.
+#' @param reader function that reads it (`readLines` by default).
+#' @param ... arguments passed to `reader`.
+#' @param empty_on HTTP codes that mean "nothing found". `NULL` is returned instead of an error.
+#' @param wait seconds to wait before the call (0.34 by default).
+#' @return What `reader` gives, or `NULL` for the codes of `empty_on`.
+#' @keywords internal
+#' @noRd
 .get_res <- function(url, reader = readLines, ..., empty_on = NULL, wait = 0.34){
   
   ###############
@@ -228,7 +334,11 @@ wp_species <- function(species){
     })
 }
 
-# To obtain GO supported species and strains
+#' Table of the OrgDb packages supported for GO 
+#' 
+#' @return A data.frame with `species`, `package` (name of the OrgDb package) and `strain` (`NA` if the species has no strain).
+#' @keywords internal
+#' @noRd
 .go_orgdb_table<- function(){
   data.frame(
     species  = c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taurus", "Caenorhabditis elegans",
@@ -251,4 +361,6 @@ wp_species <- function(species){
                 NA, NA, NA),
     stringsAsFactors = FALSE)
 }
+
+
 
