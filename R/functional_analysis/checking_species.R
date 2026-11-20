@@ -341,7 +341,7 @@ wp_species <- function(species){
 #' @noRd
 .go_orgdb_table<- function(){
   data.frame(
-    species  = c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taurus", "Caenorhabditis elegans",
+    species = c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taurus", "Caenorhabditis elegans",
                  "Canis familiaris", "Drosophila melanogaster", "Danio rerio",
                  "Escherichia coli", "Escherichia coli", "Gallus gallus",
                  "Heterorhabditis bacteriophora", "Homo sapiens", "Mus musculus", "Macaca mulatta",
@@ -361,6 +361,3 @@ wp_species <- function(species){
                 NA, NA, NA),
     stringsAsFactors = FALSE)
 }
-
-
-
