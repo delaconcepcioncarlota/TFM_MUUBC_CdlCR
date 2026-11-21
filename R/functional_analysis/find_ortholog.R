@@ -11,7 +11,7 @@
 #'   (only one-to-one orthologs are kept), and the one that keeps the highest fraction of the proteins is chosen. It needs
 #'   internet (UniProt, g:Profiler and for KEGG and WikiPathways, their own servers).
 #'
-#' @param data data.frame with the proteins (UniProt accessions). 
+#' @param data data.frame with the proteins, in the column `Protein.IDs` (UniProt accessions).
 #' @param species scientific name of the species of the data. It has to be known by `orthogene`.
 #' @param annotation_db supported annotation databases are `"GO"`, `"KEGG"`, `"MKEGG"` and `"WP"`.
 #'
