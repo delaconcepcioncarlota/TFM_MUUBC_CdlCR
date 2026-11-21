@@ -91,7 +91,7 @@ go_species <- function(species, strain = NA){
   # RETURNS
   ##########
   if (nrow(hit) == 0){
-    warning("The specie was not founded. If the species indicated has a strain, search the help to indicate it well.")
+    warning("The specie was not found. If the species indicated has a strain, search the help to indicate it well.")
     return(NULL)
   }
   
