@@ -269,7 +269,7 @@ wp_species <- function(species){
   # AVAILABLE SPECIES
   ####################
   
-  wp_available_annotation <- get_wp_organisms()
+  wp_available_annotation <- clusterProfiler::get_wp_organisms()
   
   ############
   # SEARCHING
