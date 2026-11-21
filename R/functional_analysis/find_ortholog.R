@@ -1,7 +1,7 @@
 # find_ortholog.R
 #' File where the function to find orthologs where developed
 #' 
-#' @param data list with $data (data.frame filtered by comparison) and $se_track (SE object)
+#' @param data data.frame with the proteins (Protein.IDs)
 #' @param species
 #' @param annotation_db
 #'
@@ -90,13 +90,12 @@ find_ortholog <- function (data, species, annotation_db){
   
   # Due to KEGG has high amount of annotated species, it's don't expected
   # that some specie doesn't have annotated db. Then, due to is not expected 
-  # execute this function for KEGG,
-  # manage high amount of candidates is not taken in count.
+  # execute this function for KEGG, manage high amount of candidates is not taken in count.
   
   orth_list <- list()
   conserved <- numeric(0)
   failed    <- character(0)
-  ids       <- unique(data$data[["Protein.IDs"]])
+  ids       <- unique(data[["Protein.IDs"]])
   n_genes   <- length(ids)
   
   for (orth_candidate in orths){
@@ -290,8 +289,6 @@ find_ortholog <- function (data, species, annotation_db){
   return(taxid_rank)
 }
 
-
-# FIX ME: find_ortholog() repeats this same filtering for the species, it could call .get_rings() instead
 
 .get_rings <- function(lineage){
   
