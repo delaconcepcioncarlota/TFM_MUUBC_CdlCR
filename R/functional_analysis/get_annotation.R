@@ -143,7 +143,7 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
   id_type <- match.arg(id_type)
   
   # One row per protein
-  d <- unique(data$data[, c("Protein.IDs", "Gene.Names")])
+  d <- unique(data[, c("Protein.IDs", "Gene.Names")])
   d <- d[!duplicated(d$Protein.IDs), ]
   
   m <- data.frame(Protein.IDs = d$Protein.IDs, 
@@ -165,9 +165,9 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
                 symbol  = data.frame(Protein.IDs = m$Protein.IDs, id = m$symbol, stringsAsFactors = FALSE),
                 uniprot = data.frame(Protein.IDs = m$Protein.IDs, id = m$uniprot, stringsAsFactors = FALSE),
                 entrez  = {
-                  if (is.null(pairs) && !is.null(entrez_col) && entrez_col %in% names(data$data)){
+                  if (is.null(pairs) && !is.null(entrez_col) && entrez_col %in% names(data)){
                     # The Entrez IDs that the loading function already made (a protein can have several, separated by ;)
-                    d2    <- unique(data$data[, c("Protein.IDs", entrez_col)])
+                    d2    <- unique(data[, c("Protein.IDs", entrez_col)])
                     parts <- strsplit(as.character(d2[[entrez_col]]), ";", fixed = TRUE)
                     data.frame(Protein.IDs = rep(d2$Protein.IDs, lengths(parts)), 
                                id = trimws(unlist(parts)), stringsAsFactors = FALSE)
@@ -206,6 +206,7 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
 # save_pc_version: the current version is downloaded and saved in file_path (.rds) - fixed_pc_version: the version
 # saved in file_path is used - none: the latest version is downloaded (as enrichPC does)
 
+
 .get_pc_gson <- function(pc_options){
   
   stopifnot(is.list(pc_options))
@@ -231,6 +232,11 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
     return(.load_PC_data(file_path))
   }
   
-  # FIX ME: check what returns exactly clusterProfiler:::****
-  return(clusterProfiler::read.gmt.pc(clusterProfiler:::get_pc_gmtfile(), output = "gson"))
+  url <- clusterProfiler:::get_pc_gmtfile()
+  stopifnot("There is not a unique file of Pathway Commons in the latest version" = length(url) == 1)
+  
+  pcdata <- clusterProfiler::read.gmt.pc(url, output = "gson")
+  attr(pcdata, "pc_info") <- .pc_info(url)
+  
+  return(pcdata)
 }
