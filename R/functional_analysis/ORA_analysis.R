@@ -164,26 +164,26 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
         
         if (onto == "GO"){
           result <- go_enricher(data_comp, organism = specie, keyType = keyType_GO, 
-                                ont = subont, comp = comp, pvalueCutoff = PvalCutOff, 
+                                ont = subont, pvalueCutoff = PvalCutOff,
                                 pAdjustMethod = adjPvalMethod, qvalueCutoff = qvalCutOff, ...)
         }
         else if (onto %in% c("KEGG", "MKEGG")){
           result <- kegg_enricher(data_comp, organism = specie, method = onto, 
-                                  keyType = keyType_KEGG, comp = comp,
+                                  keyType = keyType_KEGG,
                                   pvalueCutoff = PvalCutOff, 
                                   pAdjustMethod = adjPvalMethod, 
                                   qvalueCutoff = qvalCutOff, ...)
         }
         else if (onto == "WP"){
           # FIX ME: changed, the stop() of L161-163 is removed (an ortholog is searched when the species is not in WP)
-          result <- wp_enricher(data_comp, organism = specie, comp = comp,
+          result <- wp_enricher(data_comp, organism = specie,
                                 pvalueCutoff = PvalCutOff, 
                                 pAdjustMethod = adjPvalMethod, 
                                 qvalueCutoff = qvalCutOff, ...)
         }
         else if (onto == "PC"){
-          result  <- pc_enricher(data_comp, keyType = "hgnc", comp = comp, pc_data = pc_data,
-                                 save_pc_version = FALSE, fixed_pc_version = FALSE, file_path = NULL, ...)
+          result  <- pc_enricher(data_comp, keyType = "hgnc", pc_data = pc_data, save_pc_version = FALSE, 
+                                 fixed_pc_version = FALSE, file_path = NULL, ...)
           pc_data <- result$pc_data
         }
         

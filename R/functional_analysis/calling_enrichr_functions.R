@@ -16,7 +16,7 @@
 #'   
 #' @export
 kegg_enricher <- function(data, se_track, organism, keyType = "uniprot", 
-                          comp, method = c("KEGG", "MKEGG"), ...){
+                          method = c("KEGG", "MKEGG"), ...){
   
   
   ################
@@ -25,6 +25,8 @@ kegg_enricher <- function(data, se_track, organism, keyType = "uniprot",
   
   stopifnot(is.character(organism), length(organism) == 1, !is.na(organism))
 
+  comp <- .get_comparison(data)
+  
   method <- match.arg(method)
   
   ###############################
@@ -138,8 +140,7 @@ kegg_enricher <- function(data, se_track, organism, keyType = "uniprot",
 #'   `NULL`, with a warning, if there is no enrichment. In that case, the `se_track` is not updated.
 #' 
 #' @export
-go_enricher <- function(data, se_track, organism, keyType, ont, comp, ...){
-  
+go_enricher <- function(data, se_track, organism, keyType, ont, ...){  
   
   ################
   # CHECKING ARGS
@@ -147,6 +148,8 @@ go_enricher <- function(data, se_track, organism, keyType, ont, comp, ...){
   
   stopifnot(length(organism) == 1, !is.na(organism))
   
+  comp <- .get_comparison(data)  
+
   ###############################
   # CHECKING SPECIE AND ORTHOLOG
   ###############################
@@ -254,6 +257,8 @@ wp_enricher <- function(data, se_track, organism, ...){
   ################
   
   stopifnot(is.character(organism), length(organism) == 1, !is.na(organism))
+  
+  comp <- .get_comparison(data)
   
   ###############################
   # CHECKING SPECIE AND ORTHOLOG
@@ -384,10 +389,11 @@ pc_enricher <- function(data, se_track, keyType = c("hgnc", "uniprot"), pc_data 
   
   stopifnot(is.data.frame(data),
             inherits(se_track, "SummarizedExperiment"),
-            is.character(comp), length(comp) == 1, !is.na(comp),
             is.logical(save_pc_version), length(save_pc_version) == 1, !is.na(save_pc_version),
             is.logical(fixed_pc_version), length(fixed_pc_version) == 1, !is.na(fixed_pc_version))
   
+  comp <- .get_comparison(data)
+
   # Both options need the path of the .rds file
   if (save_pc_version || fixed_pc_version){
     stopifnot("file_path has to be given when save_pc_version or fixed_pc_version is TRUE" =
@@ -577,4 +583,19 @@ pc_enricher <- function(data, se_track, keyType = c("hgnc", "uniprot"), pc_data 
 .load_PC_data <- function(file_name){
   pcdata <- readRDS(paste0(file_name, ".rds"))
   return (pcdata)
+}
+
+#' Comparison of the data of an enricher
+#'
+#' @param data data.frame of one comparison, with the column Comparison.
+#' @return The name of the comparison. It stops if there is none or more than one.
+#' @noRd
+.get_comparison <- function(data){
+  stopifnot(is.data.frame(data), "Comparison" %in% names(data))
+  comp <- unique(as.character(data$Comparison))
+  if (length(comp) != 1){
+    stop("The data has to be of ONE comparison, and its column Comparison has ", length(comp), " value(s): ", 
+         paste(comp, collapse = ", "), call. = FALSE)
+  }
+  return(comp)
 }
