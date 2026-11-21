@@ -5,6 +5,8 @@ setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
 #setwd("C:/Users/Administrador/Desktop/Master/UAM_MUBBC/CNB/Practicas/tfm_cdlcr/TFM_MUUBC_CdlCR")
 
 source("./R/add_SE.R")
+source("./R/loading_data/proteingroup_manage.R")
+source("./R/loading_data/loading_common.R")
 source("./R/loading_data/loading_spectronaut.R")
 source("./R/loading_data/loading_data_generic_functions.R")
 source("./R/loading_data/loading_nadia.R")
@@ -14,24 +16,41 @@ source("./R/functional_analysis/GSEA/get_gene_ranking.R")
 source("./R/functional_analysis/GSEA_analysis_v0.R")
 source("./R/plots/pathways_graphs.R")
 source("./R/plots/kegg_pathway_db.R")
-library(SummarizedExperiment, UniProt.ws)
-library(clusterProfiler, orthogene, enrichr)
+library(SummarizedExperiment)
+library(UniProt.ws)
+library(clusterProfiler)
+library(orthogene)
+library(enrichR)
 #library(showtextdb, sysfonts)
 library(NADIA)
 
 # Loading Spectronaut
 
 spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv")
+spectronaut_DEPs <- processing_DEPs(spect_raw, data_type="spectronaut")
 
 # Loading NADIA
 
 nadia_raw <- loading_nadia("../pattern_profiler_MTA.nadia")
+#CHECK ON MONDAY
+DEPs_data <- assay(se_track, nadia_raw)
 
-# Obtainig DEPs
+se_track <- add_assays(se = se_track, from = data_type, 
+                       to = "DEPs", new_matrix = DEPs_data, 
+                       params = list("data_type" = data_type,
+                                     "pattern_profiler" = pattern_profiler))
 
-spectronaut_DEPs <- processing_DEPs(spect_raw, data_type="spectronaut")
+if (pattern_profiler == TRUE){
+  
+  raw <- S4Vectors::metadata(se_track)$raw_data
+  names(raw)
+  if (is.null(raw$pattern_profiler)){
+    stop("The loaded data has not the pattern profile carried out")
+  }
+}
 
 nadia_DEPs <- processing_DEPs(nadia_raw, data_type="NADIA") 
+
 
 ##############################
 #Hasta aqui, SE implementado

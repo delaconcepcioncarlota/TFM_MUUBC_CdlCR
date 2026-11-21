@@ -1,7 +1,129 @@
 # calling_enrichr_functions.R
 
-#' This file will manage different enrichr functions and the needs for each one
-#' 
+# This file will manage the over-representation analysis (ORA) with the different annotations
+#'
+#' ORA of ONE comparison with any annotation
+#'
+#' @param data data.frame with the data of one comparison and a `Change` column
+#' @param se_track the SummarizedExperiment where the result is saved 
+#' @param annot annotation obtained with get_annotation()
+#' @param ... arguments passed to the enrichment function (pvalueCutoff, pAdjustMethod, qvalueCutoff...)
+#'
+#' @return The enrichment result, with the updated SummarizedExperiment in its attribute `se_track`.
+#'   `NULL`, with a warning, if there is no enrichment. In that case, the `se_track` is not updated.
+#' @keywords internal
+#' @noRd
+.run_ora <- function(data, se_track, annot, ...){
+  
+  ###############
+  # CHECKING ARGS
+  ###############
+  
+  stopifnot(is.list(annot), annot$onto %in% c("GO", "KEGG", "MKEGG", "WP", "PC"))
+  
+  # The comparison is the one of the table
+  comp <- .get_comparison(data)
+  
+  # Genes and universe of this comparison, with the identifiers of the annotation
+  sel <- .select_genes(data, annot)
+  
+  ############
+  # ENRICHMENT
+  ############
+  
+  if (annot$onto == "GO"){
+    
+    res <- clusterProfiler::enrichGO(gene = sel$gene, 
+                                     OrgDb = annot$orgdb, 
+                                     keyType = annot$keyType, 
+                                     ont = annot$subont, 
+                                     universe = sel$universe, ...)
+    
+  } else {
+    
+    # For KEGG, MKEGG, WP and PC the annotation is a gson object (or TERM2GENE and TERM2NAME given by the user). 
+    if (!is.null(annot$gson)){
+      res <- clusterProfiler::enricher(gene = sel$gene, universe = sel$universe, gson = annot$gson, ...)
+      
+      if (!is.null(res)){
+        res@ontology <- annot$gson@gsname
+        res@organism <- annot$gson@species
+      }
+    } else {
+      res <- clusterProfiler::enricher(gene = sel$gene, universe = sel$universe, 
+                                       TERM2GENE = annot$TERM2GENE, 
+                                       TERM2NAME = if (is.null(annot$TERM2NAME)) NA 
+                                                   else annot$TERM2NAME, ...)
+    }
+  }
+  
+  ########
+  # SAVING
+  ########
+  
+  # The subontology is part of the name of the result only for GO
+  return(.save_result(se_track, res, annot, comp, annot$onto, 
+                      specification = if (annot$onto == "GO") annot$subont))
+}
+
+
+# Internal function -> genes and universe of ONE comparison, with the identifiers of the annotation
+# (the table of identifiers is made once in get_annotation)
+
+.select_genes <- function(data, annot){
+  
+  stopifnot(is.data.frame(data), all(c("Protein.IDs", "Change") %in% names(data)),
+            is.list(annot), is.data.frame(annot$id_map))
+  
+  d   <- data
+  map <- annot$id_map
+  
+  universe <- unique(map$id[map$Protein.IDs %in% d$Protein.IDs])
+  gene     <- unique(map$id[map$Protein.IDs %in% d$Protein.IDs[which(d$Change %in% c("Up", "Down"))]])
+  
+  return(list(universe = universe, gene = gene))
+}
+
+# Internal function -> to save the result of an enricher in the se_track (the same for every annotation)
+
+.save_result <- function(se_track, res, annot, comp, annotation, specification = NULL){
+  
+  # enrichGO, enrichKEGG... return NULL if there is no enrichment and add_results does not accept NULL
+  if (is.null(res)){
+    warning(annotation, if (!is.null(specification)) paste0(" ", specification), 
+            ": no enrichment result for ", comp, call. = FALSE)
+    return(NULL)
+  }
+  
+  ort <- annot$ortholog
+  
+  res_name <- .res_names(method = "ORA", annot = annotation, specification = specification, comparison = comp,
+                         ortholog = !is.null(ort), ortholog_sp = if (is.null(ort)) NULL else annot$organism)
+  
+  params <- list(ortholog_sp = if (is.null(ort)) NULL else annot$organism, 
+                 tax_level = ort$tax_level,
+                 conserved = ort$conserved, 
+                 loss_rate = ort$loss_rate)
+  
+  # .get_pc_gson la deja en el atributo pc_info de annot$gson, 
+  # y annot$pc_file es el .rds guardado, si se uso uno (fixed_pc_version).
+  if (annotation == "PC"){
+    pc_info <- attr(annot$gson, "pc_info", exact = TRUE)
+    params  <- c(params, list(pc_version  = pc_info$pc_version,
+                              pc_url      = pc_info$pc_url,
+                              pc_accessed = pc_info$pc_accessed,
+                              pc_file     = annot$pc_file,
+                              pc_md5      = if (!is.null(annot$pc_file)) unname(tools::md5sum(annot$pc_file)) else NULL))
+  }
+  
+  res_track <- add_results(se_track, res, res_name, from = "DEPs", params = params, record_step = TRUE)
+  
+  # FIX ME: esquema del se_track. Se devuelve el propio resultado y el se_track va en su atributo: attr(res, "se_track"). Se pone DESPUES de
+  # guardar el resultado en el se_track, para que la copia guardada dentro del SE no lleve el atributo. NULL si no hay resultado.
+  attr(res, "se_track") <- res_track
+  return(res)
+}
+
 #' KEGG and MKEGG enrichment analysis function
 #'
 #' @param data data.frame with the data of one comparison (Protein names and Change)
@@ -46,14 +168,13 @@ kegg_enricher <- function(data, se_track, organism, keyType = "uniprot",
     ortholog_res <- find_ortholog(data, organism, method)
 
     if (is.null(ortholog_res)){
-    stop("KEGG analysis can not be carry out.
-         There not exist annotation data for the species neither ortholog.")
+    stop("KEGG analysis cannot be carried out. There is no annotation data for the species, nor for any ortholog.")
     }
     
     else {
       ortholog_df <- ortholog_res$orth_df
       ortholog_sp <- ortholog_res$orth_candidate
-      organism <- ortholog_sp # If ortholog is needed
+      organism <- ortholog_sp # If an ortholog is needed
       conserved_data <- ortholog_res$conserved
       loss_rate_orth <- ortholog_res$loss_rate
       tax_level <- ortholog_res$tax_level
@@ -68,7 +189,7 @@ kegg_enricher <- function(data, se_track, organism, keyType = "uniprot",
       combined_df <- merge(data, pairs,
                            by.x = "Protein.IDs",
                            by.y = "input_gene",
-                           all.x = TRUE) # To conserve non associated proteins
+                           all.x = TRUE) # To keep the non-associated proteins
     }
   }
   
@@ -97,7 +218,7 @@ kegg_enricher <- function(data, se_track, organism, keyType = "uniprot",
     stopifnot(keyType == "uniprot")
     # The universe and the genes are converted with the same table, 
     # so every gene is also in the universe 
-    # If universe genes does not match with any UniProt entry, will be lost
+    # Universe genes that do not match any UniProt entry will be lost
     map      <- .symbols_to_uniprot(universe, .get_taxid(organism))
     universe <- unique(map$uniprot)
     gene     <- unique(map$uniprot[map$symbol %in% gene])
@@ -109,7 +230,7 @@ kegg_enricher <- function(data, se_track, organism, keyType = "uniprot",
   res <- enrich_fun(gene = gene, organism = organism_kegg_code, 
                     keyType = keyType, universe = universe, ...)
   
-  # If there are not enrichment results, NULL will be returned
+  # If there is no enrichment result, NULL will be returned
   if (is.null(res)){
     warning("KEGG: no enrichment result for ", comp, call. = FALSE)
     return(NULL)
@@ -136,7 +257,7 @@ kegg_enricher <- function(data, se_track, organism, keyType = "uniprot",
 #' @param ont subontology for GO (BP, MF, CC).
 #' @param ... arguments passed to enrichGO()
 #'  
-#' @return  The enrichment result, with the updated SummarizedExperiment in its attribute `se_track`.
+#' @return The enrichment result, with the updated SummarizedExperiment in its attribute `se_track`.
 #'   `NULL`, with a warning, if there is no enrichment. In that case, the `se_track` is not updated.
 #' 
 #' @export
@@ -167,8 +288,7 @@ go_enricher <- function(data, se_track, organism, keyType, ont, ...){
     ortholog_res <- find_ortholog (data, organism, "GO")
 
     if (is.null(ortholog_res)){
-      stop("GO analysis can not be carry out.
-         There not exist annotation data for the species neither ortholog.")
+      stop("GO analysis cannot be carried out. There is no annotation data for the species, nor for any ortholog.")
     }
     else {
       ortholog_df <- ortholog_res$orth_df
@@ -188,7 +308,7 @@ go_enricher <- function(data, se_track, organism, keyType, ont, ...){
       combined_df <- merge(data, pairs,
                            by.x = "Protein.IDs",
                            by.y = "input_gene",
-                           all.x = TRUE) # To conserve non associated proteins
+                           all.x = TRUE) # To keep the non-associated proteins
     }
   }
   
@@ -239,7 +359,7 @@ go_enricher <- function(data, se_track, organism, keyType, ont, ...){
 
 }
 
-#'WikiPathways enrichment analysis
+#' WikiPathways enrichment analysis
 #'
 #' @param data data.frame with the data of ONE comparison (columns Protein.IDs and Change)
 #' @param se_track the SummarizedExperiment where the result is saved
@@ -277,13 +397,12 @@ wp_enricher <- function(data, se_track, organism, ...){
     ortholog_res <- find_ortholog(data, organism, "WP")
     
     if (is.null(ortholog_res)){
-      stop("WP analysis can not be carry out.
-         There not exist annotation data for the species neither ortholog.")
+      stop("WP analysis cannot be carried out. There is no annotation data for the species, nor for any ortholog.")
     }
     else {
       ortholog_df <- ortholog_res$orth_df
       ortholog_sp <- ortholog_res$orth_candidate
-      organism <- ortholog_sp # If ortholog is needed
+      organism <- ortholog_sp # If an ortholog is needed
       conserved_data <- ortholog_res$conserved
       loss_rate_orth <- ortholog_res$loss_rate
       tax_level <- ortholog_res$tax_level
@@ -298,7 +417,7 @@ wp_enricher <- function(data, se_track, organism, ...){
       combined_df <- merge(data, pairs,
                            by.x = "Protein.IDs",
                            by.y = "input_gene",
-                           all.x = TRUE) # To conserve non associated proteins
+                           all.x = TRUE) # To keep the non-associated proteins
     }
   }
   
@@ -357,6 +476,8 @@ wp_enricher <- function(data, se_track, organism, ...){
 #'   and Change (Up, Down or No change)
 #' @param se_track the SummarizedExperiment where the result is tracked (see kegg_enricher)
 #' @param keyType "hgnc" (the IDs are taken from Gene.Names) or "uniprot" (from Protein.IDs)
+#' @param pc_data FALSE until the Pathway Commons version was saved (see save_pc_version). It is returned in the attribute
+#'   `pc_data` of the result, to give it to the next call
 #' @param save_pc_version if TRUE, the current Pathway Commons data are downloaded and saved
 #'   in file_path (.rds) with .download_PC_data(). FALSE by default
 #' @param fixed_pc_version if TRUE, the Pathway Commons data are read from file_path (.rds) with
@@ -365,12 +486,12 @@ wp_enricher <- function(data, se_track, organism, ...){
 #'   fixed_pc_version is TRUE
 #' @param ... arguments passed to enrichPC() (and then to enricher())
 #'
-#' @return The enrichment result, with the updated SummarizedExperiment in its attribute `se_track`.
-#'   `NULL`, with a warning, if there is no enrichment. In that case, the `se_track` is not updated.
-#' 
-#' The result of clusterProfiler::enrichPC() with the updated SummarizedExperiment in its attribute `se_track` 
-#' and `pc_data` (TRUE once the version was saved) in the attribute `pc_data`. `NULL`, with a 
-#'   warning, if there is no enrichment.
+#' @return The result of clusterProfiler::enrichPC(), with the updated SummarizedExperiment in its attribute `se_track`
+#'   and `pc_data` in the attribute `pc_data`. `NULL`, with a warning, if there is no enrichment. In that case, the
+#'   `se_track` is not updated.
+#'
+#' @details The step saved in the `se_track` has the version of Pathway Commons that was used (`pc_version`, `pc_url` and
+#'   `pc_accessed`) and, if a saved version is used (`fixed_pc_version`), the file and its md5.
 #'
 #' @export
 pc_enricher <- function(data, se_track, keyType = c("hgnc", "uniprot"), pc_data = FALSE,
@@ -404,7 +525,7 @@ pc_enricher <- function(data, se_track, keyType = c("hgnc", "uniprot"), pc_data 
   # PATHWAY COMMONS DATA
   ######################
   
-  # Downloading data just the first pc_enrich calling
+  # Download the data only in the first call of pc_enricher
   if (save_pc_version && isFALSE(pc_data)){
     .download_PC_data(file_path)
     pc_data <- TRUE
@@ -440,7 +561,7 @@ pc_enricher <- function(data, se_track, keyType = c("hgnc", "uniprot"), pc_data 
   ##################
   
   if (fixed_pc_version){
-    # enrichPC downloads the last version automatically
+    # enrichPC downloads the latest version automatically
     PC_res <- clusterProfiler::enricher(gene, gson = pcdata, universe = universe, ...)
     
     if (!is.null(PC_res)){
@@ -465,9 +586,18 @@ pc_enricher <- function(data, se_track, keyType = c("hgnc", "uniprot"), pc_data 
   pc_file <- if (fixed_pc_version) paste0(file_path, ".rds") 
              else NULL
   
+  # The version of Pathway Commons that was used: with fixed_pc_version, the one saved with the .rds file (.download_PC_data);
+  # if not, the latest one, which is the one that enrichPC downloads
+  pc_info <- if (fixed_pc_version) attr(pcdata, "pc_info", exact = TRUE) 
+             else .pc_info(clusterProfiler:::get_pc_gmtfile())
+  
   res_track <- add_results(se_track, PC_res, res_name, from = "DEPs",
-                           params = list(keyType = keyType, pc_file = pc_file,
-                                         pc_md5 = if (fixed_pc_version) unname(tools::md5sum(pc_file)) else NULL),
+                           params = list(keyType     = keyType, 
+                                         pc_version  = pc_info$pc_version,
+                                         pc_url      = pc_info$pc_url,
+                                         pc_accessed = pc_info$pc_accessed,
+                                         pc_file     = pc_file,
+                                         pc_md5      = if (fixed_pc_version) unname(tools::md5sum(pc_file)) else NULL),
                            record_step = TRUE)
   
   attr(PC_res, "se_track") <- res_track
@@ -523,8 +653,8 @@ pc_enricher <- function(data, se_track, keyType = c("hgnc", "uniprot"), pc_data 
 #' UniProt accessions to Entrez IDs
 #' 
 #' @param uniprot character vector with the UniProt accessions.
-#' @return A data.frame with `uniprot` and `entrez`. A protein can have several rows (several proteins)
-#'   which share one Entrez ID. The accessions that are not mapped are not in the result.
+#' @return A data.frame with `uniprot` and `entrez`. A protein can have several rows (several Entrez IDs), and
+#'   several proteins can share one Entrez ID. The accessions that are not mapped are not in the result.
 #' @keywords internal
 #' @noRd
 .uniprot_to_entrez <- function(uniprot){

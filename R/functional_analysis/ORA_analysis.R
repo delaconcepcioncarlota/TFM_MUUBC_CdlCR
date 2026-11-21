@@ -73,7 +73,6 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
         # The table of one comparison (it does not keep the attribute se_track)
         data_comp <- data[data$Comparison == comp, ]
         
-        # FIX ME: una sola funcion para todas las anotaciones (.run_ora, en calling_enrichr_functions.R), como .run_gsea en GSEA_analysis
         result <- .run_ora(data_comp, se_track, annot, pvalueCutoff = PvalCutOff, pAdjustMethod = adjPvalMethod, 
                            qvalueCutoff = qvalCutOff, ...)
         

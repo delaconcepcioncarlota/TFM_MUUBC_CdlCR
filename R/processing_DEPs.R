@@ -1,20 +1,25 @@
 # processing_DEPs.R
 
 #' @param loaded_data Differentially expressed proteins to be loaded in order to make a functional analysis
-#' @param data_type Where the protein quantification data was obtained (pe. "NADIA" or "Spectronaut")
-#' @param pattern_profiler If pattern profiler is already done (FALSE as default)
-#' @param multi_gene What to do with the rows of ONE protein with several genes: `"drop"` (default) removes them, `"similar_name"` 
-#'   keeps them only if all the gene names are similar, `"first"` keeps the first gene and `"split"` keeps all of them. The protein
-#'   groups (several accessions) and the rows without gene name are always removed (see `.manage_identification()`).
+#' @param data_type Where the protein quantification data was obtained (e.g. "NADIA" or "Spectronaut")
+#' @param pattern_profiler If pattern profiler is already done (`FALSE` as default)
+#' @param multi_gene What to do with the rows of one protein/accession) with several genes: 
+#' 
+#'  * `"first"` (default) keeps the protein with its first gene (the table keeps only that gene), and 
+#'   all its genes are saved in the se_track as the result `1prot2multigene`. 
+#'  * `"drop"` removes them 
+#'  A protein group (several accessions) is kept only if all its accessions match exactly
+#'  the same gene, and then only its first accession is kept; otherwise it is removed, and so are the rows without gene name
 #' 
 #' @return A data.frame with the differentially expressed proteins. The SummarizedExperiment is in its attribute `se_track`, with the
-#'   new assay `DEPs` and the report of the removed rows in `metadata(se_track)$identification`.
+#'   new assay `DEPs`, the report of the removed rows in `metadata(se_track)$identification` and, if there are proteins with several
+#'   genes, their genes in `metadata(se_track)$results[["1prot2multigene"]]`.
 #' 
 #' @export
 processing_DEPs <- function (loaded_data,
                              data_type = NULL,
                              pattern_profiler = FALSE,
-                             multi_gene = c("drop", "similar_name", "first", "split")
+                             multi_gene = c("first", "drop")
 ){
   
   #####################
@@ -72,10 +77,12 @@ processing_DEPs <- function (loaded_data,
   # IDENTIFICATION
   #####################
   
-  # Protein groups without gene are removed (also other rows which doesnt pass the manage_identification requirements)
+  # A protein group is kept only if all its accessions match exactly the same gene (with its first accession), otherwise it is removed
+  # (also other rows which don't pass the manage_identification requirements)
+  # A protein with one accession and several genes is kept with its first gene; all its genes are saved in the se_track (1prot2multigene)
   DEPs_result <- .manage_identification(.set_se(DEPs_data, se_track), multi_gene = multi_gene)
   
-  # Returning diferentially expressed proteins (the table, with the SE object in its attribute se_track)
+  # Returning differentially expressed proteins (the table, with the SE object in its attribute se_track)
   return(DEPs_result)
   
 }
