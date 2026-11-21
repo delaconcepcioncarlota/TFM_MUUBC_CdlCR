@@ -1,9 +1,38 @@
 # find_ortholog.R
-#' File where the function to find orthologs where developed
-#' 
-#' @param data data.frame with the proteins (Protein.IDs)
-#' @param species
-#' @param annotation_db
+
+#' Closest species with annotation and the orthologs of the proteins in it
+#'
+#' When the species of the data has no annotation in a database (GO, KEGG, MKEGG or WikiPathways), this function looks for the
+#' closest species that has it and converts the proteins to their orthologs in that species.
+#'
+#' @details The candidates are the species that have annotation in the database. They are searched in the lineage of the given
+#'   species (UniProt), from the lowest level (genus) to the highest (phylum). The search stops at the first level that has
+#'   candidates known by `orthogene` (g:Profiler). Each of those candidates is converted with `orthogene::convert_orthologs()`
+#'   (only one-to-one orthologs are kept), and the one that keeps the highest fraction of the proteins is chosen. It needs
+#'   internet (UniProt, g:Profiler and for KEGG and WikiPathways, their own servers).
+#'
+#' @param data data.frame with the proteins (UniProt accessions). 
+#' @param species scientific name of the species of the data. It has to be known by `orthogene`.
+#' @param annotation_db supported annotation databases are `"GO"`, `"KEGG"`, `"MKEGG"` and `"WP"`.
+#'
+#' @return `NULL`, with a warning, if no ortholog could be obtained. Otherwise, a list with:
+#'
+#'   * `orth_df`: data.frame with the orthologs in the chosen species. `input_gene` is the accession of the data and
+#'     `ortholog_gene` is the gene symbol in the chosen species (it also has other columns of `orthogene`).
+#'   * `orth_candidate`: scientific name of the chosen species.
+#'   * `conserved`: named numeric with the fraction of the proteins that has an ortholog in each candidate.
+#'   * `loss_rate`: `1 - conserved` of the chosen species.
+#'   * `tax_level`: data.frame with the taxonomy ID and the rank (genus, family, order, class or phylum) of the level where
+#'     the candidates were found.
+#'
+#' @examples
+#' \donttest{
+#' proteins <- data.frame(Protein.IDs = c("P01042", "P98174", "P21291", "P23526"))
+#' res <- find_ortholog(proteins, "Homo sapiens", "GO")
+#' res$orth_candidate     # the closest species with GO annotation
+#' res$conserved          # fraction of the proteins that each candidate keeps
+#' head(res$orth_df)
+#' }
 #'
 #' @export
 find_ortholog <- function (data, species, annotation_db){
@@ -142,8 +171,20 @@ find_ortholog <- function (data, species, annotation_db){
 }
 
 
-# Internal function -> to obtain the closest organisms with annotation, from the lowest level to the highest
-
+#' Closest species with annotation
+#'
+#' Goes through the lineage of the species, from the lowest level to the highest, and returns the candidates that are in the 
+#' first level that has any.
+#'
+#' @param rings data.frame with the `taxid` and the `rank` of the levels of the lineage, from the lowest to the highest 
+#'   (see `.get_rings()`).
+#' @param candidates character vector with the scientific names of the species that have annotation.
+#' @param species scientific name of the species of the data. 
+#' @param annotation_db `"GO"`, `"KEGG"`, `"MKEGG"` or `"WP"`.
+#' @return A character vector with the species found. The level where they were found is in its attribute `common_rank` 
+#'   (a data.frame of one row). `NULL`, with a warning, if there is none.
+#' @keywords internal
+#' @noRd
 .get_closest_orgs <- function(rings, candidates, species, annotation_db){
   
   ###############
@@ -263,8 +304,13 @@ find_ortholog <- function (data, species, annotation_db){
   return(organisms)
 }
 
-
-# Internal function -> to obtain TaxonomyIDs per level
+#' Taxonomy IDs of the lineage of a species (internal)
+#' @param lineage data.frame given by `UniProt.ws::queryUniProt()`, with the columns `Taxonomic.lineage..Ids.` and 
+#'   `Organism..ID.`.
+#' @return A data.frame with the `taxid` and the `rank` of each level of the lineage, and the species itself in the last row. 
+#'   It stops if there is no lineage.
+#' @keywords internal
+#' @noRd
 
 .get_taxIDs <- function(lineage){
   
@@ -289,7 +335,15 @@ find_ortholog <- function (data, species, annotation_db){
   return(taxid_rank)
 }
 
-
+#' Levels of the lineage used to look for relatives (internal)
+#'
+#' Keeps the genus, family, order, class and phylum (the ranks of the vector `ranks`), from the lowest to the highest. The species
+#' itself is not included. `find_ortholog()` uses it for the species and `.get_closest_orgs()` for the candidates, so the ranks 
+#' are defined in one place.
+#' @param lineage data.frame given by `UniProt.ws::queryUniProt()` (see `.get_taxIDs()`).
+#' @return A data.frame with the `taxid` and the `rank` of each level.
+#' @keywords internal
+#' @noRd
 .get_rings <- function(lineage){
   
   ###############
