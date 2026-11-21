@@ -93,7 +93,7 @@ find_ortholog <- function (data, species, annotation_db){
   
   # For WP annotation
   if (annotation_db == "WP"){
-    candidates_WP <- get_wp_organisms()
+    candidates_WP <- clusterProfiler::get_wp_organisms()
     
     # Closest organisms with WP annotation
     wp_orths <- .get_closest_orgs(rings, candidates_WP, species, annotation_db)
