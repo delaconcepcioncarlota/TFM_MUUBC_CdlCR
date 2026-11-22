@@ -221,8 +221,6 @@
   invisible(NULL)
 }
 
-
-
 #' Version of Pathway Commons from the address of its file
 #'
 #' @param url address of the file.
