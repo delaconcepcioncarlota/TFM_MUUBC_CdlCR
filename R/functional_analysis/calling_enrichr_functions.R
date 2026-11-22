@@ -136,6 +136,93 @@
   return(comp)
 }
 
+
+#' Gene symbols of a species to UniProt accessions
+#' 
+#' Each symbol is mapped to one entry: evidence at protein level first, then reviewed entries, then the first accession 
+#' (so the result is reproducible).
+#'
+#' @param symbols character vector with the gene symbols.
+#' @param taxid taxonomy ID of the species (a single value).
+#' @param only_experimental if `TRUE` (default), only the entries with evidence 
+#'   at protein level are kept, so the symbols without it are not in the result.
+#'
+#' @return A data.frame with `symbol`, `uniprot` (the accession chosen for the symbol) and `reviewed` (`TRUE` if that entry is 
+#'   reviewed). One row per symbol found.
+#'
+#' @noRd
+.symbols_to_uniprot <- function(symbols, taxid, only_experimental = TRUE){
+  
+  stopifnot(is.character(symbols), length(taxid) == 1,
+            is.logical(only_experimental), length(only_experimental) == 1)
+  
+  res <- UniProt.ws::mapUniProt(from = "Gene_Name", to = "UniProtKB",
+                                columns = c("accession", "reviewed", "protein_existence"),
+                                query = list(taxId = taxid, ids = symbols))
+  names(res) <- make.names(names(res))
+  
+  experimental <- grepl("protein level", res$Protein.existence, ignore.case = TRUE)
+  reviewed     <- grepl("^reviewed", res$Reviewed, ignore.case = TRUE)
+  
+  if (only_experimental){
+    res          <- res[experimental, ]
+    reviewed     <- reviewed[experimental]
+    experimental <- experimental[experimental]
+  }
+  
+  ord      <- order(res$From, -(2 * experimental + reviewed), res$Entry)
+  res      <- res[ord, ]
+  reviewed <- reviewed[ord]
+  one      <- !duplicated(res$From)
+  
+  return(data.frame(symbol   = res$From[one],
+                    uniprot  = res$Entry[one],
+                    reviewed = reviewed[one],
+                    stringsAsFactors = FALSE))
+}
+
+#' UniProt accessions to Entrez IDs
+#' 
+#' @param uniprot character vector with the UniProt accessions.
+#' @return A data.frame with `uniprot` and `entrez`. A protein can have several rows (several Entrez IDs), and
+#'   several proteins can share one Entrez ID. The accessions that are not mapped are not in the result.
+#' @keywords internal
+#' @noRd
+.uniprot_to_entrez <- function(uniprot){
+  
+  stopifnot(is.character(uniprot))
+  
+  # Mapping
+  res <- UniProt.ws::mapUniProt(from = "UniProtKB_AC-ID", to = "GeneID", query = uniprot)
+  
+  return(data.frame(uniprot = res$From, entrez = res$To, stringsAsFactors = FALSE))
+}
+
+#' Save the latest version of Pathway Commons (internal)
+#'
+#' Reads the latest version of Pathway Commons in memory and saves it as a GSON object in an .rds file. 
+#' The address and the date are saved with it, in the attribute `pc_info`, in order to save the version in the se_track.
+#'
+#' @param file_name path of the .rds file WITHOUT the extension.
+#' @return `NULL`, invisibly. The file `<file_name>.rds` is created.
+#' @keywords internal
+#' @noRd
+.download_PC_data <- function (file_name){
+  
+  # clusterProfiler function is used
+  url <- clusterProfiler:::get_pc_gmtfile()
+  stopifnot("There is not a unique file of Pathway Commons in the latest version" = length(url) == 1)
+  
+  pcdata <- clusterProfiler::read.gmt.pc(url, output = "gson")
+  attr(pcdata, "pc_info") <- .pc_info(url)
+  
+  saveRDS(pcdata, paste0(file_name, ".rds"))
+  
+  invisible(NULL)
+}
+
+
+
 #' Version of Pathway Commons from the address of its file
 #'
 #' @param url address of the file.
