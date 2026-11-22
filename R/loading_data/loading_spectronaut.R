@@ -148,7 +148,7 @@
    changed <- original != fixed
    if (any(changed)) {
      warning(sum(changed), " comparison name(s) modified to be valid R names:\n",
-             show_ids(paste0(original[changed], " -> ", fixed[changed])),
+             .show_ids(paste0(original[changed], " -> ", fixed[changed])),
              call. = FALSE)
    }
    
@@ -172,7 +172,7 @@
    
    # Adding the Change column (Up / Down / No change) when data is not filtered
    if (!filtered) {
-     spectronaut_output <- get_change(spectronaut_output, logFC, adj.Pvalue)
+     spectronaut_output <- .get_change(spectronaut_output, logFC, adj.Pvalue)
    }
    
    se_track <- SummarizedExperiment(assays = list("spectronaut" = spectronaut_output),
@@ -191,14 +191,3 @@
    return(spectronaut_output)
    
  }
- 
-# Internal function
-
- show_ids <- function(x, n = 20) { # Shows just 20 and indicates how much more
-   if (length(x) > n) {
-     paste0(paste(x[seq_len(n)], collapse = ", "), ", ... (+", length(x) - n, " more)")
-   } else {
-     paste(x, collapse = ", ")
-   }
- }
-
