@@ -3,11 +3,12 @@
 #' @param loaded_data Differentially expressed proteins to be loaded in order to make a functional analysis
 #' @param data_type Where the protein quantification data was obtained (e.g. "NADIA" or "Spectronaut")
 #' @param pattern_profiler If pattern profiler is already done (`FALSE` as default)
-#' @param multi_gene What to do with the rows of one protein/accession) with several genes: 
+#' @param multi_gene What to do with the rows of one protein (accession) with several genes: 
 #' 
-#'  * `"first"` (default) keeps the protein with its first gene (the table keeps only that gene), and 
+#'  * `"drop"` (default) removes them.
+#'  * `"first"` keeps the protein with its first gene (the table keeps only that gene), and 
 #'   all its genes are saved in the se_track as the result `1prot2multigene`. 
-#'  * `"drop"` removes them 
+#'  
 #'  A protein group (several accessions) is kept only if all its accessions match exactly
 #'  the same gene, and then only its first accession is kept; otherwise it is removed, and so are the rows without gene name
 #' 
@@ -19,7 +20,7 @@
 processing_DEPs <- function (loaded_data,
                              data_type = NULL,
                              pattern_profiler = FALSE,
-                             multi_gene = c("first", "drop")
+                             multi_gene = c("drop", "first")
 ){
   
   #####################
@@ -79,7 +80,7 @@ processing_DEPs <- function (loaded_data,
   
   # A protein group is kept only if all its accessions match exactly the same gene (with its first accession), otherwise it is removed
   # (also other rows which don't pass the manage_identification requirements)
-  # A protein with one accession and several genes is kept with its first gene; all its genes are saved in the se_track (1prot2multigene)
+  # With multi_gene = "first", a protein with one accession and several genes is kept with its first gene; all its genes are saved in the se_track (1prot2multigene)
   DEPs_result <- .manage_identification(.set_se(DEPs_data, se_track), multi_gene = multi_gene)
   
   # Returning differentially expressed proteins (the table, with the SE object in its attribute se_track)

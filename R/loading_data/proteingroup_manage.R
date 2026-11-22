@@ -132,13 +132,13 @@
 #'
 #' Step of processing_DEPs(). A protein group is kept only if all its accessions match exactly the same gene, and then 
 #' only its first accession is kept; if not, it is removed. The rows without any gene name are removed too. The rows with 
-#' one accession and several genes follow `multi_gene`. By default (`"first"`) they are not lost: the table keeps only the 
+#' one accession and several genes follow `multi_gene`: with `"drop"` (default) they are removed, and with `"first"` they are not lost: the table keeps only the 
 #' first gene (and the first Entrez ID), and all the genes of those proteins are saved in the se_track as the result `1prot2multigene`. 
 #' The rows removed are also removed from the SE object (the assay and the data have to keep the same rows), but the
 #' loading function keeps them in its output and in `raw_data`, and the assays of the SE keep the original accessions and gene names.
 #'
 #' @param x data.frame with the data, as the loaders give it.
-#' @param multi_gene `"first"` (default) or `"drop"`.
+#' @param multi_gene `"drop"` (default) or `"first"`.
 #' @param protein_col,gene_col,entrez_col Columns of `x` with the protein accessions, the gene names and the Entrez IDs
 #'   (the three of them are needed: the loading functions make them).
 #' @param names_sep Separator between identifiers inside one row.
@@ -151,7 +151,7 @@
 #' @keywords internal
 #' @noRd
 .manage_identification <- function(x, 
-                                   multi_gene = c("first", "drop"),
+                                   multi_gene = c("drop", "first"),
                                    protein_col = "Protein.IDs", gene_col = "Gene.Names", entrez_col = "EntrezID",
                                    names_sep = ";") {
   
@@ -189,7 +189,7 @@
   prot_sets <- .pieces(x[[protein_col]], names_sep)
   gene_sets <- .pieces(x[[gene_col]], names_sep)
   
-  # A protein group is kept only if all its accessions match exactly the same gene, with its first accession)
+  # A protein group is kept only if all its accessions match exactly the same gene (with its first accession)
   ident <- .resolve_identification(prot_sets, gene_sets, n_unmapped = NULL, multi_gene = multi_gene)
   keep  <- ident$keep
   
