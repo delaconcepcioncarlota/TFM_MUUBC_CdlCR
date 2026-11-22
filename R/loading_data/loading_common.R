@@ -2,7 +2,85 @@
 
 # Functions shared by the loading functions (loading_spectronaut, loading_nadia...), so each one does not repeat the same code.
 
+#' Query UniProt in chunks, with a coloured progress bar
+#'
+#' Maps the identifiers with `UniProt.ws::mapUniProt()` in chunks, so that a progress bar can advance, and it hides the bar that
+#' `mapUniProt()` shows itself (a spinner that says "binding paginated requests"). That bar is made with the package `progress`,
+#' which is turned off with its option `progress_enabled` only while `mapUniProt()` works, so the bar of this function is shown.
+#'
+#' @param query character vector with the identifiers to map.
+#' @param from,to databases of UniProt, as in `UniProt.ws::mapUniProt()`, e.g. `"UniProtKB_AC-ID"` and `"Gene_Name"`.
+#' @param what what is being searched, to write it in the bar (e.g. `"Gene.Names"` or `"EntrezID"`).
+#' @param chunk_size number of identifiers in each query to UniProt (2000 by default). Each query has a fixed cost of its own, so
+#'   a small size makes the bar smoother but the whole search slower.
+#'
+#' @return A data.frame with the columns `From` and `To`, as `mapUniProt()` gives it (all the chunks together).
+#' @keywords internal
+#' @noRd
+.query_uniprot <- function(query, from, to, what, chunk_size = 2000){
+  
+  ###############
+  # CHECKING ARGS
+  ###############
+  
+  stopifnot(is.character(query), is.character(what), length(what) == 1,
+            is.numeric(chunk_size), length(chunk_size) == 1, chunk_size >= 1)
+  
+  # Nothing to search
+  if (length(query) == 0){
+    return(data.frame(From = character(0), To = character(0), stringsAsFactors = FALSE))
+  }
+  
+  ###############
+  # PROGRESS BAR
+  ###############
+  
+  chunks <- split(query, ceiling(seq_along(query) / chunk_size))
+  
+  # Blocks if the console shows UTF-8, plain characters if not
+  utf8 <- isTRUE(l10n_info()[["UTF-8"]])
+  
+  pb <- progress::progress_bar$new(
+    format     = paste0("  ", crayon::cyan("Searching :what"), " in UniProt  [", crayon::green(":bar"), "] ",
+                        crayon::yellow(":percent"), "  ", crayon::silver(":elapsedfull")),
+    total      = length(chunks),
+    complete   = if (utf8) "\u2588" else "=",
+    incomplete = if (utf8) "\u2591" else "-",
+    clear      = FALSE,
+    show_after = 0
+  )
+  pb$tick(0, tokens = list(what = what))     # shows the bar at 0%
+  
+  ##########
+  # QUERIES
+  ##########
+  
+  res <- lapply(chunks, function(chunk){
+    
+    # The bar of mapUniProt is turned off only while it works, to be able to show the one of this function
+    op <- options(progress_enabled = FALSE)
+    out <- tryCatch(
+      withCallingHandlers(
+        UniProt.ws::mapUniProt(from = from, to = to, query = chunk),
+        warning = function(w) invokeRestart("muffleWarning")
+      ),
+      finally = options(op)
+    )
+    
+    pb$tick(tokens = list(what = what))
+    out
+  })
+  
+  res <- do.call(rbind, unname(res))
+  rownames(res) <- NULL
+  
+  return(res)
+}
+
+
 #' Symbols and Entrez IDs of the protein groups (UniProt)
+#'
+#' Each kind of identifier is searched with its own coloured progress bar, which says if it is searching Gene.Names or EntrezID.
 #'
 #' @param groups character vector with the protein group of each row (UniProt accessions separated by ";"). 
 #'   The repeated groups are queried only once
@@ -21,9 +99,9 @@
   stopifnot(is.character(groups), !anyNA(groups), 
             is.logical(symbol), length(symbol) == 1, is.logical(entrez), length(entrez) == 1, symbol || entrez)
   
-  #####################
+  ########################
   # UNIQUE GROUPS AND IDS
-  #####################
+  ########################
   
   # Unique protein groups (avoid repeating work in every comparison)
   unique_groups <- unique(groups)
@@ -35,15 +113,13 @@
   # MAPPING
   ###########
   
-  map_ids <- function(to){
-    withCallingHandlers(
-      UniProt.ws::mapUniProt(from = "UniProtKB_AC-ID", to = to, query = ids),
-      warning = function(w) invokeRestart("muffleWarning")
-    )
+  # One progress bar for each kind of identifier, with its name (Gene.Names or EntrezID)
+  map_ids <- function(to, what){
+    .query_uniprot(ids, from = "UniProtKB_AC-ID", to = to, what = what)
   }
   
-  symbol_map <- if (symbol) map_ids("Gene_Name") else NULL
-  entrez_map <- if (entrez) map_ids("GeneID") else NULL
+  symbol_map <- if (symbol) map_ids("Gene_Name", "Gene.Names") else NULL
+  entrez_map <- if (entrez) map_ids("GeneID", "EntrezID") else NULL
   
   # IDs not mapped by any method
   unmapped_ids <- setdiff(ids, union(symbol_map$From, entrez_map$From))
@@ -51,7 +127,7 @@
   if (length(unmapped_ids) > 0){
     warning(length(unmapped_ids), " UniProt ID(s) could not be mapped to ", 
             paste(c("Symbol", "Entrez")[c(symbol, entrez)], collapse = " nor "), ": ",
-            show_ids(unmapped_ids), call. = FALSE)
+            .show_ids(unmapped_ids), call. = FALSE)
   }
   
   # The identifiers of each protein group (all the ones of its accessions), collapsed with ;
@@ -85,7 +161,7 @@
   # Warnings
   if (any(none)){
     warning(sum(none), " protein group(s) without ", paste(c("Symbol", "Entrez")[c(symbol, entrez)], collapse = " nor "), ": ",
-            show_ids(annotation_tbl$ProteinGroups[none]), call. = FALSE)
+            .show_ids(annotation_tbl$ProteinGroups[none]), call. = FALSE)
   }
   
   if (symbol && entrez && any(only_symbol)){
@@ -128,7 +204,6 @@
 #' @param adj.Pvalue threshold of the adjusted p-value (a single number between 0 and 1).
 #'
 #' @return `data` with the new column `Change` (`"Up"`, `"Down"` or `"No change"`).
-#'
 #' @keywords internal
 #' @noRd
 .get_change <- function(data, logFC, adj.Pvalue){
@@ -207,7 +282,7 @@
 #' @param n number of identifiers to show (20 by default).
 #' @param sep separator between identifiers (`", "` by default).
 #'
-#' @return A single string. For example, `show_ids(letters, 3)` gives `"a, b, c, ... (+23 more)"`.
+#' @return A single string. For example, `.show_ids(letters, 3)` gives `"a, b, c, ... (+23 more)"`.
 #' @keywords internal
 #' @noRd
 .show_ids <- function(x, n = 20, sep = ", ") {

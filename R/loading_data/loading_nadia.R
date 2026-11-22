@@ -68,11 +68,11 @@ loading_nadia <- function(nadia_path, file_format = NULL){
   # READING DATA
   ###############
   
-  db <- read_nadia(nadia_path)
+  db <- NADIA::read_nadia(nadia_path)
   nadia_table <- db$data$DEPs_results
   
   # NADIA checks
-  required_cols <- c("Protein.IDs", "Comparison", "Gene.Names", "logFC", "P.Value", "adj.P.Val")
+  required_cols <- c("Protein.IDs", "Comparison", "Gene.Names", "logFC", "P.Value", "adj.P.Val", "Change")
   missing_cols  <- setdiff(required_cols, names(nadia_table))
   if (length(missing_cols) > 0) {
     stop("Missing compulsory column(s): ", paste(missing_cols, collapse = ", "),

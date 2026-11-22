@@ -58,20 +58,16 @@
        stop("The file extension (.", file_ext, ") does not match file_format = '",
             file_format, "'. Expected a .", file_format, " file.", call. = FALSE)
      }
-   }
-   
-   #############################
-   # CHECKING PATH AND EXTENSION
-   #############################
+   }   
    
    # Filtered must be TRUE or FALSE
    if (!is.logical(filtered) || length(filtered) != 1 || is.na(filtered)) {
      stop("`filtered` must be TRUE or FALSE.", call. = FALSE)
    }
    
-   #############################
+   ###############
    # READING DATA
-   #############################
+   ###############
    
    spectronaut_raw <- read.delim(spectronaut_path)
    
@@ -113,9 +109,9 @@
    gene_names <- annotation_tbl$Gene.Names[idx]
    entrez_ids <- annotation_tbl$EntrezID[idx]
 
-   #############################
+   #####################
    # P-VALUE ADJUSTMENT
-   #############################
+   #####################
    
    # BH adjustment done separately within each comparison
    warning("P value is being adjusted", call. = FALSE)
@@ -147,17 +143,21 @@
    # Warn about the names that have been modified
    changed <- original != fixed
    if (any(changed)) {
-     warning(sum(changed), " comparison name(s) modified to be valid R names:\n",
-             .show_ids(paste0(original[changed], " -> ", fixed[changed])),
-             call. = FALSE)
+     changes     <- unique(data.frame(Old = original[changed], New = fixed[changed], stringsAsFactors = FALSE))
+     changes_txt <- paste(utils::capture.output(print(changes, row.names = FALSE, right = FALSE)), collapse = "\n")
+     
+     # A warning is cut at 1000 characters by default: a longer limit is used here, so the table is not cut
+     op <- options(warning.length = 8170)
+     warning(sum(changed), " comparison name(s) modified to be valid R names:\n", changes_txt, call. = FALSE)
+     options(op)
    }
    
    # Apply the new names to every row
    spectronaut_raw$Comparison..group1.group2. <- fixed[match(comparisons, original)]
    
-   #############################
+   ######################
    # CREATING THE OUTPUT
-   #############################
+   ######################
    
    spectronaut_output <- data.frame(
      Protein.IDs = spectronaut_raw$ProteinGroups,
