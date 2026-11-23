@@ -84,20 +84,21 @@
   return(list(universe = universe, gene = gene))
 }
 
-# Internal function -> to save the result of an enricher in the se_track (the same for every annotation)
+# Internal function : to save the result of an enricher ORA or of GSEA in the se_track
 
-.save_result <- function(se_track, res, annot, comp, annotation, specification = NULL){
+.save_result <- function(se_track, res, annot, comp, annotation, specification = NULL, 
+                         method = "ORA", extra_params = NULL, from = "DEPs"){
   
-  # enrichGO, enrichKEGG... return NULL if there is no enrichment and add_results does not accept NULL
+  # return NULL if there is no enrichment and add_results does not accept NULL
   if (is.null(res)){
     warning(annotation, if (!is.null(specification)) paste0(" ", specification), 
-            ": no enrichment result for ", comp, call. = FALSE)
+            ": no ", if (method == "ORA") "enrichment" else method, " result for ", comp, call. = FALSE)
     return(NULL)
   }
   
   ort <- annot$ortholog
   
-  res_name <- .res_names(method = "ORA", annot = annotation, specification = specification, comparison = comp,
+  res_name <- .res_names(method = method, annot = annotation, specification = specification, comparison = comp,
                          ortholog = !is.null(ort), ortholog_sp = if (is.null(ort)) NULL else annot$organism)
   
   params <- list(ortholog_sp = if (is.null(ort)) NULL else annot$organism, 
@@ -105,7 +106,10 @@
                  conserved = ort$conserved, 
                  loss_rate = ort$loss_rate)
   
-
+  # Parameters that are specific of the method
+  params <- c(params, extra_params)
+  
+  
   if (annotation == "PC"){
     pc_info <- attr(annot$gson, "pc_info", exact = TRUE)
     params  <- c(params, list(pc_version  = pc_info$pc_version,
@@ -115,25 +119,10 @@
                               pc_md5      = if (!is.null(annot$pc_file)) unname(tools::md5sum(annot$pc_file)) else NULL))
   }
   
-  res_track <- add_results(se_track, res, res_name, from = "DEPs", params = params, record_step = TRUE)
-
+  res_track <- add_results(se_track, res, res_name, from = from, params = params, record_step = TRUE)
+  
   attr(res, "se_track") <- res_track
   return(res)
-}
-
-#' Comparison of the data of an enricher
-#'
-#' @param data data.frame of one comparison, with the column Comparison.
-#' @return The name of the comparison. It stops if there is none or more than one.
-#' @noRd
-.get_comparison <- function(data){
-  stopifnot(is.data.frame(data), "Comparison" %in% names(data))
-  comp <- unique(as.character(data$Comparison))
-  if (length(comp) != 1){
-    stop("The data has to be of ONE comparison, and its column Comparison has ", length(comp), " value(s): ", 
-         paste(comp, collapse = ", "), call. = FALSE)
-  }
-  return(comp)
 }
 
 
