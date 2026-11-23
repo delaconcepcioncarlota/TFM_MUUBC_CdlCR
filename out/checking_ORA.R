@@ -1,126 +1,58 @@
 # SOURCES
 # Functions developed for ORA analysis (and others needed)
 source("./R/add_SE.R")
+source("./R/functional_analysis/analysis_common.R")
 source("./R/loading_data/loading_spectronaut.R")
-source("./R/loading_data/loading_data_generic_functions.R")
+source("./R/loading_data/loading_common.R")
 source("./R/processing_DEPs.R")
-source("./R/functional_analysis/genesets/get_kegg_geneset.R")
+source("./R/functional_analysis/get_annotation.R")
 source("./R/functional_analysis/ORA_analysis.R")
 source("./R/functional_analysis/calling_enrichr_functions.R")
 source("./R/functional_analysis/checking_species.R")
 source("./R/functional_analysis/find_ortholog.R")
 # LIBRARIES
-library(SummarizedExperiment, UniProt.ws)
-library(clusterProfiler, enrichplot, orthogene)
+library(SummarizedExperiment)
+library(UniProt.ws)
+library(clusterProfiler)
+library(enrichplot)
+library(orthogene)
+library(ggplot2)
 
 ###############
 # LOADING DATA
 ###############
 
-spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv")
+spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv",
+                                 logFC = 0.26,# as in https://doi.org/10.3390/cells15191720
+                                 adj.Pvalue = 0.05)
+
 spectronaut_DEPs <- processing_DEPs(spect_raw, data_type="spectronaut")
 
-#####################
-# ALL THE COMPARISONS
-#####################
+comp <- "C.48H.50MTA-48H.0MTA"
 
-d           <- spectronaut_DEPs$data
-comparisons <- unique(d$Comparison)
+# 1. Todas las ontologías de esta comparación, en una sola llamada
+ora_all <- ORA_analysis(data          = spectronaut_DEPs,
+                        comparison    = comp,
+                        ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
+                        subontology   = c("BP", "MF", "CC"),       # solo se usa con GO
+                        specie        = "Homo sapiens",
+                        PvalCutOff    = 0.05,
+                        adjPvalMethod = "BH",
+                        qvalCutOff    = 0.2)
 
-setdiff(unique(d$Change), c("Up", "Down", "No change"))
-table(d$Change, useNA = "ifany")
+# 2. Qué ha salido (máximo 7: GO_BP, GO_MF, GO_CC, KEGG, MKEGG, WP y PC)
+names(ora_all)
 
-diag <- do.call(rbind, lapply(comparisons, function(comp){
-  x <- d[d$Comparison == comp, ]
-  data.frame(comparison         = comp,
-             n_rows             = nrow(x),
-             n_proteins         = length(unique(x$Protein.IDs)),
-             n_repeated_proteins = sum(duplicated(x$Protein.IDs)),
-             n_significant      = sum(x$Change %in% c("Up", "Down")),  # FIX ME: changed, significant = Up or Down
-             stringsAsFactors   = FALSE)
-}))
+# 3. Número de términos enriquecidos de cada resultado
+resumen <- data.frame(resultado = names(ora_all),
+                      n_terminos = vapply(ora_all, function(r) nrow(as.data.frame(r)), integer(1)),
+                      row.names = NULL)
+resumen
 
-# A comparison with 0 significant proteins cannot be analysed with ORA, decide which comparisons enter
-diag
+# 4. La tabla de cada resultado
+tablas <- lapply(ora_all, as.data.frame)
+head(tablas[[1]])
 
-###############################
-# NAMES OF ALL THE COMBINATIONS
-###############################
-
-combos <- data.frame(annot         = c("GO", "GO", "GO", "KEGG", "MKEGG", "WP", "PC"),
-                     specification = c("BP", "MF", "CC", NA, NA, NA, NA),
-                     stringsAsFactors = FALSE)
-
-grid <- expand.grid(comparison = comparisons, combo = seq_len(nrow(combos)),
-                    ortholog = c(FALSE, TRUE), stringsAsFactors = FALSE)
-grid$annot         <- combos$annot[grid$combo]
-grid$specification <- combos$specification[grid$combo]
-
-grid$res_name <- mapply(function(annot, specification, comparison, ortholog){
-  .res_names(method = "ORA", annot = annot,
-             specification = if (is.na(specification)) NULL else specification,
-             comparison = comparison, ortholog = ortholog,
-             ortholog_sp = if (ortholog) "Pan troglodytes" else NULL)
-}, grid$annot, grid$specification, grid$comparison, grid$ortholog, USE.NAMES = FALSE)
-
-# Expected 210 names (15 comparisons x 7 annotations or subontologies x 2), no NA and no duplicates
-nrow(grid)
-anyNA(grid$res_name)
-anyDuplicated(grid$res_name)
-
-# Names with spaces come from the ortholog species, decide if they have to be replaced
-sum(grepl("\\s", grid$res_name))
-head(grid$res_name[grid$ortholog], 3)
-
-##############
-# WRONG INPUTS
-##############
-
-# FIX ME: both calls must fail and show a message
-tryCatch(.res_names("ORA", "GO", comparison = NA_character_), error = function(e) conditionMessage(e))
-tryCatch(.res_names("ORA", "GO", comparison = comparisons[1], ortholog = TRUE), error = function(e) conditionMessage(e))
-
-####################################
-# LOOP WITH add_results, NO ANALYSIS
-####################################
-
-se_test <- spectronaut_DEPs$se_track
-from    <- assayNames(se_test)[1]
-
-for (comp in comparisons[1:3]){
-  res_name <- .res_names(method = "ORA", annot = "KEGG", comparison = comp)
-  se_test  <- add_results(se_test, new_result = data.frame(dummy = 1), transformation = res_name,
-                          from = from, params = list(comparison = comp))
-}
-
-# Expected 3 different names, both in results and in steps
-names(metadata(se_test)$results)
-names(metadata(se_test)$steps)
-
-# Repeating a name must only warn (add_results and add_steps) and keep 3 results
-se_dup <- add_results(se_test, new_result = data.frame(dummy = 2), transformation = res_name,
-                      from = from, params = list(comparison = comp))
-length(metadata(se_dup)$results) == 3
-
-##########################################
-# REAL RUN, 2 COMPARISONS AND ONE ONTOLOGY
-##########################################
-
-# It can take time (g:Profiler, UniProt and KEGG are queried); fix the problems of ORA_analysis first
-# Species is your variable with the species name
-warns <- character(0)
-species <- "Homo sapiens"
-out <- tryCatch(
-  withCallingHandlers(
-    ORA_analysis(data = spectronaut_DEPs, comparison = comparisons[1:2],
-                 ontology = "GO", subontology = "BP", specie = species, 
-                 keyType_GO = "SYMBOL",
-                 PvalCutOff = 0.05, adjPvalMethod = "BH", qvalCutOff = 0.2),
-    warning = function(w){
-      warns <<- c(warns, conditionMessage(w))
-      invokeRestart("muffleWarning")
-    }),
-  error = function(e) e)
-
-if (inherits(out, "error")) print(conditionMessage(out))
-warns
+# 5. Todo guardado en el se_track
+se <- attr(ora_all, "se_track", exact = TRUE)
+names(S4Vectors::metadata(se)$results)

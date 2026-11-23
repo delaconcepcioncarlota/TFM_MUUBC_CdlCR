@@ -1,0 +1,297 @@
+
+# Checking species_in_db() function works
+
+In order to check that the developed function species_in_db works, the following code checks that the function returns the expected output for each annotation.
+
+```{r}
+> species_in_db("Homo sapiens", "GO")      # "org.Hs.eg.db"
+[1] "org.Hs.eg.db"
+> species_in_db("Homo sapiens", "KEGG")    # the table with hsa
+  kegg_id kegg_code      species conventional_name
+1  T01001       hsa Homo sapiens             human
+> species_in_db("Homo sapiens", "WP")      # "Homo sapiens"
+[1] "Homo sapiens"
+> species_in_db("Homo sapiens", "PC")      # "Homo sapiens"
+[1] "Homo sapiens"
+> species_in_db("Ovis aries", "GO")        # NULL (go_species gives a warning)
+NULL
+Aviso:
+In go_species(species) :
+  If the species indicated has a strain, search the help to indicate it well.
+```
+
+The warning is modified now to indicate that the specie was not founded.
+
+```{r}
+> species_in_db("Ovis aries", "GO")        # NULL (go_species gives a warning)
+NULL
+Aviso:
+In go_species(species) :
+  The specie was not found. If the species indicated has a strain, search the help to indicate it well.
+```
+
+# Checking that the `proteingroup_manage.R` function works
+
+The file `proteingroup_manage.R` has the rules that decide what to do with the protein groups and with the proteins that have
+several genes. The function that applies them is `.manage_identification()`. It is called inside `processing_DEPs()`, so the
+protein groups are removed when the data are processed, and not in the loading functions (they keep all the rows, also in
+`raw_data`).
+
+In order to check that the protein groups are managed as we decided, we run the following code.
+
+## 1. Processing the data
+
+`processing_DEPs()` loads the differentially expressed proteins and applies `.manage_identification()` with
+`multi_gene = "drop"` (the default):
+
+```r
+> spectronaut_DEPs <- processing_DEPs(spect_raw, data_type="spectronaut")
+Aviso:
+1035 row(s) (0.95% of the rows) removed: no gene name (60), protein group (multi_protein = drop) (60), protein group with several genes (735), several genes (multi_gene = drop) (180). They are in metadata(se_track)$identification$discarded_groups 
+```
+
+## 2. What was removed
+
+The report of the removal is saved in the metadata of the SE object, inside the attribute `se_track` of the table:
+
+```r
+> id <- S4Vectors::metadata(attr(spectronaut_DEPs, "se_track"))$identification
+> 
+> id$rows_by_reason                                                    # the four reasons and "kept"
+
+                                kept                         no gene name protein group (multi_protein = drop)     protein group with several genes 
+                              107875                                   60                                   60                                  735 
+   several genes (multi_gene = drop) 
+                                 180 
+> c(removed = id$n_rows_discarded, total = id$n_rows)                  # 1035 of 108910
+removed   total 
+   1035  108910 
+> length(unique(spectronaut_DEPs$Comparison))                          # number of comparisons (15?)
+[1] 15
+> nrow(spectronaut_DEPs) == nrow(attr(spectronaut_DEPs, "se_track"))   # TRUE: table and SE have the same rows
+[1] TRUE
+> head(id$discarded_groups)  
+                            Protein.IDs                          Gene.Names                               reason
+327                   A0A0B4J2D5;P0DPI2                               GATD3 protein group (multi_protein = drop)
+642                P0DP23;P0DP24;P0DP25                   CALM1;CALM2;CALM3     protein group with several genes
+882                       P63092;Q5JWF2                                GNAS protein group (multi_protein = drop)
+1359                      P12532;P17540                 CKMT1A;CKMT1B;CKMT2     protein group with several genes
+1487                      P0C0S5;Q71UI9                         H2AZ1;H2AZ2     protein group with several genes
+1601 Q15776;Q4V348;Q5TYW1;Q6AZW8;Q8NB50 ZKSCAN8;ZNF658B;ZNF658;ZNF660;ZFP62     protein group with several genes
+```
+
+## 3. Applying the function again
+
+If the function is applied to the data that have already been processed, nothing else should be removed, and the SE object
+should have the same rows as the table:
+
+```r
+> spectronaut_clean <- .manage_identification(spectronaut_DEPs, multi_gene = "drop")
+> 
+> attr(spectronaut_clean, "se_track")                                   # the SE, without the removed rows
+class: SummarizedExperiment 
+dim: 107875 9 
+metadata(7): data_type raw_data ... steps identification
+assays(2): spectronaut DEPs
+rownames(107875): 1 2 ... 108909 108910
+rowData names(0):
+colnames(9): Protein.IDs Comparison ... ProteinDescriptions Change
+colData names(0):
+> S4Vectors::metadata(attr(spectronaut_clean, "se_track"))$identification$rows_by_reason   # how many and why
+
+  kept 
+107875 
+```
+
+## 4. Analysis of the results
+
+Analyzing the returns, we can say that:
+
+1. **The function removes what we decided.** `processing_DEPs()` removed 1,035 of the 108,910 rows (0.95%). By reason:
+
+| Reason | Rows | Different proteins or groups (rows / 15) |
+|---|---|---|
+| Protein group with several genes | 735 | 49 |
+| Protein group with one gene (removed because `multi_protein = "drop"`) | 60 | 4 |
+| Row without gene name | 60 | 4 |
+| One protein with several genes (removed because `multi_gene = "drop"`) | 180 | 12 |
+| **Total removed** | **1,035** | **69** |
+| Kept | 107,875 | |
+| **Total rows** | **108,910** | |
+
+   The rows removed plus the rows kept add up to the total, so every row has one and only one reason.
+
+2. **The numbers match what we counted before.** The two protein-group rows add up to 795 (735 + 60), the 0.73% of protein
+   groups we had found in the data, with 60 groups with one gene and 735 with several. So **all** the protein groups were
+   removed, as the rules say. The other 240 rows are the ones without gene name (60) and the single proteins with several
+   genes (180).
+
+3. **The table and the SE object stay in sync.** The SummarizedExperiment has 107,875 rows, which is 108,910 - 1,035, and
+   `nrow(spectronaut_DEPs) == nrow(attr(spectronaut_DEPs, "se_track"))` is `TRUE`. Both assays (`spectronaut` and `DEPs`) have
+   the same rows, and the original row names are kept (they end at 108,910), so the rows were subset and not renumbered. The
+   function would have stopped if the table and the SE had a different number of rows. This also answers the pending doubt about
+   subsetting the SE (`se_track[keep, ]`) when the assays are data.frames.
+
+4. **The data have 15 comparisons, and every affected protein is in all of them.** The 735, 60, 60 and 180 rows divided by 15
+   give 49, 4, 4 and 12, that is, 69 different proteins or groups removed (1,035 / 15). The table `discarded_groups` has exactly
+   69 rows, with the same 4, 4, 49 and 12 by reason, so every protein or group that was removed appears in the 15 comparisons.
+
+5. **The groups removed are the ambiguous ones.** These are the first six rows of `discarded_groups`:
+
+| Protein.IDs | Gene.Names | Reason |
+|---|---|---|
+| A0A0B4J2D5;P0DPI2 | GATD3 | protein group (multi_protein = drop) |
+| P0DP23;P0DP24;P0DP25 | CALM1;CALM2;CALM3 | protein group with several genes |
+| P63092;Q5JWF2 | GNAS | protein group (multi_protein = drop) |
+| P12532;P17540 | CKMT1A;CKMT1B;CKMT2 | protein group with several genes |
+| P0C0S5;Q71UI9 | H2AZ1;H2AZ2 | protein group with several genes |
+| Q15776;Q4V348;Q5TYW1;Q6AZW8;Q8NB50 | ZKSCAN8;ZNF658B;ZNF658;ZNF660;ZFP62 | protein group with several genes |
+
+   All six are protein groups (several accessions separated by `;`). Four of them have several genes, and they are families of
+   paralogs (calmodulins CALM1-3, creatine kinases CKMT1A, CKMT1B and CKMT2, histone variants H2AZ1 and H2AZ2, and zinc finger
+   proteins), where the peptides cannot tell which gene was measured, so the identification is ambiguous. The other two (GATD3 and
+   GNAS) have one gene for two accessions: they are removed too, because the rule is to remove **all** the protein groups
+   (`multi_protein = "drop"`), and not only the ones with several genes.
+
+6. **The four reasons, with two examples of each.** The first six rows only had two of the reasons. Taking the first two of each
+   one (section 5), all four appear:
+
+| Protein.IDs | Gene.Names | Reason |
+|---|---|---|
+| P00761 | NA | no gene name |
+| O60361 | NA | no gene name |
+| A0A0B4J2D5;P0DPI2 | GATD3 | protein group (multi_protein = drop) |
+| P63092;Q5JWF2 | GNAS | protein group (multi_protein = drop) |
+| P0DP23;P0DP24;P0DP25 | CALM1;CALM2;CALM3 | protein group with several genes |
+| P12532;P17540 | CKMT1A;CKMT1B;CKMT2 | protein group with several genes |
+| P62805 | H4C1;H4C11;H4C12;H4C13;H4C14;H4C15;H4C16;H4C2;H4C3;H4C4;H4C5;H4C6;H4C8;H4C9 | several genes (multi_gene = drop) |
+| Q71DI3 | H3C13;H3C14;H3C15 | several genes (multi_gene = drop) |
+
+   - **Without gene name.** The two examples have an accession and no gene name. `P00761` is, as far as I know, porcine
+     trypsin, a usual contaminant of the digestion, which has no human gene. `O60361` has not been looked up.
+   - **One protein with several genes.** Both are **one accession** (so they are not protein groups) with several genes, and both
+     are histones: `P62805` is histone H4, with 14 genes (`H4C1` to `H4C9`), and `Q71DI3` is a histone H3, with 3 genes
+     (`H3C13`, `H3C14` and `H3C15`). They are families of genes that code for the same histone protein, so the ambiguity is in
+     the gene and not in the protein. With `multi_gene = "drop"` they are removed, and they are the cases where
+     `multi_gene = "similar_name"` would give a different result (see point 9).
+
+7. **The report is saved.** The metadata of the SE (seven elements) include `identification`, with the reason of each removed
+   row (`rows_by_reason`) and the table of discarded groups (`discarded_groups`).
+
+8. **Applying the function twice removes nothing.** The second call returns only `kept` (107,875 rows) and no warning, because
+   `spectronaut_DEPs` had already been cleaned by `processing_DEPs()`. It is idempotent, so it does not need to be run again by
+   hand after `processing_DEPs()`. To read the reasons of the real removal, use the object that `processing_DEPs()` returned
+   (as in section 2), not the one of the second call, whose report only has `kept`.
+
+9. **What this check does not show.** It only used `multi_gene = "drop"`. The options `"similar_name"`, `"first"` and `"split"`
+   have not been run. For the two histone cases, the rule of `similar_name` (distance of at most 1 letter between every pair of
+   names, and the same first 3 characters), applied with a copy of the rule outside R, gives: the 3 genes of `Q71DI3` are similar,
+   so that row would be kept; the 14 names of `P62805` are not (the names `H4C2` and `H4C13` differ in 2 characters), unless
+   the distance allowed is 2. This has to be confirmed with the real function (section 5).
+
+## 5. Code to finish the check
+
+```r
+id <- S4Vectors::metadata(attr(spectronaut_DEPs, "se_track"))$identification
+
+nrow(id$discarded_groups)                                       # 69 expected (1035 / 15)
+table(id$discarded_groups$reason)                               # 4, 4, 49 and 12 expected
+
+# Two examples of each reason (to look at the rows without gene name and the single proteins with several genes)
+do.call(rbind, lapply(split(id$discarded_groups, id$discarded_groups$reason), head, 2))
+```
+
+Result (as it was obtained):
+
+```r
+> nrow(id$discarded_groups)                                       # 69 expected (1035 / 15)
+[1] 69
+> table(id$discarded_groups$reason)                               # 4, 4, 49 and 12 expected
+
+                        no gene name protein group (multi_protein = drop)     protein group with several genes 
+                                   4                                    4                                   49 
+   several genes (multi_gene = drop) 
+                                  12 
+```
+
+The 12 proteins with one accession and several genes are the ones that `multi_gene = "similar_name"` would decide on. To see
+what the rule does with each one in the real function:
+
+```r
+> dg   <- id$discarded_groups[id$discarded_groups$reason == "several genes (multi_gene = drop)", ]
+> sets <- strsplit(dg$Gene.Names, ";", fixed = TRUE)
+> 
+> data.frame(dg[, c("Protein.IDs", "Gene.Names")],
++            similar       = vapply(sets, .similar_names, logical(1)),
++            similar_dist2 = vapply(sets, .similar_names, logical(1), max_dist = 2),
++            row.names = NULL)
+   Protein.IDs                                                                  Gene.Names similar similar_dist2
+1       P62805 H4C1;H4C11;H4C12;H4C13;H4C14;H4C15;H4C16;H4C2;H4C3;H4C4;H4C5;H4C6;H4C8;H4C9   FALSE          TRUE
+2       Q71DI3                                                           H3C13;H3C14;H3C15    TRUE          TRUE
+3       Q16637                                                                   SMN1;SMN2    TRUE          TRUE
+4       P68431                        H3C1;H3C10;H3C11;H3C12;H3C2;H3C3;H3C4;H3C6;H3C7;H3C8   FALSE          TRUE
+5       P69905                                                                   HBA1;HBA2    TRUE          TRUE
+6       Q9H3K6                                                                BOLA2;BOLA2B    TRUE          TRUE
+7       P32969                                                   RPL9;RPL9P7;RPL9P8;RPL9P9   FALSE          TRUE
+8       P84243                                                                 H3-3A;H3-3B    TRUE          TRUE
+9       Q96JG8                                                              MAGED4;MAGED4B    TRUE          TRUE
+10      Q99666                                                                 RGPD5;RGPD6    TRUE          TRUE
+11      P47929                                                              LGALS7;LGALS7B    TRUE          TRUE
+12      P23610                                                              F8A1;F8A2;F8A3    TRUE          TRUE
+```
+
+# Checking that analysis_common.R file functions works
+
+```{r}
+
+```
+
+# Checking that .run_ora is useful and line-code save than enricher_** functions already developed
+
+
+```{r}
+comps <- unique(spectronaut_clean$Comparison)[1:3]
+se    <- attr(spectronaut_clean, "se_track", exact = TRUE)
+one   <- function(cc) spectronaut_clean[spectronaut_clean$Comparison == cc, ]   # la tabla de UNA comparación
+cut   <- list(pvalueCutoff = 1, qvalueCutoff = 1)                               # así as.data.frame() da TODOS los términos
+
+# A: tus enrichers
+run_A <- function(onto){
+  lapply(setNames(comps, comps), function(cc){
+    d <- one(cc)
+    switch(onto,
+      KEGG = do.call(kegg_enricher, c(list(d, se, organism = "Homo sapiens", keyType = "uniprot", method = "KEGG"), cut)),
+      WP   = do.call(wp_enricher,   c(list(d, se, organism = "Homo sapiens"), cut)),
+      GO   = do.call(go_enricher,   c(list(d, se, organism = "Homo sapiens", keyType = "SYMBOL", ont = "BP"), cut)),
+      PC   = do.call(pc_enricher,   c(list(d, se, keyType = "hgnc"), cut)))
+  })
+}
+
+# B: get_annotation una vez + .run_ora por comparación
+run_B <- function(onto){
+  annot <- switch(onto,
+    KEGG = get_annotation(spectronaut_clean, "Homo sapiens", "KEGG", keyType = "uniprot"),
+    WP   = get_annotation(spectronaut_clean, "Homo sapiens", "WP"),
+    GO   = get_annotation(spectronaut_clean, "Homo sapiens", "GO", "BP", "SYMBOL"),
+    PC   = get_annotation(spectronaut_clean, "Homo sapiens", "PC"))
+  lapply(setNames(comps, comps), function(cc) do.call(.run_ora, c(list(one(cc), se, annot), cut)))
+}
+
+# Comparación de los resultados (términos, conteos y p-valores)
+compare_ora <- function(a, b){
+  if (is.null(a) || is.null(b)) return(c(terms.A = NA, terms.B = NA, common = NA, same.Count = NA, max.diff.pvalue = NA))
+  ta <- as.data.frame(a)[, c("ID", "Count", "pvalue")]
+  tb <- as.data.frame(b)[, c("ID", "Count", "pvalue")]
+  m  <- merge(ta, tb, by = "ID", suffixes = c(".A", ".B"))
+  c(terms.A = nrow(ta), terms.B = nrow(tb), common = nrow(m),
+    same.Count = sum(m$Count.A == m$Count.B), max.diff.pvalue = max(abs(m$pvalue.A - m$pvalue.B)))
+}
+
+for (onto in c("GO", "KEGG", "WP", "PC")){
+  cat("\n=====", onto, "=====\n")
+  t_A <- system.time(res_A <- run_A(onto))["elapsed"]
+  t_B <- system.time(res_B <- run_B(onto))["elapsed"]
+  print(sapply(comps, function(cc) compare_ora(res_A[[cc]], res_B[[cc]])))
+  cat("time (s): A =", round(t_A, 1), "| B =", round(t_B, 1), "\n")
+}
+```
