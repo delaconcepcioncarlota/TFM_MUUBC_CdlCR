@@ -227,6 +227,23 @@ proteins could be involved on the study (for cancer some cancer regulators,
 depending on the tissue or other type of situations which could be informative) 
 comparing with studies already made.
 
+## How they are being managed now?
+
+| Situation of the row | Argument | Option | What happens |
+|---|:---:|:---:|---|
+| No gene name | any | any | Discarded |
+| One accession and one gene | any | any | Kept |
+| One accession and several genes | `multi_gene` | `"drop"` | Discarded |
+| One accession and several genes | `multi_gene` | `"first"` | Kept with the first gene |
+| One accession and several genes | `multi_gene` | `"split"` | Kept with all the genes |
+| Protein group with one gene | `multi_protein` | `"oneGene"` | Kept (could be any isoform), unless one accession has no gene name |
+| Protein group with one gene | `multi_protein` | `"drop"` | Discarded |
+| Protein group with one gene | `multi_protein` | `"first"` | Kept with the first accession |
+| Protein group with one gene | `multi_protein` | `"split"` | Kept with all the accessions |
+| Protein group with several genes | `multi_protein` | `"drop"` and `"oneGene"` | Discarded |
+| Protein group with several genes | `multi_protein` | `"first"` | Kept with the first accession; then `multi_gene` is applied to its genes |
+| Protein group with several genes | `multi_protein` | `"split"` | Kept with all the accessions; then `multi_gene` is applied to its genes |
+ 
 # Which kind of plots im going to made?
 
 ## clusterProfiler plots
@@ -252,3 +269,193 @@ comparing with studies already made.
 
 FIX ME: (*) The documentation I reviewed only demonstrates `barplot()`, `heatplot()` and `ssplot()` with ORA results. I have not verified whether they accept `gseaResult` in your enrichplot version, so test it before exposing them for GSEA in PROA.
 
+
+# How manage parental annotations?
+
+The following code check whether the annotations are spread and the gson is equivalent to the OrgDb. 
+
+```{r}
+> gson <- clusterProfiler::gson_GO(org.Hs.eg.db, keytype = "ENTREZID", ont = "BP")
+'select()' returned 1:1 mapping between keys and columns
+> g2g  <- unique(gson@gsid2gene)                       # columns: gsid, gene
+> genes_of <- function(term) unique(g2g$gene[g2g$gsid == term])
+> 
+> # 1. The root term. If the annotations are spread upwards, it has almost all the genes; if not, it has none or very few
+> length(genes_of("GO:0008150"))                       # biological_process: thousands of genes expected
+[1] 18842
+> 
+> # 2. Pairs term-gene: the table of gson against the direct annotations only
+> direct <- AnnotationDbi::select(org.Hs.eg.db, keys = keys(org.Hs.eg.db, "ENTREZID"),
++                                 keytype = "ENTREZID", columns = c("GO", "ONTOLOGY"))
+'select()' returned 1:many mapping between keys and columns
+> direct <- unique(direct[!is.na(direct$GO) & direct$ONTOLOGY == "BP", c("GO", "ENTREZID")])
+> c(direct = nrow(direct), gson = nrow(g2g))           # gson much larger = spread
+ direct    gson 
+ 138588 1144836 
+> 
+> # 3. A term and its parents: every gene of the child has to be in the parent
+> child   <- "GO:0006915"                              # apoptotic process
+> parents <- AnnotationDbi::mget(child, GOBPPARENTS)[[child]]
+> parents <- parents[names(parents) == "isa"]          # only the is_a parents
+> sapply(parents, function(p) mean(genes_of(child) %in% genes_of(p)))   # 1 for each parent
+isa 
+  1 
+> gene <- genes_of("GO:0006915")[1:200]                # a list with real signal
+> 
+> a <- clusterProfiler::enrichGO(gene, OrgDb = org.Hs.eg.db, keyType = "ENTREZID", ont = "BP",
++                                pvalueCutoff = 1, qvalueCutoff = 1)
+> b <- clusterProfiler::enricher(gene, gson = gson, pvalueCutoff = 1, qvalueCutoff = 1)
+> 
+> m <- merge(as.data.frame(a)[, c("ID", "Count", "pvalue")],
++            as.data.frame(b)[, c("ID", "Count", "pvalue")], by = "ID", suffixes = c(".enrichGO", ".gson"))
+> c(enrichGO = nrow(as.data.frame(a)), gson = nrow(as.data.frame(b)), common = nrow(m))   # the three equal
+enrichGO     gson   common 
+    3885     3885     3885 
+> all.equal(m$pvalue.enrichGO, m$pvalue.gson)          # TRUE, or very close
+[1] TRUE
+> # 4. GSEA checks
+> set.seed(1)
+> ranking <- sort(setNames(rnorm(length(unique(g2g$gene))), unique(g2g$gene)), decreasing = TRUE)
+> 
+> x <- clusterProfiler::gseGO(ranking, OrgDb = org.Hs.eg.db, keyType = "ENTREZID", ont = "BP",
++                             pvalueCutoff = 1, eps = 0)
+> y <- clusterProfiler::GSEA(ranking, gson = gson, pvalueCutoff = 1, eps = 0)
+> 
+> identical(sort(x@result$ID), sort(y@result$ID))                                  # TRUE: the same terms
+[1] TRUE
+> all(x@result$setSize[match(y@result$ID, x@result$ID)] == y@result$setSize)       # TRUE: the same sizes
+[1] TRUE
+```
+
+clusterProfiler::gson_GO() spreads the annotations to the parental terms. The gson object is equivalent to the OrgDb annotation that enrichGO() and gseGO() use. It can therefore be used for GSEA with GO.
+
+Limits of the check:
+
+- It was done only for Homo sapiens and the BP subontology. MF and CC use the same code path (ont), but they were not run, and no other species was tested.
+- For GSEA, only the terms and their sizes were compared. The NES and p-values come from random permutations, so they are not expected to be identical. The ranking was random (rnorm), not real data.
+- The check was done with the installed versions of clusterProfiler and org.Hs.eg.db. Note them (for example packageVersion("clusterProfiler") and packageVersion("org.Hs.eg.db")) and repeat the check if they change.
+
+# How manage UniProt-Symbol-Entrez identification convertion?
+
+In order to decide which path is better to conver Uniprot identificators to symbols and entrezIDs, a benchmarking will be realized with the following species:
+
+- *Homo sapiens*
+- *Mus musculus*
+- *Danio rerio*
+- *E coli*
+- *Arabidopsis thailiana*
+- *Drosophila melanogaster*
+- *Xenopus laevis*
+- *Ovis aries*
+
+First of all, there are not Bioconductor3.23 Ovis aries db available, so it will not be analyzed
+Secondly, there are some species without UNIPROT accesion numbers on the db. these are Ec and At. Then, this are not going to be analyzed neither.
+
+ Hs 
+[1] "SYMBOL"   "ENTREZID" "UNIPROT" 
+
+ Mm 
+[1] "SYMBOL"   "ENTREZID" "UNIPROT" 
+
+ Dr 
+[1] "SYMBOL"   "ENTREZID" "UNIPROT" 
+
+ Ec 
+[1] "SYMBOL"   "ENTREZID"
+
+ At 
+[1] "SYMBOL"   "ENTREZID"
+
+ Dm 
+[1] "SYMBOL"   "ENTREZID" "UNIPROT" 
+
+ Xl 
+[1] "SYMBOL"   "ENTREZID" "UNIPROT" 
+
+
+|Species |Original |Path         |Output   | % recovered|
+|:-------|:--------|:------------|:--------|-----------:|
+|Dm      |ENTREZID |direct       |SYMBOL   |      100.00|
+|Dm      |ENTREZID |direct       |UNIPROT  |      151.41|
+|Dm      |ENTREZID |via_SYMBOL   |UNIPROT  |      151.41|
+|Dm      |ENTREZID |via_UNIPROT  |SYMBOL   |       55.71|
+|Dm      |SYMBOL   |direct       |ENTREZID |      100.00|
+|Dm      |SYMBOL   |direct       |UNIPROT  |      151.41|
+|Dm      |SYMBOL   |via_ENTREZID |UNIPROT  |      151.41|
+|Dm      |SYMBOL   |via_UNIPROT  |ENTREZID |       55.71|
+|Dm      |UNIPROT  |direct       |ENTREZID |       36.80|
+|Dm      |UNIPROT  |direct       |SYMBOL   |       36.80|
+|Dm      |UNIPROT  |via_ENTREZID |SYMBOL   |       36.80|
+|Dm      |UNIPROT  |via_SYMBOL   |ENTREZID |       36.80|
+|Dr      |ENTREZID |direct       |SYMBOL   |       84.68|
+|Dr      |ENTREZID |direct       |UNIPROT  |      112.70|
+|Dr      |ENTREZID |via_SYMBOL   |UNIPROT  |      112.70|
+|Dr      |ENTREZID |via_UNIPROT  |SYMBOL   |       45.66|
+|Dr      |SYMBOL   |direct       |ENTREZID |      118.10|
+|Dr      |SYMBOL   |direct       |UNIPROT  |      133.10|
+|Dr      |SYMBOL   |via_ENTREZID |UNIPROT  |      133.10|
+|Dr      |SYMBOL   |via_UNIPROT  |ENTREZID |       53.92|
+|Dr      |UNIPROT  |direct       |ENTREZID |       40.51|
+|Dr      |UNIPROT  |direct       |SYMBOL   |       40.51|
+|Dr      |UNIPROT  |via_ENTREZID |SYMBOL   |       40.51|
+|Dr      |UNIPROT  |via_SYMBOL   |ENTREZID |       40.52|
+|Hs      |ENTREZID |direct       |SYMBOL   |       99.95|
+|Hs      |ENTREZID |direct       |UNIPROT  |       60.35|
+|Hs      |ENTREZID |via_SYMBOL   |UNIPROT  |       60.35|
+|Hs      |ENTREZID |via_UNIPROT  |SYMBOL   |       10.24|
+|Hs      |SYMBOL   |direct       |ENTREZID |      100.05|
+|Hs      |SYMBOL   |direct       |UNIPROT  |       60.38|
+|Hs      |SYMBOL   |via_ENTREZID |UNIPROT  |       60.38|
+|Hs      |SYMBOL   |via_UNIPROT  |ENTREZID |       10.25|
+|Hs      |UNIPROT  |direct       |ENTREZID |       16.97|
+|Hs      |UNIPROT  |direct       |SYMBOL   |       16.97|
+|Hs      |UNIPROT  |via_ENTREZID |SYMBOL   |       16.97|
+|Hs      |UNIPROT  |via_SYMBOL   |ENTREZID |       16.97|
+|Mm      |ENTREZID |direct       |SYMBOL   |       99.75|
+|Mm      |ENTREZID |direct       |UNIPROT  |       66.12|
+|Mm      |ENTREZID |via_SYMBOL   |UNIPROT  |       66.12|
+|Mm      |ENTREZID |via_UNIPROT  |SYMBOL   |       19.29|
+|Mm      |SYMBOL   |direct       |ENTREZID |      100.25|
+|Mm      |SYMBOL   |direct       |UNIPROT  |       66.29|
+|Mm      |SYMBOL   |via_ENTREZID |UNIPROT  |       66.29|
+|Mm      |SYMBOL   |via_UNIPROT  |ENTREZID |       19.34|
+|Mm      |UNIPROT  |direct       |ENTREZID |       29.17|
+|Mm      |UNIPROT  |direct       |SYMBOL   |       29.17|
+|Mm      |UNIPROT  |via_ENTREZID |SYMBOL   |       29.17|
+|Mm      |UNIPROT  |via_SYMBOL   |ENTREZID |       29.17|
+|Xl      |ENTREZID |direct       |SYMBOL   |       94.33|
+|Xl      |ENTREZID |direct       |UNIPROT  |      203.41|
+|Xl      |ENTREZID |via_SYMBOL   |UNIPROT  |      203.41|
+|Xl      |ENTREZID |via_UNIPROT  |SYMBOL   |       76.68|
+|Xl      |SYMBOL   |direct       |ENTREZID |      106.01|
+|Xl      |SYMBOL   |direct       |UNIPROT  |      215.63|
+|Xl      |SYMBOL   |via_ENTREZID |UNIPROT  |      215.63|
+|Xl      |SYMBOL   |via_UNIPROT  |ENTREZID |       81.28|
+|Xl      |UNIPROT  |direct       |ENTREZID |       37.70|
+|Xl      |UNIPROT  |direct       |SYMBOL   |       37.70|
+|Xl      |UNIPROT  |via_ENTREZID |SYMBOL   |       37.70|
+|Xl      |UNIPROT  |via_SYMBOL   |ENTREZID |       37.70|
+
+
+|Path         | Mean recovery (%)|    SD|
+|:------------|-----------------:|-----:|
+|direct       |             84.87| 51.34|
+|via_ENTREZID |             78.80| 65.53|
+|via_SYMBOL   |             75.52| 61.05|
+|via_UNIPROT  |             42.81| 26.49|
+
+|conversion         | mean_recovery| sd_recovery|
+|:------------------|-------------:|-----------:|
+|SYMBOL → UNIPROT   |        125.36|       60.73|
+|ENTREZID → UNIPROT |        118.80|       56.67|
+|SYMBOL → ENTREZID  |         74.49|       37.79|
+|ENTREZID → SYMBOL  |         68.63|       34.08|
+|UNIPROT → ENTREZID |         32.23|        8.97|
+|UNIPROT → SYMBOL   |         32.23|        8.96|
+
+|path         | mean_recovery| median_recovery| min_recovery| max_recovery|
+|:------------|-------------:|---------------:|------------:|------------:|
+|direct       |         84.87|           89.50|        16.97|       215.63|
+|via_ENTREZID |         78.80|           50.44|        16.97|       215.63|
+|via_SYMBOL   |         75.52|           50.44|        16.97|       203.41|
+|via_UNIPROT  |         42.81|           49.79|        10.24|        81.28|

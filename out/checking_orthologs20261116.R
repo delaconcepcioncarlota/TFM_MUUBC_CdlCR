@@ -64,7 +64,7 @@ kegg_orths <- .get_closest_orgs(rings, candidates_KEGG$species, species, "KEGG")
 
 # For WP annotation
 
-candidates_WP <- get_wp_organisms()
+candidates_WP <- clusterProfiler::get_wp_organisms()
 
 wp_orths <- .get_closest_orgs(rings, candidates_WP, species, "WP")
 

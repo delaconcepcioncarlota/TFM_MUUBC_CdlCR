@@ -88,8 +88,7 @@ go_candidates <- unique(c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taur
 # FIX ME: confirm the name of the function that lists the KEGG organisms (.get_org_lists or .get_res)
 orgs_kegg       <- .get_org_lists("https://rest.kegg.jp/list/genome")
 kegg_candidates <- .get_KEGG_species(orgs_kegg, length(orgs_kegg))     # data frame with a `species` column
-# FIX ME: check which package exports get_wp_organisms and add its prefix (package::)
-wp_candidates   <- get_wp_organisms()
+wp_candidates   <- clusterProfiler::get_wp_organisms()
 
 check_true("GO has 20 different candidates", length(go_candidates) == 20)
 check_true("KEGG candidates: data frame with a species column",
