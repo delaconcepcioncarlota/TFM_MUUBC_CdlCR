@@ -23,7 +23,7 @@ library(ggplot2)
 ###############
 
 spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv",
-                                 logFC = 0.26,# as in https://doi.org/10.3390/cells15191720
+                                 logFC = 0.26, # as in https://doi.org/10.3390/cells15191720
                                  adj.Pvalue = 0.05)
 
 spectronaut_DEPs <- processing_DEPs(spect_raw, data_type="spectronaut")
