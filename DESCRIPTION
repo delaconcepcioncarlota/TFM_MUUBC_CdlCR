@@ -26,7 +26,8 @@ Imports:
     SummarizedExperiment,
     sysfonts,
     showtext,
-    orthogene
+    orthogene,
+    tools
 Suggests:
     testthat (>= 3.0.0),
     knitr,
