@@ -1,17 +1,92 @@
-# loading_spectronaut.R
-
-#' Function to manage spectronaut data throught SE objects
-#' The function loading_spectornaut will be the base
-#' The name is temp. This will be the final function
+#' Load Spectronaut differential abundance results
+#'
+#' Reads a Spectronaut candidates table and converts it into the unified format. 
+#' One row per protein group and comparison, with gene symbols, Entrez IDs, 
+#' adjusted p-values and, optionally, the  Up / Down / No change classification.
+#'
+#' @details
+#' The file must contain, at least, the columns \code{ProteinGroups},
+#' \code{Comparison..group1.group2.}, \code{AVG.Log2.Ratio} and \code{Pvalue}. 
+#'
+#' The data are processed as follows:
+#' \enumerate{
+#'   \item Gene names and Entrez IDs are obtained using the UniProt accessions of the
+#'     protein groups. An internet connection is required. Each protein group is 
+#'     queried only once, even if it appears in several comparisons. 
 #' 
-#' @param spectronaut_path file path
+#'     All the accessions of a protein group (separated by \code{;}) are queried, and the
+#'     identifiers found for all of them are kept, without repetitions and
+#'     separated by \code{;} (e.g. \code{"CT45A8;CT45A9;CT45A2"}). A group with no
+#'     identifier gets \code{NA}.
+#'   \item P-values are adjusted with the Benjamini-Hochberg method separately
+#'     within each comparison. The result is stored in \code{adj.P.Val}; the
+#'     \code{Qvalue} of Spectronaut is not used. A warning is always issued to
+#'     notify it. # FIX ME, ask fernando why they use qvalue and not pvaladj
 #' 
+#'   \item Comparison names are modified: whitespace around \code{/} is replaced by 
+#'    \code{-}, any other whitespace by \code{.} and the prefix \code{C.} is added to 
+#'    names starting with a number, a dot followed by a number, or an underscore.
+#'    A warning lists every modified name.
+#'   \item If \code{filtered = FALSE}, the column \code{Change} is added. A protein
+#'     is \code{"Up"} if \code{logFC >= logFC_th} and \code{"Down"} if
+#'     \code{logFC <= -logFC_th}, in both cases with \code{adj.P.Val <= adj.Pvalue}
+#'     (both limits included). Otherwise it is \code{"No change"}, also when
+#'     \code{logFC} or \code{adj.P.Val} is \code{NA}.
+#' }
 #' 
+#' The annotation issues warnings when UniProt accessions could not be mapped,
+#' when protein groups have no gene name nor Entrez ID, and when some groups are
+#' mapped to only one of the two identifiers (with the percentage).
+#'
+#' @param spectronaut_path Path to the Spectronaut file.
+#' @param filtered Logical. \code{FALSE} (default) if the table is not filtered. 
+#'   Then \code{Change} is obtained using \code{logFC_th} and \code{adj.Pvalue}.
+#'  \code{TRUE} if the table already contains only the differentially abundant 
+#'    proteins (No column is added). 
+#' @param logFC_th Numeric (1 as default). Absolute log2 fold-change threshold used to classify
+#'   proteins as Up or Down. Only used when \code{filtered = FALSE}.
+#' @param adj.Pvalue Numeric between 0 and 1. Adjusted p-value threshold. Only used
+#'   when \code{filtered = FALSE} (0.05 as default).
+#' @param file_format Format of the file. Currently only \code{"tsv"} is supported. 
+#'   If \code{NULL} (default), the format is taken from the file extension; if it is 
+#'   given, it must match the extension.
+#'
+#' @return A \code{data.frame} with the columns \code{Protein.IDs},
+#'   \code{Comparison}, \code{Gene.Names}, \code{EntrezID}, \code{logFC},
+#'   \code{P.Value}, \code{adj.P.Val}, \code{ProteinDescriptions} (when is present)
+#'    and, if \code{filtered = FALSE}, \code{Change}.
+#'
+#'   The attribute \code{se_track} contains a \code{SummarizedExperiment} object
+#'   with the returned table as the assay \code{"spectronaut"}. Its metadata store:
+#'   \itemize{
+#'     \item \code{data_type}: \code{"spectronaut"}.
+#'     \item \code{raw_data}: the original table, with the comparison names already
+#'       modified and the adjusted p-values (\code{pValAdj}).
+#'     \item \code{protein_annotations}: data.frame with one row per unique protein
+#'       group and the columns \code{ProteinGroups}, \code{Gene.Names} and
+#'       \code{EntrezID}.
+#'     \item \code{annotation_summary}: data.frame with the coverage of the
+#'       annotation: \code{Proteins.Total}, \code{Both.Names},
+#'       \code{Only.Symbol}, \code{Only.Entrez} and \code{No.Match}, each one with
+#'       its count and percentage.
+#'     \item \code{params}: the parameters used (\code{logFC}, the threshold used
+#'       for \code{Change}; \code{adj.Pvalue}, \code{filtered} and
+#'       \code{file_format}).
+#'   }
+#'
+#'
+#' @examples
+#' \dontrun{
+#' spectronaut_data <- loading_spectronaut("path/to/Spectronaut_candidates.tsv",
+#'                                         logFC_th = 2, adj.Pvalue = 0.01)
+#' attr(spectronaut_data, "se_track")
+#' }
+#'
 #' @export
  loading_spectronaut <- function(spectronaut_path, 
                                   filtered = FALSE,
                                   # To filter data when filtered is FALSE
-                                  logFC = 1,
+                                  logFC_th = 1,
                                   adj.Pvalue = 0.05,
                                   file_format = NULL){
    
@@ -172,7 +247,7 @@
    
    # Adding the Change column (Up / Down / No change) when data is not filtered
    if (!filtered) {
-     spectronaut_output <- .get_change(spectronaut_output, logFC, adj.Pvalue)
+     spectronaut_output <- .get_change(spectronaut_output, logFC_th, adj.Pvalue)
    }
    
    se_track <- SummarizedExperiment(assays = list("spectronaut" = spectronaut_output),
@@ -181,9 +256,11 @@
                                                     annotation_summary = annotation_summary,
                                                     protein_annotations = annotation_tbl,
                                                     params = list(
-                                                      "logFC" = logFC,
-                                                      "adj.Pvalue" = adj.Pvalue,
-                                                      "filtered" = filtered,
+                                                      "logFC"       = if (filtered) NA 
+                                                                      else abs(logFC_th),
+                                                      "adj.Pvalue"  = if (filtered) NA 
+                                                                      else adj.Pvalue,
+                                                      "filtered"    = filtered,
                                                       "file_format" = file_format
                                                     )))
    # Adding se_track as object attribute

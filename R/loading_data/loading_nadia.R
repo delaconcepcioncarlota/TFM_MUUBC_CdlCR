@@ -9,11 +9,34 @@
 #' @param file_format supported formats are `"nadia"` and `"tsv"`. `NULL` (default) uses the one detected from the extension. If it is
 #'   given, it has to match the extension of the file
 #' 
-#' @return A data.frame with the differential results (columns `Protein.IDs`, `Comparison`, `Gene.Names`, `logFC`, `P.Value`, 
-#'   `adj.P.Val`, the other columns of NADIA and `EntrezID`), one row per protein group and comparison. The SummarizedExperiment 
-#'   object is in its attribute `se_track` (`attr(x, "se_track")`): its assay `NADIA` is the same table, and its metadata have 
-#'   `data_type`, `raw_data` (readed NADIA data), `annotation_summary` (coverage of the Entrez IDs), 
-#'   `protein_annotations` (the Entrez IDs of each protein group) and `params` (`path` and `file_format`).
+#' @return A \code{data.frame} with the columns \code{Protein.IDs},
+#'   \code{Comparison}, \code{Gene.Names}, \code{EntrezID}, \code{logFC},
+#'   \code{P.Value}, \code{adj.P.Val}, \code{ProteinDescriptions} (when is present)
+#'    and \code{Change}.
+#'
+#'   The attribute \code{se_track} contains a \code{SummarizedExperiment} object
+#'   with the returned table as the assay \code{"nadia"}. Its metadata store:
+#'   \itemize{
+#'     \item \code{data_type}: \code{"nadia"}.
+#'     \item \code{raw_data}: the original table, with the comparison names already
+#'       modified and the adjusted p-values (\code{pValAdj}).
+#'     \item \code{protein_annotations}: data.frame with one row per unique protein
+#'       group and the columns \code{ProteinGroups}, \code{Gene.Names} and
+#'       \code{EntrezID}.
+#'     \item \code{annotation_summary}: data.frame with the coverage of the
+#'       annotation: \code{Proteins.Total}, \code{Both.Names},
+#'       \code{Only.Symbol}, \code{Only.Entrez} and \code{No.Match}, each one with
+#'       its count and percentage.
+#'     \item \code{params}: the parameters used (\code{logFC}, the threshold used
+#'       for \code{Change}; \code{adj.Pvalue}, \code{filtered} and
+#'       \code{file_format}).
+#'   }
+#' 
+#' @examples
+#' \dontrun{
+#' nadia_data <- loading_nadia("path/to/nadia_candidates.nadia")
+#' attr(nadia_data, "se_track")
+#' }
 #' 
 #' @export
 
