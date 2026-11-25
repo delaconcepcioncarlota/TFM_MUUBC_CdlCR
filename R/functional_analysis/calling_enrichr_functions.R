@@ -234,3 +234,18 @@
   pcdata <- readRDS(paste0(file_name, ".rds"))
   return (pcdata)
 }
+
+#' Comparison of the data of an enricher
+#'
+#' @param data data.frame of one comparison, with the column Comparison.
+#' @return The name of the comparison. It stops if there is none or more than one.
+#' @noRd
+.get_comparison <- function(data){
+  stopifnot(is.data.frame(data), "Comparison" %in% names(data))
+  comp <- unique(as.character(data$Comparison))
+  if (length(comp) != 1){
+    stop("The data has to be of ONE comparison, and its column Comparison has ", length(comp), " value(s): ", 
+         paste(comp, collapse = ", "), call. = FALSE)
+  }
+  return(comp)
+}
