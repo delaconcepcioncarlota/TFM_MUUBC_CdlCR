@@ -1,678 +1,884 @@
 # string_analysis.R
-#'
-#' Functional analysis of differentially expressed proteins through the STRING API
-#'
-#' Runs an over-representation analysis (ORA, `enrichment` endpoint), a
-#' GSEA-like values/ranks analysis (`valuesranks_enrichment_submit` endpoint) or
-#' both, and stores the outputs in `metadata(se)$results$STRING`
-#' (`$ORA` and/or `$GSEA`). Figures and other outputs can be requested afterwards
-#' from the identifiers / job stored in the result.
-#'
-#' Parameters
-#' @param se SummarizedExperiment (e.g. `data$se_track`).
-#' @param analysis `"ORA"`, `"GSEA"` or `c("ORA", "GSEA")`.
-#' @param species NCBI/STRING taxon (e.g. 9606 for human).
-#' @param de_table data.frame with one row per quantified protein. If `NULL`
-#'   (default), `rowData(se)` is used.
-#' @param id_col column of `de_table` with the protein identifiers. If `NULL`
-#'   (default), the row names of `de_table` are used.
-#' @param sig_col (ORA) name of a logical column of `de_table`; `TRUE` marks the
-#'   differentially expressed proteins. Ignored if `ora_ids` is given.
-#' @param ora_ids (ORA) character vector with the proteins to analyse, in the
-#'   same namespace as `id_col`. Alternative to `sig_col`.
-#' @param value_col (GSEA) name of the numeric column of `de_table` used as value
-#'   (e.g. logFC or t statistic). The complete set of proteins is submitted.
-#' @param background (ORA) `"quantified"` (default) uses every protein of
-#'   `de_table` as background; `"none"` lets STRING use the whole proteome.
-#' @param map_ids (GSEA) if `TRUE` (default) identifiers are mapped to STRING
-#'   identifiers before submitting. ORA always maps them, because the background
-#'   only accepts STRING identifiers.
-#' @param api_key (GSEA) key obtained with [string_get_api_key()].
-#' @param ge_fdr (GSEA) FDR threshold used by STRING to call terms significant
-#'   (STRING default 0.01). It is a threshold on the results, not a filter of
-#'   the input: the complete set of proteins is always submitted. `NULL`
-#'   (default) lets STRING use its own default.
-#' @param rank_direction (GSEA) value sent as `ge_enrichment_rank_direction`:
-#'   it selects whether the enrichment is looked for at the top, at the bottom
-#'   or at both ends of the ranked values. STRING only shows -1 in its example;
-#'   the numeric coding is not documented. `NULL` (default) does not send it.
-#' @param ora_args named list with extra parameters for `enrichment`
-#'   (e.g. `list(max_fdr = 0.05, min_gene_count = 2)`).
-#' @param gsea_args named list with extra parameters for the submit endpoint.
-#' @param string_url STRING address. Use a version-specific one in production.
-#' @param caller_identity identifier of the tool, sent to STRING.
-#' @param chunk_size number of identifiers per mapping call.
-#' @param poll_interval seconds between job status checks (GSEA).
-#' @param poll_timeout minutes to wait for a GSEA job.
-#' @param remove_job if `TRUE`, the job is removed from the api_key after
-#'   downloading it. Links to the results stay accessible.
-#' @param out_dir if not `NULL`, folder where the tables and the parameters are
-#'   exported (a `STRING` subfolder is created).
-#' @param overwrite if `TRUE`, an existing `$ORA` / `$GSEA` result is replaced.
-#' @param assay_name assay on which the analysis is based (only recorded in the
-#'   steps).
-#' @param verbose print progress messages.
-#'
-#' @return `se` with the results (`metadata(se)$results$STRING`) and the steps
-#'   (`STRING_ORA`, `STRING_GSEA`) recorded.
+#
+# STRING analysis for PROA.
+# API documentation: https://string-db.org/help/api/
 
-string_analysis <- function(se,
-                            analysis,
+# Internal state used to throttle the calls to the STRING API
+.string_env <- new.env(parent = emptyenv())
+
+
+#' STRING analysis of proteins (ORA or GSEA input)
+#'
+#' Maps the proteins to STRING identifiers and, for every protein set, queries the
+#' STRING API (functional enrichment, PPI enrichment, network image, ...). The
+#' results are stored in `se_track` and returned together with it.
+#'
+#' Two kinds of input are accepted (`input_type`):
+#' * `"dep"` (ORA): table of statistical results (one row per protein and comparison).
+#'   The protein sets are built with `p_cutoff`, `logFC_cutoff` and `regulation`.
+#' * `"gsea"`: a clusterProfiler `gseaResult`. It holds both the annotations with
+#'   their significance (`@result`) and the proteins associated to each annotation
+#'   (`@geneSets`). The protein sets are ALL the proteins of every selected `pathway`
+#'   that were found in the data (`@geneList`), significant or not.
+#'
+#' Every call writes one step per comparison, named `STRING_ORA_<comparison>` or
+#' `STRING_GSEA_<comparison>`. If that step already exists in `se_track` (same method
+#' and same comparison), it is overwritten together with the results and plots it saved.
+#'
+#' @param data Table to analyse (data.frame for `"dep"`, `gseaResult` for `"gsea"`).
+#'   Its attribute `se_track` (a SummarizedExperiment) holds the previous steps.
+#' @param species NCBI/STRING taxon identifier (e.g. 9606 for human).
+#' @param input_type `"dep"` (default) or `"gsea"`.
+#' @param regulation One or several of `"upreg"`, `"downreg"`, `"reg"` (up and down
+#'   together) and `"all"` (every protein found, without filtering). Default: `"reg"`
+#'   for `"dep"` and `"all"` for `"gsea"` (the only value available for `"gsea"`).
+#'   If several are given, all of them are run.
+#' @param comparison For `"dep"`: comparisons to analyse (`NULL` = all of them).
+#'   For `"gsea"`: name of the comparison the GSEA was carried out on (required).
+#' @param pathway Only for `input_type = "gsea"`. Character vector with one or
+#'   several pathways (matched against the `ID` and `Description` columns).
+#' @param p_column Column with the p-value used to select proteins: `"adj.P.Val"`
+#'   (default) or `"P.Value"`. Only for `"dep"`.
+#' @param p_cutoff p-value threshold (proteins with p-value < `p_cutoff`). Only for `"dep"`.
+#' @param logFC_cutoff Absolute log2 fold change threshold (|logFC| >= `logFC_cutoff`).
+#'   Only for `"dep"`.
+#' @param max_proteins Maximum number of proteins (the most significant ones) used
+#'   for the network (image and table). The enrichments always use the whole set.
+#' @param required_score STRING interaction score threshold (0-1000).
+#' @param network_type `"functional"` (default) or `"physical"`.
+#' @param fdr_cutoff Only functional terms with FDR <= `fdr_cutoff` are returned.
+#' @param outputs Outputs to compute. Mapping is always returned. Default:
+#'   `c("enrichment", "ppi_enrichment", "network_image")`. Optional:
+#'   `"network_table"`, `"enrichment_figure"` and `"link"`.
+#' @param network_image_format `"image"` (PNG, default), `"highres_image"` (PNG) or `"svg"`.
+#' @param figure_category STRING category of the enrichment figure (e.g. `"Process"`,
+#'   `"Function"`, `"Component"`, `"KEGG"`, `"RCTM"`, `"WikiPathways"`).
+#' @param n_terms Number of terms shown in the enrichment figure (up to 100).
+#' @param output_dir If not `NULL`, tables and images are also written there.
+#' @param string_url STRING address. Production code should use a versioned one
+#'   (e.g. `"https://version-12-5.string-db.org"`).
+#' @param use_stable_address If `TRUE`, once the STRING version is known its stable
+#'   address is used for the rest of the calls.
+#' @param assay_from Assay of `se_track` on which the analysis is applied (only
+#'   recorded in the step).
+#' @param caller_identity Name that identifies the tool in the STRING API.
+#'
+#' @return A list with the STRING results (`[[comparison]][[regulation]]` for
+#'   `"dep"`, `[[comparison]][[pathway]]` for `"gsea"`). The updated `se_track` is
+#'   stored in the attribute `"se_track"`: `attr(string_res, "se_track")`.
+
+string_analysis <- function(data,
                             species,
-                            de_table = NULL,
-                            id_col = NULL,
-                            sig_col = NULL,
-                            ora_ids = NULL,
-                            value_col = NULL,
-                            background = c("quantified", "none"),
-                            map_ids = TRUE,
-                            api_key = NULL,
-                            ge_fdr = NULL,
-                            rank_direction = NULL,
-                            ora_args = list(),
-                            gsea_args = list(),
-                            string_url = "https://version-12-5.string-db.org",
-                            caller_identity = "NADIA",
-                            chunk_size = 500,
-                            poll_interval = 30,
-                            poll_timeout = 60,
-                            remove_job = FALSE,
-                            out_dir = NULL,
-                            overwrite = FALSE,
-                            assay_name = NULL,
-                            verbose = TRUE){
+                            input_type = c("dep", "gsea"),
+                            regulation = NULL,
+                            comparison = NULL,
+                            pathway = NULL,
+                            p_column = "adj.P.Val",
+                            p_cutoff = 0.05,
+                            logFC_cutoff = 1,
+                            max_proteins = 100,
+                            required_score = 400,
+                            network_type = "functional",
+                            fdr_cutoff = 0.05,
+                            outputs = c("enrichment", "ppi_enrichment", "network_image"),
+                            network_image_format = "image",
+                            figure_category = "Process",
+                            n_terms = 10,
+                            output_dir = NULL,
+                            string_url = "https://string-db.org",
+                            use_stable_address = TRUE,
+                            assay_from = NULL,
+                            caller_identity = "PROA"){
   
   ###############
   # CHECKING ARGS
   ###############
   
-  #If se is not a SummarizedExperiment
-  if (!inherits(se, "SummarizedExperiment")){
-    stop("'se' must be a SummarizedExperiment")
+  # Arguments the user has explicitly set (used to warn about ignored ones)
+  set_regulation <- !is.null(regulation)
+  set_cutoffs    <- !missing(p_cutoff) || !missing(logFC_cutoff) || !missing(p_column)
+  set_pathway    <- !is.null(pathway)
+  
+  if (missing(data) || is.null(data)){
+    stop("'data' is missing")
   }
   
-  #If the analysis to run is not indicated
-  if (missing(analysis)){
-    stop("'analysis' is missing: use \"ORA\", \"GSEA\" or c(\"ORA\", \"GSEA\")")
+  if (missing(species) || !is.numeric(species) || length(species) != 1 ||
+      is.na(species) || species <= 0 || species != round(species)){
+    stop("'species' must be a single NCBI/STRING taxon identifier (e.g. 9606 for human)")
+  }
+  species <- as.integer(species)
+  
+  #If input_type was not chosen, the default is "dep"
+  if (identical(input_type, c("dep", "gsea"))){
+    input_type <- "dep"
+  }
+  if (!is.character(input_type) || length(input_type) != 1 || !(input_type %in% c("dep", "gsea"))){
+    stop("'input_type' must be one of: 'dep', 'gsea'")
   }
   
-  #Only ORA and/or GSEA are allowed; both can be requested at the same time
-  analysis <- unique(match.arg(analysis, c("ORA", "GSEA"), several.ok = TRUE))
-  background <- match.arg(background)
+  #If regulation was not chosen, the default is "reg" (dep) or "all" (gsea)
+  if (is.null(regulation)){
+    regulation <- if (input_type == "gsea") "all" else "reg"
+  }
+  valid_regulation <- c("upreg", "downreg", "reg", "all")
+  if (!is.character(regulation) || anyNA(regulation) || !all(regulation %in% valid_regulation)){
+    stop("'regulation' must be one or several of: ", paste(valid_regulation, collapse = ", "))
+  }
+  regulation <- unique(regulation)
   
-  #If the species is missing or it is not a single value
-  if (missing(species) || length(species) != 1 || is.na(species)){
-    stop("'species' must be a single NCBI/STRING taxon identifier (e.g. 9606)")
+  if (!is.character(p_column) || length(p_column) != 1 || !(p_column %in% c("adj.P.Val", "P.Value"))){
+    stop("'p_column' must be one of: 'adj.P.Val', 'P.Value'")
+  }
+  .check_number(p_cutoff, "p_cutoff", lower = 0, upper = 1, lower_open = TRUE)
+  .check_number(logFC_cutoff, "logFC_cutoff", lower = 0)
+  .check_number(max_proteins, "max_proteins", lower = 2, integer = TRUE)
+  .check_number(required_score, "required_score", lower = 0, upper = 1000)
+  .check_number(fdr_cutoff, "fdr_cutoff", lower = 0, upper = 1, lower_open = TRUE)
+  .check_number(n_terms, "n_terms", lower = 1, upper = 100, integer = TRUE)
+  
+  if (!is.character(network_type) || length(network_type) != 1 || !(network_type %in% c("functional", "physical"))){
+    stop("'network_type' must be one of: 'functional', 'physical'")
   }
   
-  #If the result is already carried out (checked before calling STRING, so no
-  #time is lost if it has to stop)
-  results_string <- S4Vectors::metadata(se)$results$STRING
-  for (a in analysis){
-    if (!is.null(results_string[[a]]) && !overwrite){
-      stop("The '", a, "' result already exists in '", deparse(substitute(se))[1],
-           "'. Use overwrite = TRUE to replace it")
-    }
+  valid_outputs <- c("enrichment", "ppi_enrichment", "network_image", "network_table",
+                     "enrichment_figure", "link")
+  if (!is.character(outputs) || anyNA(outputs) || !all(outputs %in% valid_outputs)){
+    stop("'outputs' must be a subset of: ", paste(valid_outputs, collapse = ", "))
+  }
+  outputs <- unique(outputs)
+  
+  if (!is.character(network_image_format) || length(network_image_format) != 1 ||
+      !(network_image_format %in% c("image", "highres_image", "svg"))){
+    stop("'network_image_format' must be one of: 'image', 'highres_image', 'svg'")
   }
   
-  #If no table is given, the quantified proteins are taken from the rowData of se
-  if (is.null(de_table)){
-    de_table <- as.data.frame(SummarizedExperiment::rowData(se))
-  }
-  if (!is.data.frame(de_table) || nrow(de_table) == 0){
-    stop("'de_table' must be a non-empty data.frame")
-  }
-  
-  #Protein identifiers: from a column, or from the row names
-  if (is.null(id_col)){
-    ids_de <- rownames(de_table)
-  } else {
-    if (!(id_col %in% names(de_table))){
-      stop("Column '", id_col, "' not found in 'de_table'")
-    }
-    ids_de <- as.character(de_table[[id_col]])
+  valid_categories <- c("Process", "Function", "Component", "Keyword", "KEGG", "RCTM", "HPO",
+                        "MPO", "DPO", "WPO", "ZPO", "FYPO", "GWAS", "Hallmark", "Pfam", "SMART",
+                        "InterPro", "PMID", "NetworkNeighborAL", "COMPARTMENTS", "TISSUES",
+                        "DISEASES", "WikiPathways")
+  if (!is.character(figure_category) || length(figure_category) != 1 || !(figure_category %in% valid_categories)){
+    stop("'figure_category' must be one of: ", paste(valid_categories, collapse = ", "))
   }
   
-  #Identifiers must exist and be unique (one row per protein)
-  if (is.null(ids_de) || anyNA(ids_de) || anyDuplicated(ids_de)){
-    stop("The protein identifiers of 'de_table' must be present and unique")
+  if (!is.null(output_dir) && (!is.character(output_dir) || length(output_dir) != 1 || is.na(output_dir))){
+    stop("'output_dir' must be NULL or a single path")
+  }
+  if (!is.character(string_url) || length(string_url) != 1 || !grepl("^https?://", string_url)){
+    stop("'string_url' must be a single URL starting with http:// or https://")
+  }
+  if (!is.logical(use_stable_address) || length(use_stable_address) != 1 || is.na(use_stable_address)){
+    stop("'use_stable_address' must be TRUE or FALSE")
+  }
+  if (!is.character(caller_identity) || length(caller_identity) != 1 || !nzchar(caller_identity)){
+    stop("'caller_identity' must be a single non-empty string")
   }
   
-  #Checks only needed for ORA
-  if ("ORA" %in% analysis){
+  #####################
+  # CHECKING INPUT DATA
+  #####################
+  
+  #se_track travels as an attribute of the data
+  se_track <- attr(data, "se_track", exact = TRUE)
+  if (is.null(se_track)){
+    stop("'se_track' not found: 'data' must carry it as attr(data, \"se_track\")")
+  }
+  if (!methods::is(se_track, "SummarizedExperiment")){
+    stop("'se_track' must be a SummarizedExperiment object")
+  }
+  
+  detected_type <- .detect_input_type(data)
+  
+  if (is.na(detected_type)){
+    stop("The input data is neither statistical results ('Protein.IDs', 'Comparison', 'logFC' ",
+         "and the p-value columns) nor a GSEA result ('gseaResult' object)")
+  }
+  #The declared type must agree with the real content of the data
+  if (detected_type != input_type){
+    stop("'input_type' is '", input_type, "' but the data looks like a '", detected_type, "' input")
+  }
+  
+  if (input_type == "dep"){
     
-    #The proteins to analyse come from 'ora_ids' or from the logical column 'sig_col'
-    if (is.null(ora_ids)){
-      if (is.null(sig_col) || !(sig_col %in% names(de_table)) || !is.logical(de_table[[sig_col]])){
-        stop("ORA needs 'ora_ids' or 'sig_col' (name of a logical column of 'de_table')")
-      }
-      ora_ids <- ids_de[which(de_table[[sig_col]])]
-    }
-    ora_ids <- unique(as.character(ora_ids))
-    
-    #STRING adds 10 proteins when only one is submitted, which distorts the ORA
-    if (length(ora_ids) < 2){
-      stop("ORA needs at least 2 proteins, but there are ", length(ora_ids))
-    }
-  }
-  
-  #Checks only needed for GSEA
-  if ("GSEA" %in% analysis){
-    
-    #The api key is required to submit and follow the jobs
-    if (is.null(api_key)){
-      stop("GSEA needs an 'api_key'. Get it once with string_get_api_key() ",
-           "(it is activated within 30 minutes)")
-    }
-    
-    #The values used to rank the proteins must be numeric
-    if (is.null(value_col) || !(value_col %in% names(de_table)) || !is.numeric(de_table[[value_col]])){
-      stop("GSEA needs 'value_col' (name of a numeric column of 'de_table')")
-    }
-  }
-  
-  #If the output folder is not a single path
-  if (!is.null(out_dir) && (!is.character(out_dir) || length(out_dir) != 1)){
-    stop("'out_dir' must be a single path")
-  }
-  
-  #############
-  # MAPPING IDS
-  #############
-  
-  #All the quantified proteins are mapped (they are the ORA background and the
-  #GSEA input); the ORA proteins are added in case they are not in the table
-  ids_to_map <- ids_de
-  if ("ORA" %in% analysis){
-    ids_to_map <- unique(c(ids_de, ora_ids))
-  }
-  
-  #ORA always needs STRING identifiers (the background only accepts them);
-  #GSEA only when map_ids = TRUE
-  need_mapping <- ("ORA" %in% analysis) || isTRUE(map_ids)
-  id_map <- NULL
-  if (need_mapping){
-    if (verbose) message("Mapping ", length(ids_to_map), " identifiers to STRING")
-    id_map <- .string_map_ids(ids = ids_to_map, species = species, string_url = string_url,
-                              caller_identity = caller_identity, chunk_size = chunk_size)
-    if (verbose){
-      message(length(unique(id_map$queryItem)), " of ", length(ids_to_map), " identifiers mapped")
-    }
-  }
-  
-  #STRING version and time of the call, to be recorded in the results
-  string_version <- .string_version(string_url)
-  called_at <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
-  se_new <- se
-  
-  #############
-  # RUNNING ORA
-  #############
-  
-  if ("ORA" %in% analysis){
-    
-    #STRING identifiers of the proteins to analyse
-    input_map <- id_map[id_map$queryItem %in% ora_ids, , drop = FALSE]
-    input_ids <- unique(input_map$stringId)
-    
-    #If almost none of the proteins could be mapped
-    if (length(input_ids) < 2){
-      stop("Less than 2 of the ORA proteins could be mapped to STRING")
+    required_cols <- c("Protein.IDs", "Comparison", "logFC", p_column)
+    if (!all(required_cols %in% names(data))){
+      stop("Missing columns in the data: ",
+           paste(setdiff(required_cols, names(data)), collapse = ", "))
     }
     
-    #Background: all the quantified proteins (plus the input, so it is always
-    #included), or the whole proteome if background = "none"
-    background_ids <- NULL
-    if (background == "quantified"){
-      background_ids <- unique(c(id_map$stringId[id_map$queryItem %in% ids_de], input_ids))
+    if (set_pathway){
+      warning("'pathway' is only used when input_type = 'gsea': it will be ignored")
+      pathway <- NULL
     }
     
-    #Calling the enrichment endpoint
-    if (verbose) message("Running ORA (enrichment) with ", length(input_ids), " proteins")
-    ora_table <- .string_run_ora(ids = input_ids, background_ids = background_ids,
-                                 species = species, string_url = string_url,
-                                 caller_identity = caller_identity, extra = ora_args)
-    
-    #Parameters used, saved in the result and in the steps
-    ora_params <- list(species = species, background = background, ora_args = ora_args,
-                       string_url = string_url, caller_identity = caller_identity)
-    
-    #Everything needed to reproduce the analysis or to ask STRING for figures later
-    ora_result <- list(table = ora_table,
-                       input = input_map,
-                       background_ids = background_ids,
-                       species = species,
-                       string_version = string_version,
-                       called_at = called_at,
-                       params = ora_params,
-                       note = paste("STRING recalculates the enrichment from the submitted proteins",
-                                    "and only reports terms with raw p-value < 0.1"))
-    
-    ############
-    # SAVING ORA
-    ############
-    
-    #Adding the result and recording the step in the metadata of se
-    se_new <- .string_store_result(se = se_new, analysis = "ORA", result = ora_result,
-                                   from = assay_name, step_params = ora_params,
-                                   overwrite = overwrite)
-  }
-  
-  ##############
-  # RUNNING GSEA
-  ##############
-  
-  if ("GSEA" %in% analysis){
-    
-    #All the quantified proteins with their value; proteins without value are
-    #removed, but no protein is filtered by significance (it would be an ORA)
-    values <- data.frame(id = ids_de, value = de_table[[value_col]], stringsAsFactors = FALSE)
-    values <- values[!is.na(values$value), , drop = FALSE]
-    
-    if (isTRUE(map_ids)){
-      
-      #Replacing the identifiers by the STRING ones; proteins that could not be
-      #mapped are removed
-      m <- id_map[match(values$id, id_map$queryItem), , drop = FALSE]
-      values <- data.frame(id = m$stringId, input_id = values$id, value = values$value,
-                           stringsAsFactors = FALSE)
-      values <- values[!is.na(values$id), , drop = FALSE]
-      
-      #If several input identifiers share a STRING identifier, their mean is used
-      if (anyDuplicated(values$id)){
-        warning("Several input identifiers map to the same STRING identifier: their mean value is used")
-        agg <- tapply(values$value, values$id, mean)
-        values <- data.frame(id = names(agg), input_id = NA_character_,
-                             value = as.numeric(agg), stringsAsFactors = FALSE)
-      }
+    available_comparisons <- unique(as.character(data$Comparison))
+    if (is.null(comparison)){
+      comparison <- available_comparisons
     } else {
+      if (!is.character(comparison) || anyNA(comparison)){
+        stop("'comparison' must be a character vector")
+      }
+      if (!all(comparison %in% available_comparisons)){
+        stop("Comparison(s) not found in the data: ",
+             paste(setdiff(comparison, available_comparisons), collapse = ", "))
+      }
+      comparison <- unique(comparison)
+    }
+    
+  } else {
+    
+    #The annotations with their significance and the proteins of each annotation are needed
+    if (!isS4(data) || !all(c("result", "geneSets", "geneList") %in% methods::slotNames(data))){
+      stop("input_type = 'gsea' needs the 'gseaResult' object (slots 'result', 'geneSets' and ",
+           "'geneList'), not only the table of results: the proteins of each pathway are in 'geneSets'")
+    }
+    
+    #Only "all" makes sense here: the whole pathway is analysed, significant proteins or not
+    if (!identical(regulation, "all")){
+      stop("For input_type = 'gsea' only regulation = 'all' is available (all the proteins of ",
+           "the pathway found in the data)")
+    }
+    
+    if (is.null(comparison) || !is.character(comparison) || length(comparison) != 1 ||
+        is.na(comparison) || !nzchar(comparison)){
+      stop("'comparison' must be a single name (the comparison the GSEA was carried out on) ",
+           "when input_type = 'gsea'")
+    }
+    
+    if (set_cutoffs){
+      warning("'p_column', 'p_cutoff' and 'logFC_cutoff' are only used when input_type = 'dep': ",
+              "they will be ignored")
+    }
+    
+    gsea_df <- .gsea_to_df(data)
+    for (col in c("ID", "Description")){
+      if (!(col %in% names(gsea_df))){
+        gsea_df[[col]] <- NA_character_
+      }
+    }
+    if (!("ID" %in% names(.gsea_to_df(data)))){
+      stop("The GSEA result needs the column 'ID' (it is the name of the gene sets in 'geneSets')")
+    }
+    
+    #pathway is mandatory (and only meaningful) for GSEA inputs
+    if (is.null(pathway)){
+      stop("'pathway' is required when input_type = 'gsea'")
+    }
+    if (!is.character(pathway) || anyNA(pathway) || !all(nzchar(pathway))){
+      stop("'pathway' must be a character vector without NA or empty values")
+    }
+    pathway <- unique(pathway)
+    
+    pathway_found <- vapply(pathway, function(p){
+      any(gsea_df$ID == p, na.rm = TRUE) || any(gsea_df$Description == p, na.rm = TRUE)
+    }, logical(1))
+    if (!all(pathway_found)){
+      stop("Pathway(s) not found in the GSEA result (in 'ID' nor 'Description'): ",
+           paste(pathway[!pathway_found], collapse = ", "))
+    }
+    
+    #ID of every selected pathway, and its proteins must exist in geneSets
+    pathway_ids <- vapply(pathway, function(p){
+      row <- which(gsea_df$ID == p | gsea_df$Description == p)
+      if (length(row) > 1){
+        warning("Pathway '", p, "' appears ", length(row), " times in the GSEA result: the first one is used")
+      }
+      as.character(gsea_df$ID[row[1]])
+    }, character(1))
+    gene_sets <- methods::slot(data, "geneSets")
+    if (!all(pathway_ids %in% names(gene_sets))){
+      stop("Pathway(s) without proteins in 'geneSets': ",
+           paste(pathway[!(pathway_ids %in% names(gene_sets))], collapse = ", "))
+    }
+  }
+  
+  #######################
+  # BUILDING PROTEIN SETS
+  #######################
+  
+  units <- list()
+  
+  if (input_type == "dep"){
+    
+    data$.acc <- .first_accession(data$Protein.IDs)
+    data <- data[!is.na(data$.acc), , drop = FALSE]
+    
+    if ("all" %in% regulation){
+      # FIX ME: con regulation = "all" el conjunto es igual al fondo (todas las proteinas
+      # cuantificadas), asi que el enriquecimiento de STRING frente a ese fondo no es informativo.
+      message("regulation = 'all' uses every quantified protein as the set: its functional ",
+              "enrichment against the same background is not informative")
+    }
+    
+    for (cmp in comparison){
       
-      #Identifiers are submitted as they are
-      values$input_id <- values$id
+      cmp_df <- data[as.character(data$Comparison) == cmp, , drop = FALSE]
+      cmp_df <- cmp_df[!is.na(cmp_df$logFC) & !is.na(cmp_df[[p_column]]), , drop = FALSE]
+      
+      #Background: every protein quantified in the comparison
+      background <- unique(cmp_df$.acc)
+      
+      #Ranking: most significant first, ties by the largest |logFC|
+      cmp_df <- cmp_df[order(cmp_df[[p_column]], -abs(cmp_df$logFC)), , drop = FALSE]
+      significant <- cmp_df[cmp_df[[p_column]] < p_cutoff & abs(cmp_df$logFC) >= logFC_cutoff, , drop = FALSE]
+      
+      for (reg in regulation){
+        
+        selected <- switch(reg,
+                           upreg   = significant[significant$logFC > 0, , drop = FALSE],
+                           downreg = significant[significant$logFC < 0, , drop = FALSE],
+                           reg     = significant,
+                           all     = cmp_df)
+        
+        units[[length(units) + 1]] <- list(name = paste("STRING_ORA", .safe_name(cmp), reg, sep = "_"),
+                                           step = paste("STRING_ORA", .safe_name(cmp), sep = "_"),
+                                           comparison = cmp,
+                                           regulation = reg,
+                                           pathway = NA_character_,
+                                           ids = unique(selected$.acc),
+                                           background = background)
+      }
     }
     
-    #If almost no protein is left
-    if (nrow(values) < 2){
-      stop("Less than 2 proteins with value could be used for GSEA")
+  } else {
+    
+    gene_list <- methods::slot(data, "geneList")
+    gsea_background <- unique(names(gene_list))
+    
+    for (pw in pathway){
+      
+      # FIX ME: los IDs de geneSets/geneList son los del tipo de ID con el que se hizo el GSEA
+      # (UniProt o simbolos). STRING resuelve ambos, pero no se pueden mezclar tipos en un set.
+      pw_proteins <- intersect(gene_sets[[pathway_ids[[pw]]]], gsea_background)
+      
+      #Ranking: largest |ranking metric| first
+      # FIX ME: el criterio para quedarse con las max_proteins de la red en GSEA es |geneList|.
+      pw_proteins <- pw_proteins[order(-abs(gene_list[pw_proteins]))]
+      
+      units[[length(units) + 1]] <- list(name = paste("STRING_GSEA", .safe_name(comparison), .safe_name(pw), sep = "_"),
+                                         step = paste("STRING_GSEA", .safe_name(comparison), sep = "_"),
+                                         comparison = comparison,
+                                         regulation = "all",
+                                         pathway = pw,
+                                         ids = pw_proteins,
+                                         background = gsea_background)
+    }
+  }
+  
+  #Sets with less than 2 proteins cannot be analysed (STRING would expand a single protein by 10)
+  skipped <- character(0)
+  keep <- vapply(units, function(u) length(u$ids) >= 2, logical(1))
+  for (u in units[!keep]){
+    warning("Set '", u$name, "' has less than 2 proteins: skipped")
+    skipped <- c(skipped, u$name)
+  }
+  units <- units[keep]
+  
+  if (length(units) == 0){
+    stop("There are no protein sets with at least 2 proteins to analyse")
+  }
+  
+  unit_names <- vapply(units, function(u) u$name, character(1))
+  if (anyDuplicated(unit_names)){
+    stop("Different comparisons/pathways produce the same name once cleaned: ",
+         paste(unique(unit_names[duplicated(unit_names)]), collapse = ", "))
+  }
+  
+  ###########################
+  # CHECKING PREVIOUS RESULTS
+  ###########################
+  
+  #Previous steps of the same method and comparison are overwritten, but anything else that
+  #already uses the names must stop the analysis before calling the API
+  se_check <- se_track
+  for (step in unique(vapply(units, function(u) u$step, character(1)))){
+    se_check <- .remove_string_step(se_check, step)
+  }
+  se_metadata <- S4Vectors::metadata(se_check)
+  clashes <- c(intersect(unit_names, names(se_metadata$results)),
+               intersect(c(paste0(unit_names, "_network"), paste0(unit_names, "_enrichment_figure")),
+                         names(se_metadata$plots)))
+  if (length(clashes) > 0){
+    stop("These results/plots already exist in 'se_track' and do not belong to a previous ",
+         "STRING step: ", paste(clashes, collapse = ", "))
+  }
+  
+  ################
+  # STRING VERSION
+  ################
+  
+  string_version <- .string_request_tsv(string_url, "version", list(caller_identity = caller_identity))
+  # FIX ME: las columnas string_version y stable_address las confirma un cliente de terceros
+  # (rbioapi), no la documentacion oficial. Si no hay "stable_address" se sigue con string_url.
+  if (use_stable_address && "stable_address" %in% names(string_version) &&
+      nrow(string_version) > 0 && grepl("^https?://", string_version$stable_address[1])){
+    string_url <- sub("/+$", "", string_version$stable_address[1])
+  }
+  message("STRING address: ", string_url)
+  
+  #######################
+  # MAPPING TO STRING IDS
+  #######################
+  
+  # Every protein (sets and backgrounds) is mapped once, and reused in every set
+  all_ids <- unique(c(unlist(lapply(units, function(u) u$ids)),
+                      unlist(lapply(units, function(u) u$background))))
+  message("Mapping ", length(all_ids), " identifiers to STRING...")
+  mapping <- .string_map_ids(all_ids, species, string_url, caller_identity)
+  
+  if (nrow(mapping) == 0){
+    stop("None of the identifiers could be mapped to STRING (is 'species' = ", species, " correct?)")
+  }
+  
+  #################
+  # QUERYING STRING
+  #################
+  
+  step_store <- list()
+  string_res <- list()
+  
+  for (u in units){
+    
+    message("Analysing '", u$name, "' (", length(u$ids), " proteins)...")
+    
+    #Mapped proteins of the set, keeping the ranking
+    mapped_u <- mapping[mapping$queryItem %in% u$ids, , drop = FALSE]
+    mapped_u <- mapped_u[order(match(mapped_u$queryItem, u$ids)), , drop = FALSE]
+    ids_all <- unique(mapped_u$stringId)
+    
+    if (length(ids_all) < 2){
+      warning("Set '", u$name, "' has less than 2 proteins mapped to STRING: skipped")
+      skipped <- c(skipped, u$name)
+      next
     }
     
-    #Submitting the job, waiting for it and downloading the results
-    if (verbose) message("Running GSEA (values/ranks) with ", nrow(values), " proteins")
-    gsea_run <- .string_run_gsea(values = values, species = species, api_key = api_key,
-                                 ge_fdr = ge_fdr, rank_direction = rank_direction,
-                                 extra = gsea_args, string_url = string_url,
-                                 caller_identity = caller_identity,
-                                 poll_interval = poll_interval, poll_timeout = poll_timeout,
-                                 remove_job = remove_job, verbose = verbose)
+    ids_net <- utils::head(ids_all, max_proteins)
+    if (length(ids_all) > length(ids_net)){
+      message("  The network uses the ", length(ids_net), " first proteins of ", length(ids_all))
+    }
     
-    #Parameters used, saved in the result and in the steps
-    gsea_params <- list(species = species, value_col = value_col, map_ids = map_ids,
-                        ge_fdr = ge_fdr, rank_direction = rank_direction, gsea_args = gsea_args,
-                        string_url = string_url, caller_identity = caller_identity)
+    ids_background <- NULL
+    if (!is.null(u$background)){
+      ids_background <- unique(mapping$stringId[mapping$queryItem %in% u$background])
+      ids_background <- union(ids_background, ids_all)
+    }
     
-    #The api_key is not stored: it identifies the user in STRING. The job
-    #(network_id and links) is stored to ask STRING for figures later
-    gsea_result <- list(table = gsea_run$table,
-                        input = values,
-                        job = gsea_run$job,
-                        species = species,
-                        string_version = if (is.na(gsea_run$job$string_version)) string_version else gsea_run$job$string_version,
-                        called_at = called_at,
-                        params = gsea_params)
+    unit_out <- tryCatch(
+      .string_query_set(ids_all = ids_all, ids_net = ids_net, ids_background = ids_background,
+                        species = species, outputs = outputs, string_url = string_url,
+                        required_score = required_score, network_type = network_type,
+                        fdr_cutoff = fdr_cutoff, network_image_format = network_image_format,
+                        figure_category = figure_category, n_terms = n_terms,
+                        caller_identity = caller_identity),
+      error = function(e){
+        warning("Set '", u$name, "' failed and was skipped: ", conditionMessage(e))
+        NULL
+      })
     
-    #############
-    # SAVING GSEA
-    #############
+    if (is.null(unit_out)){
+      skipped <- c(skipped, u$name)
+      next
+    }
     
-    #Adding the result and recording the step in the metadata of se
-    se_new <- .string_store_result(se = se_new, analysis = "GSEA", result = gsea_result,
-                                   from = assay_name, step_params = gsea_params,
-                                   overwrite = overwrite)
+    unit_res <- c(list(mapping = mapped_u,
+                       unmapped = setdiff(u$ids, mapped_u$queryItem),
+                       n_proteins = c(input = length(u$ids), mapped = length(ids_all),
+                                      network = length(ids_net),
+                                      background = length(ids_background))),
+                  unit_out$results,
+                  unit_out$plots)
+    
+    if (!is.null(output_dir)){
+      .string_save_files(unit_out, name = u$name, output_dir = output_dir,
+                         network_image_format = network_image_format)
+    }
+    
+    #What goes to se_track: tables as a result, images as plots
+    step_store[[u$step]]$comparison <- u$comparison
+    step_store[[u$step]]$results[[u$name]] <- c(list(mapping = mapped_u, unmapped = unit_res$unmapped),
+                                                unit_out$results)
+    if (!is.null(unit_out$plots$network_image)){
+      step_store[[u$step]]$plots[[paste0(u$name, "_network")]] <- unit_out$plots$network_image
+    }
+    if (!is.null(unit_out$plots$enrichment_figure)){
+      step_store[[u$step]]$plots[[paste0(u$name, "_enrichment_figure")]] <- unit_out$plots$enrichment_figure
+    }
+    
+    if (input_type == "dep"){
+      string_res[[u$comparison]][[u$regulation]] <- unit_res
+    } else {
+      string_res[[u$comparison]][[u$pathway]] <- unit_res
+    }
+  }
+  
+  if (length(step_store) == 0){
+    stop("No protein set could be analysed with STRING")
+  }
+  
+  ####################
+  # SAVING IN se_track
+  ####################
+  
+  se_new <- se_track
+  
+  params_used <- list(species = species, input_type = input_type,
+                      method = if (input_type == "dep") "ORA" else "GSEA",
+                      regulation = regulation,
+                      pathway = if (input_type == "gsea") pathway else NULL,
+                      p_column = p_column, p_cutoff = p_cutoff, logFC_cutoff = logFC_cutoff,
+                      max_proteins = max_proteins, required_score = required_score,
+                      network_type = network_type, fdr_cutoff = fdr_cutoff, outputs = outputs,
+                      string_url = string_url, string_version = string_version,
+                      skipped = skipped, date = Sys.time())
+  
+  for (step in names(step_store)){
+    
+    #Same method and same comparison: the previous step is overwritten, it must not fail
+    if (step %in% names(S4Vectors::metadata(se_new)$steps)){
+      message("Overwriting the previous step '", step, "' of 'se_track'")
+    }
+    se_new <- .remove_string_step(se_new, step)
+    
+    for (name in names(step_store[[step]]$results)){
+      se_new <- add_results(se = se_new, new_result = step_store[[step]]$results[[name]],
+                            transformation = name, record_step = FALSE)
+    }
+    for (name in names(step_store[[step]]$plots)){
+      se_new <- add_plots(se = se_new, new_plot = step_store[[step]]$plots[[name]],
+                          plot = name, record_step = FALSE)
+    }
+    
+    #The saved names are recorded to be able to remove them if the step is overwritten
+    params_step <- c(params_used,
+                     list(comparison = step_store[[step]]$comparison,
+                          saved = list(results = names(step_store[[step]]$results),
+                                       plots = names(step_store[[step]]$plots))))
+    
+    S4Vectors::metadata(se_new) <- add_steps(se = se_new, step = step,
+                                             from = assay_from, params = params_step)
   }
   
   ###########
-  # EXPORTING
+  # RETURNING
   ###########
   
-  #Tables, inputs and information of the analyses carried out in this call
-  if (!is.null(out_dir)){
-    .string_export(results = S4Vectors::metadata(se_new)$results$STRING[analysis], out_dir = out_dir)
-    if (verbose) message("Results exported to '", file.path(out_dir, "STRING"), "'")
-  }
+  attr(string_res, "se_track") <- se_new
   
-  return(se_new)
-  
+  return(string_res)
 }
 
 
-# string_get_api_key.R
-#'
-#' Requests the STRING API key needed for the values/ranks (GSEA) analysis
-#'
-#' The key is free and anonymous, it does not expire and, according to STRING, it
-#' is activated within 30 minutes. Request it only once and keep it safe.
-#'
-#' Parameters
-#' @param string_url STRING address.
-#'
-#' @return the api key (character).
+################################################################################
+# INTERNAL FUNCTIONS
+################################################################################
 
-string_get_api_key <- function(string_url = "https://version-12-5.string-db.org"){
+# Checks a single number
+.check_number <- function(x, name, lower = -Inf, upper = Inf, lower_open = FALSE, integer = FALSE){
   
-  #Requesting the key
-  res <- .string_request(paste0(string_url, "/api/json/get_api_key"), pause = 0)
-  if (res$status >= 400){
-    .string_stop(res, "STRING get_api_key")
+  if (!is.numeric(x) || length(x) != 1 || is.na(x)){
+    stop("'", name, "' must be a single number")
   }
-  
-  #Showing STRING's note (the key takes some time to be activated)
-  out <- .parse_json(res$text)
-  message(if (is.null(out$note)) "Key obtained" else out$note)
-  
-  return(out$api_key)
+  if (x < lower || x > upper || (lower_open && x == lower)){
+    stop("'", name, "' must be ", if (lower_open) ">" else ">=", " ", lower,
+         if (is.finite(upper)) paste0(" and <= ", upper) else "")
+  }
+  if (integer && x != round(x)){
+    stop("'", name, "' must be an integer")
+  }
+  invisible(TRUE)
 }
 
 
-# Internal helpers
-#'
-#' Not exported. All the calls to STRING go through `.string_request()`.
+# Name without characters that are problematic in names (spaces, slashes...)
+.safe_name <- function(x){
+  gsub("^_+|_+$", "", gsub("[^A-Za-z0-9]+", "_", x))
+}
 
-#Sends a request to STRING (POST if there is a body, GET otherwise) and returns
-#the HTTP status and the body as text. Errors are not raised here, so each
-#caller can decide what to do with them (e.g. 404 when nothing is resolved)
-.string_request <- function(url, body = NULL, query = NULL, pause = 1){
+
+# First UniProt accession of every protein group ("P1;P2;P3" -> "P1")
+.first_accession <- function(x){
+  # FIX ME: de un protein group solo me quedo con el primer acceso. Ver
+  # checking_protgroup_vs_uniprotids.csv para decidir si es lo correcto. Los sufijos de
+  # isoforma (P12345-2) no se tocan porque no he verificado como los trata STRING.
+  x <- trimws(sub(";.*$", "", as.character(x)))
+  x[!nzchar(x)] <- NA_character_
+  x
+}
+
+
+# Real type of the input data ("dep", "gsea" or NA)
+.detect_input_type <- function(x){
   
-  #Building the request
-  req <- httr2::request(url)
-  req <- httr2::req_timeout(req, 600)
+  if (isS4(x) && all(c("result", "geneSets", "geneList") %in% methods::slotNames(x))){
+    return("gsea")
+  }
+  if (is.data.frame(x)){
+    if (all(c("NES", "core_enrichment") %in% names(x))){
+      return("gsea")
+    }
+    if (all(c("Protein.IDs", "Comparison", "logFC") %in% names(x))){
+      return("dep")
+    }
+  }
+  NA_character_
+}
+
+
+# GSEA result table as data.frame (slot "result" of the gseaResult)
+.gsea_to_df <- function(x){
+  if (isS4(x)){
+    return(as.data.frame(methods::slot(x, "result"), stringsAsFactors = FALSE))
+  }
+  as.data.frame(x, stringsAsFactors = FALSE)
+}
+
+
+# Proteins of the ranked list of the GSEA (NULL if it is not available)
+.gsea_background <- function(x){
+  if (isS4(x) && methods::.hasSlot(x, "geneList")){
+    bg <- names(methods::slot(x, "geneList"))
+    if (length(bg) > 0){
+      return(unique(bg))
+    }
+  }
+  NULL
+}
+
+
+# Waits (at least) one second between calls, as requested by STRING
+.string_wait <- function(min_interval = 1){
+  last <- .string_env$last_call
+  if (!is.null(last)){
+    elapsed <- as.numeric(difftime(Sys.time(), last, units = "secs"))
+    if (elapsed < min_interval){
+      Sys.sleep(min_interval - elapsed)
+    }
+  }
+  invisible(NULL)
+}
+
+
+# POST request to the STRING API. Returns the httr2 response
+.string_request <- function(string_url, output_format, method, params, ok_status = 200L){
+  
+  .string_wait()
+  
+  request_url <- paste(sub("/+$", "", string_url), "api", output_format, method, sep = "/")
+  params <- params[!vapply(params, is.null, logical(1))]
+  
+  req <- httr2::request(request_url)
+  req <- httr2::req_user_agent(req, "PROA")
+  req <- do.call(httr2::req_body_form, c(list(req), params))
+  req <- httr2::req_retry(req, max_tries = 3,
+                          is_transient = function(resp) httr2::resp_status(resp) %in% c(429L, 500L, 502L, 503L, 504L))
   req <- httr2::req_error(req, is_error = function(resp) FALSE)
-  if (!is.null(query)){
-    req <- do.call(httr2::req_url_query, c(list(req), query))
-  }
-  if (!is.null(body)){
-    req <- do.call(httr2::req_body_form, c(list(req), body))
-  }
   
-  #Sending it
   resp <- httr2::req_perform(req)
+  .string_env$last_call <- Sys.time()
   
-  #STRING asks for 1 second between calls
-  Sys.sleep(pause)
-  
-  return(list(status = httr2::resp_status(resp), text = httr2::resp_body_string(resp)))
-}
-
-#Stops with the HTTP status and the beginning of the answer of STRING
-.string_stop <- function(res, what){
-  stop(what, " failed (HTTP ", res$status, "): ", substr(res$text, 1, 300), call. = FALSE)
-}
-
-#Reads a tab-separated answer into a data.frame (NULL if the answer is empty)
-.parse_tsv <- function(text){
-  if (!nzchar(trimws(text))){
-    return(NULL)
+  if (!(httr2::resp_status(resp) %in% ok_status)){
+    stop("STRING API '", method, "' returned status ", httr2::resp_status(resp), ": ",
+         substr(httr2::resp_body_string(resp), 1, 200))
   }
-  utils::read.delim(text = text, quote = "", comment.char = "",
+  resp
+}
+
+
+# TSV response as data.frame (empty data.frame if there is no content)
+.string_parse_tsv <- function(resp){
+  txt <- httr2::resp_body_string(resp)
+  if (!nzchar(trimws(txt))){
+    return(data.frame())
+  }
+  utils::read.delim(text = txt, sep = "\t", quote = "", comment.char = "",
                     stringsAsFactors = FALSE, check.names = FALSE)
 }
 
-#Reads a JSON answer into a list
-.parse_json <- function(text){
-  out <- jsonlite::fromJSON(text, simplifyVector = FALSE)
-  
-  #STRING answers with a list of one element
-  if (is.null(names(out)) && length(out) >= 1){
-    out <- out[[1]]
-  }
-  return(out)
-}
 
-#Current version of STRING (NA if it cannot be obtained)
-.string_version <- function(string_url){
-  out <- tryCatch({
-    res <- .string_request(paste0(string_url, "/api/json/version"), pause = 0)
-    .parse_json(res$text)$string_version
-  }, error = function(e) NA_character_)
-  if (is.null(out)) NA_character_ else out
-}
-
-#Maps identifiers to STRING identifiers (best match of each one), in chunks
-.string_map_ids <- function(ids, species, string_url, caller_identity, chunk_size){
-  
-  #Removing empty and repeated identifiers, and splitting them in chunks
-  ids <- unique(as.character(ids))
-  ids <- ids[!is.na(ids) & nzchar(ids)]
-  chunks <- split(ids, ceiling(seq_along(ids) / chunk_size))
-  
-  #One call per chunk; echo_query = 1 adds the input identifier to the output
-  mapped <- lapply(chunks, function(x){
-    res <- .string_request(paste0(string_url, "/api/tsv/get_string_ids"),
-                           body = list(identifiers = paste(x, collapse = "\r"),
-                                       species = species, echo_query = 1,
-                                       caller_identity = caller_identity))
-    
-    #404: none of the identifiers of the chunk could be resolved
-    if (res$status == 404){
-      return(NULL)
-    }
-    if (res$status >= 400){
-      .string_stop(res, "STRING get_string_ids")
-    }
-    .parse_tsv(res$text)
-  })
-  
-  #If nothing could be mapped
-  mapped <- do.call(rbind, mapped)
-  if (is.null(mapped) || nrow(mapped) == 0){
-    stop("None of the identifiers could be mapped to STRING (species ", species, ")")
-  }
-  
-  #Keeping the input identifier, the STRING identifier and the common name
-  mapped <- mapped[, intersect(c("queryItem", "stringId", "preferredName"), names(mapped)), drop = FALSE]
-  return(mapped)
-}
-
-#ORA: calls the enrichment endpoint and returns its table (one row per term)
-.string_run_ora <- function(ids, background_ids, species, string_url, caller_identity, extra){
-  
-  #Parameters; add_scores = 1 also returns strength and signal. Extra parameters
-  #given by the user are added (and can override the previous ones)
-  body <- c(list(identifiers = paste(ids, collapse = "\r"), species = species,
-                 add_scores = 1, caller_identity = caller_identity), extra)
-  
-  #Custom background (only STRING identifiers are accepted)
-  if (!is.null(background_ids)){
-    body$background_string_identifiers <- paste(background_ids, collapse = "\r")
-  }
-  
-  res <- .string_request(paste0(string_url, "/api/tsv/enrichment"), body = body)
-  if (res$status >= 400){
-    .string_stop(res, "STRING enrichment")
-  }
-  
-  #An ORA without enriched terms is a valid result
-  tab <- .parse_tsv(res$text)
-  if (is.null(tab)){
+# POST request whose response is a TSV table
+.string_request_tsv <- function(string_url, method, params, ok_status = 200L){
+  resp <- .string_request(string_url, "tsv", method, params, ok_status = ok_status)
+  if (!(httr2::resp_status(resp) %in% 200L)){
     return(data.frame())
   }
-  
-  #Numeric columns
-  num_cols <- intersect(c("number_of_genes", "number_of_genes_in_background",
-                          "p_value", "fdr", "strength", "signal"), names(tab))
-  for (col in num_cols){
-    tab[[col]] <- as.numeric(tab[[col]])
-  }
-  return(tab)
+  .string_parse_tsv(resp)
 }
 
-#GSEA: submits the job, waits for it and downloads its results
-.string_run_gsea <- function(values, species, api_key, ge_fdr, rank_direction, extra,
-                             string_url, caller_identity, poll_interval, poll_timeout,
-                             remove_job, verbose){
+
+# Maps identifiers (UniProt accessions, gene names...) to STRING identifiers
+.string_map_ids <- function(ids, species, string_url, caller_identity){
   
-  #####################
-  # SUBMITTING JOB
-  #####################
+  # FIX ME: no he encontrado en la documentacion el maximo de identificadores por llamada a
+  # get_string_ids, asi que se manda por bloques de 1000 (1 llamada por segundo).
+  chunk_size <- 1000
+  chunks <- split(ids, ceiling(seq_along(ids) / chunk_size))
   
-  #Input: one "identifier<TAB>value" pair per line, without header
-  pairs <- paste(values$id, format(values$value, digits = 10, scientific = FALSE, trim = TRUE), sep = "\t")
+  mapped <- lapply(chunks, function(chunk){
+    # STRING answers 404 when none of the identifiers can be resolved
+    .string_request_tsv(string_url, "get_string_ids",
+                        list(identifiers = paste(chunk, collapse = "\r"), species = species,
+                             echo_query = 1, caller_identity = caller_identity),
+                        ok_status = c(200L, 404L))
+  })
+  mapped <- do.call(rbind, mapped[vapply(mapped, nrow, integer(1)) > 0])
   
-  #Parameters; ge_fdr and rank_direction are only sent if the user gives them
-  body <- c(list(api_key = api_key, identifiers = paste(pairs, collapse = "\n"),
-                 species = species, caller_identity = caller_identity), extra)
-  if (!is.null(ge_fdr)){
-    body$ge_fdr <- ge_fdr
+  if (is.null(mapped)){
+    return(data.frame(queryItem = character(0), stringId = character(0), stringsAsFactors = FALSE))
   }
-  if (!is.null(rank_direction)){
-    body$ge_enrichment_rank_direction <- rank_direction
+  if (!all(c("queryItem", "stringId") %in% names(mapped))){
+    stop("Unexpected response of STRING 'get_string_ids'")
   }
-  
-  res <- .string_request(paste0(string_url, "/api/json/valuesranks_enrichment_submit"), body = body)
-  if (res$status >= 400){
-    .string_stop(res, "STRING valuesranks_enrichment_submit")
-  }
-  
-  #If STRING rejects the job (e.g. invalid or not yet activated api key)
-  sub <- .parse_json(res$text)
-  if (identical(sub$status, "error") || is.null(sub$job_id)){
-    stop("STRING rejected the job: ", if (is.null(sub$message)) res$text else sub$message, call. = FALSE)
-  }
-  job_id <- sub$job_id
-  if (verbose) message("Job submitted: ", job_id)
-  
-  #####################
-  # WAITING FOR JOB
-  #####################
-  
-  #The job is queued in STRING, so its status is checked until it finishes
-  start <- Sys.time()
-  repeat{
-    res <- .string_request(paste0(string_url, "/api/json/valuesranks_enrichment_status"),
-                           query = list(api_key = api_key, job_id = job_id))
-    if (res$status >= 400){
-      .string_stop(res, "STRING valuesranks_enrichment_status")
-    }
-    st <- .parse_json(res$text)
-    status <- if (is.null(st$status)) NA_character_ else st$status
-    if (verbose) message("Job ", job_id, ": ", status, " - ", if (is.null(st$message)) "" else st$message)
-    
-    #Finished
-    if (identical(status, "success")){
-      break
-    }
-    
-    #Failed
-    if (status %in% c("failed", "error")){
-      stop("STRING job ", job_id, " failed: ", st$message, call. = FALSE)
-    }
-    
-    #Too long: the job stays in STRING, so it can be retrieved later
-    if (as.numeric(difftime(Sys.time(), start, units = "mins")) > poll_timeout){
-      stop("Timeout waiting for STRING job ", job_id, ". It is still in STRING: check it later ",
-           "with valuesranks_enrichment_status", call. = FALSE)
-    }
-    
-    #Waiting before checking again
-    Sys.sleep(poll_interval)
-  }
-  
-  #####################
-  # DOWNLOADING RESULTS
-  #####################
-  
-  #Table with all the enriched terms of all the categories
-  res <- .string_request(st$download_url)
-  if (res$status >= 400){
-    .string_stop(res, "STRING download of the enrichment results")
-  }
-  tab <- .parse_tsv(res$text)
-  if (is.null(tab)){
-    tab <- data.frame()
-  }
-  
-  #Optionally removing the job from the api key (the results stay accessible)
-  if (remove_job){
-    .string_request(paste0(string_url, "/api/json/valuesranks_enrichment_remove"),
-                    query = list(api_key = api_key, job_id = job_id))
-  }
-  
-  #Information of the job; network_id is what STRING needs to draw its figures
-  job <- list(job_id = job_id,
-              network_id = sub("^.*networkId=([^&]+).*$", "\\1", st$graph_url),
-              creation_time = if (is.null(st$creation_time)) NA_character_ else st$creation_time,
-              string_version = if (is.null(st$string_version)) NA_character_ else st$string_version,
-              page_url = st$page_url,
-              download_url = st$download_url,
-              graph_url = st$graph_url)
-  
-  return(list(table = tab, job = job))
+  mapped[!duplicated(mapped$queryItem), , drop = FALSE]
 }
 
-#Adds a result to metadata(se)$results$STRING and records its step
-.string_store_result <- function(se, analysis, result, from, step_params, overwrite){
+
+# Image of the response: grob for PNG, text for SVG; the raw content is kept
+.string_image <- function(resp, format){
   
-  se_new <- se
-  se_new_metadata <- S4Vectors::metadata(se_new)
-  step <- paste0("STRING_", analysis)
-  
-  #If results (or STRING) does not exist yet
-  if (!("results" %in% names(se_new_metadata))){
-    se_new_metadata$results <- list()
+  if (format == "svg"){
+    return(list(plot = httr2::resp_body_string(resp), raw = httr2::resp_body_raw(resp)))
   }
-  if (!("STRING" %in% names(se_new_metadata$results))){
-    se_new_metadata$results$STRING <- list()
-  }
-  
-  #If the result is replaced, its step is recorded again
-  if (overwrite && step %in% names(se_new_metadata$steps)){
-    se_new_metadata$steps[[step]] <- NULL
-  }
-  
-  #Adding the result; the other analysis (if any) is kept
-  se_new_metadata$results$STRING[[analysis]] <- result
-  S4Vectors::metadata(se_new) <- se_new_metadata
-  
-  #Recording the step
-  S4Vectors::metadata(se_new) <- add_steps(se = se_new, step = step, from = from, params = step_params)
-  
-  return(se_new)
+  raw <- httr2::resp_body_raw(resp)
+  # FIX ME: el grob se guarda tal cual en se_track (necesita png y grid). Si prefieres otro
+  # objeto para los plots (p. ej. ggplot2 o la imagen cruda) se cambia solo aqui.
+  list(plot = grid::rasterGrob(png::readPNG(raw), interpolate = TRUE), raw = raw)
 }
 
-#Writes the tables and the information of each analysis in out_dir/STRING
-.string_export <- function(results, out_dir){
+
+# All the STRING queries for one protein set
+.string_query_set <- function(ids_all, ids_net, ids_background, species, outputs, string_url,
+                              required_score, network_type, fdr_cutoff, network_image_format,
+                              figure_category, n_terms, caller_identity){
   
-  #Creating the folder
-  folder <- file.path(out_dir, "STRING")
-  dir.create(folder, recursive = TRUE, showWarnings = FALSE)
+  #################
+  # PREPARING QUERY
+  #################
   
-  #Writes a table as TSV
-  write_tsv <- function(x, name){
-    utils::write.table(x, file.path(folder, name), sep = "\t", quote = FALSE,
-                       row.names = FALSE, na = "")
+  collapse_all <- paste(ids_all, collapse = "\r")
+  collapse_net <- paste(ids_net, collapse = "\r")
+  # FIX ME: la documentacion dice que los IDs de background se separan con "%0d". Comprobar
+  # con una llamada real que se aplica (number_of_genes_in_background debe cambiar).
+  collapse_bg <- if (is.null(ids_background)) NULL else paste(ids_background, collapse = "%0d")
+  
+  results <- list()
+  plots <- list()
+  raw <- list()
+  
+  #######################
+  # FUNCTIONAL ENRICHMENT
+  #######################
+  
+  if ("enrichment" %in% outputs){
+    results$enrichment <- .string_request_tsv(
+      string_url, "enrichment",
+      list(identifiers = collapse_all, species = species, add_scores = 1, max_fdr = fdr_cutoff,
+           background_string_identifiers = collapse_bg, caller_identity = caller_identity))
   }
   
-  for (a in names(results)){
-    r <- results[[a]]
-    
-    #Results table and input used
-    write_tsv(r$table, paste0(a, "_results.tsv"))
-    write_tsv(r$input, paste0(a, "_input.tsv"))
-    
-    #Information needed to reproduce the analysis
-    info <- c(paste("analysis:", a),
-              paste("species:", r$species),
-              paste("string_version:", r$string_version),
-              paste("called_at:", r$called_at),
-              paste("string_url:", r$params$string_url))
-    
-    #GSEA: the job and its links (the api key is not written)
-    if (!is.null(r$job)){
-      info <- c(info, paste("job_id:", r$job$job_id), paste("network_id:", r$job$network_id),
-                paste("page_url:", r$job$page_url), paste("download_url:", r$job$download_url),
-                paste("graph_url:", r$job$graph_url))
+  ################
+  # PPI ENRICHMENT
+  ################
+  
+  if ("ppi_enrichment" %in% outputs){
+    results$ppi_enrichment <- .string_request_tsv(
+      string_url, "ppi_enrichment",
+      list(identifiers = collapse_all, species = species, required_score = required_score,
+           background_string_identifiers = collapse_bg, caller_identity = caller_identity))
+  }
+  
+  #########
+  # NETWORK
+  #########
+  
+  if ("network_table" %in% outputs){
+    results$network_table <- .string_request_tsv(
+      string_url, "network",
+      list(identifiers = collapse_net, species = species, required_score = required_score,
+           network_type = network_type, caller_identity = caller_identity))
+  }
+  
+  if ("network_image" %in% outputs){
+    resp <- .string_request(string_url, network_image_format, "network",
+                            list(identifiers = collapse_net, species = species,
+                                 required_score = required_score, network_type = network_type,
+                                 hide_disconnected_nodes = 1, caller_identity = caller_identity))
+    img <- .string_image(resp, network_image_format)
+    plots$network_image <- img$plot
+    raw$network_image <- img$raw
+  }
+  
+  if ("link" %in% outputs){
+    link <- .string_request_tsv(
+      string_url, "get_link",
+      list(identifiers = collapse_net, species = species, required_score = required_score,
+           network_type = network_type, hide_disconnected_nodes = 1,
+           caller_identity = caller_identity))
+    results$link <- if ("url" %in% names(link) && nrow(link) > 0) link$url[1] else NA_character_
+  }
+  
+  ###################
+  # ENRICHMENT FIGURE
+  ###################
+  
+  if ("enrichment_figure" %in% outputs){
+    # FIX ME: enrichmentfigure no documenta el parametro de background, por lo que la figura
+    # usa el proteoma completo y puede no coincidir con la tabla de enrichment.
+    resp <- .string_request(string_url, "image", "enrichmentfigure",
+                            list(identifiers = collapse_all, species = species,
+                                 category = figure_category, number_of_term_shown = n_terms,
+                                 max_fdr = fdr_cutoff, graph_type = "dotplot",
+                                 caller_identity = caller_identity))
+    img <- .string_image(resp, "image")
+    plots$enrichment_figure <- img$plot
+    raw$enrichment_figure <- img$raw
+  }
+  
+  list(results = results, plots = plots, raw = raw)
+}
+
+
+# Writes the tables and the images of one protein set
+.string_save_files <- function(unit_out, name, output_dir, network_image_format){
+  
+  dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+  
+  for (table in c("enrichment", "ppi_enrichment", "network_table")){
+    if (!is.null(unit_out$results[[table]])){
+      utils::write.table(unit_out$results[[table]],
+                         file.path(output_dir, paste0(name, "_", table, ".tsv")),
+                         sep = "\t", quote = FALSE, row.names = FALSE)
     }
-    writeLines(info, file.path(folder, paste0(a, "_info.txt")))
   }
   
-  invisible(folder)
+  if (!is.null(unit_out$raw$network_image)){
+    extension <- if (network_image_format == "svg") "svg" else "png"
+    writeBin(unit_out$raw$network_image, file.path(output_dir, paste0(name, "_network.", extension)))
+  }
+  if (!is.null(unit_out$raw$enrichment_figure)){
+    writeBin(unit_out$raw$enrichment_figure, file.path(output_dir, paste0(name, "_enrichment_figure.png")))
+  }
+  invisible(NULL)
+}
+
+
+# Removes a STRING step of se_track together with the results and plots it saved
+.remove_string_step <- function(se, step){
+  
+  se_metadata <- S4Vectors::metadata(se)
+  old_step <- se_metadata$steps[[step]]
+  
+  if (is.null(old_step)){
+    return(se)
+  }
+  
+  for (name in old_step$params$saved$results){
+    se_metadata$results[[name]] <- NULL
+  }
+  for (name in old_step$params$saved$plots){
+    se_metadata$plots[[name]] <- NULL
+  }
+  se_metadata$steps[[step]] <- NULL
+  
+  S4Vectors::metadata(se) <- se_metadata
+  se
 }

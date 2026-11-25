@@ -10,6 +10,8 @@ source("./R/functional_analysis/ORA_analysis.R")
 source("./R/functional_analysis/calling_enrichr_functions.R")
 source("./R/functional_analysis/checking_species.R")
 source("./R/functional_analysis/find_ortholog.R")
+source("./R/processing_DEPs.R")
+
 # LIBRARIES
 library(SummarizedExperiment)
 library(UniProt.ws)
