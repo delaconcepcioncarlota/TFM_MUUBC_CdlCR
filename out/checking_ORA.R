@@ -56,3 +56,75 @@ head(tablas[[1]])
 # 5. Todo guardado en el se_track
 se <- attr(ora_all, "se_track", exact = TRUE)
 names(S4Vectors::metadata(se)$results)
+
+ora_go_bp <- ora_all$`GO_BP_C.48H.50MTA-48H.0MTA`
+ora_go_mf <- ora_all$`GO_MF_C.48H.50MTA-48H.0MTA`
+ora_go_cc <- ora_all$`GO_CC_C.48H.50MTA-48H.0MTA`
+ora_kegg <- ora_all$`KEGG_C.48H.50MTA-48H.0MTA`
+ora_mkegg <- ora_all$`MKEGG_C.48H.50MTA-48H.0MTA`
+ora_wp <- ora_all$`WP_C.48H.50MTA-48H.0MTA`
+ora_pc <- ora_all$`PC_C.48H.50MTA-48H.0MTA`
+# semData cointains needed information to calculate the semantic similarity for a
+# given specie and given ontology. Its created by GOSemSim::godata.
+sem_bp <- GOSemSim::godata(annoDb = "org.Hs.eg.db", ont = "BP")
+sem_mf <- GOSemSim::godata(annoDb = "org.Hs.eg.db", ont = "MF")
+sem_cc <- GOSemSim::godata(annoDb = "org.Hs.eg.db", ont = "CC")
+
+# puedo hacer similitud de GO con especies anotadas, puedo usar go_Specie o 
+# teniendo en cuenta que esto ya se tendria que hbaer comprobado al cargar los datos, 
+# seguir con la especie que se esta trabajando de la que el usuario ya está avisado.
+# Para obtener elk annoDb, usar el go_species
+
+go_bp_simpl <- clusterProfiler::simplify(ora_go_bp,
+                                         cutoff     = 0.5,         
+                                         by         = "p.adjust",  
+                                         select_fun = min,
+                                         measure    = "Wang",
+                                         semData    = sem_bp)
+
+go_mf_simpl <- clusterProfiler::simplify(ora_go_mf,
+                                         cutoff     = 0.5,         
+                                         by         = "p.adjust",  
+                                         select_fun = min,
+                                         measure    = "Wang",
+                                         semData    = sem_mf)
+
+go_cc_simpl <- clusterProfiler::simplify(ora_go_cc,
+                                         cutoff     = 0.5,         
+                                         by         = "p.adjust", 
+                                         select_fun = min,
+                                         measure    = "Wang",
+                                         semData    = sem_cc)
+
+# To check that simplify made some simplification, we check the nrows between
+# complete and simplified object
+# Number of terms before and after
+data.frame(ontology = c("BP", "MF", "CC"),
+           before = c(nrow(as.data.frame(ora_go_bp)),
+                      nrow(as.data.frame(ora_go_mf)),
+                      nrow(as.data.frame(ora_go_cc))),
+           after  = c(nrow(as.data.frame(go_bp_simpl)),
+                      nrow(as.data.frame(go_mf_simpl)),
+                      nrow(as.data.frame(go_cc_simpl))))
+
+# Due to there are simplifications, im going to check it with emapplot
+# FIX ME POrque no funcionan
+#enrichplot::emapplot(ora_go_bp)
+#enrichplot::emapplot(go_bp_simpl)
+
+#las rutas más significativas post simp
+dotplot(ora_go_bp, showCategory = 15)
+dotplot(go_bp_simpl, showCategory = 15)
+
+# Simplifing other ontologies
+kegg_simpl <- enrichplot::pairwise_termsim(ora_kegg)
+
+enrichplot::treeplot(kegg_simpl, nCluster = 4)
+
+enrichplot::emapplot(kegg_simpl)
+enrichplot::emapplot(kegg_simpl,
+                     showCategory   = 20,
+                     nCluster       = 4) 
+mkegg_simpl <- enrichplot::pairwise_termsim(ora_mkegg)
+wp_simpl <- enrichplot::pairwise_termsim(ora_wp)
+pc_simpl <- enrichplot::pairwise_termsim(ora_pc)
