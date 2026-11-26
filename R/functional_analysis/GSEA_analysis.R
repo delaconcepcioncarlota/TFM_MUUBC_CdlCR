@@ -217,9 +217,6 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   # SAVING IN SE OBJECT
   #####################
   
-  # The same function as ORA: the name of the result (.res_names), the ortholog and the version of Pathway Commons
-  # FIX ME: from es el ranking de ESTA comparacion (geneRank_<comparacion>), que es un resultado, no un assay
-  # (add_steps solo guarda el nombre). En params queda la informacion del ranking.
   return(.save_result(se_track, res, annot, comp, annot$onto, 
                       specification = if (annot$onto == "GO") annot$subont,
                       method = "GSEA",
