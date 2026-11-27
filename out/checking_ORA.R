@@ -128,3 +128,4 @@ enrichplot::emapplot(kegg_simpl,
 mkegg_simpl <- enrichplot::pairwise_termsim(ora_mkegg)
 wp_simpl <- enrichplot::pairwise_termsim(ora_wp)
 pc_simpl <- enrichplot::pairwise_termsim(ora_pc)
+
