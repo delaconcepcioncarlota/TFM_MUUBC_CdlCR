@@ -178,7 +178,21 @@ gene_appear <- prot_iteractors[appear]
 
 spectronaut_DEPs[spectronaut_DEPs$Gene.Names == gene_appear,]
 
-
 # It appear in GO?
 
 ora_go_bp$Description
+
+# FIX ME
+for (descr in ora_go_bp$Description){
+  genes <- ora_go_bp$geneID[ora_go_bp$Description == descr]
+  g <- unique(unlist(strsplit(genes, "/", fixed = TRUE)))
+  
+  EntrezID_appear <- spectronaut_DEPs$EntrezID[spectronaut_DEPs$Gene.Names == gene_appear][1]
+
+  if (EntrezID_appear %in% g){
+    term <- ora_go_bp$ID[ora_go_bp$Description == gene_appear]
+    print(term)
+  }
+}
+
+
