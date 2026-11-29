@@ -29,7 +29,7 @@ spectronaut_DEPs <- processing_DEPs(spect_raw, data_type="spectronaut")
 
 # Loading NADIA
 
-nadia_raw <- loading_nadia("../pattern_profiler_MTA.nadia")
+nadia_raw <- loading_nadia("../pattern_profiler_MTA.nadia") # FIX Me: try in lab
 #CHECK ON MONDAY
 DEPs_data <- assay(se_track, nadia_raw)
 
