@@ -77,8 +77,8 @@ genes_deps <- unique(unlist(strsplit(deps_comp$EntrezID, ";", fixed = TRUE)))
 
 nonTerm_ORA_go_genes <- setdiff(genes_deps, ora_go_genes_unique)
 
-length(genes_deps)            # should be 541 (as the ORA input)
-length(nonTerm_ORA_go_genes)  # should be 331
+length(genes_deps)           
+length(nonTerm_ORA_go_genes) 
 
 ###############
 # ROWS OF spectronaut_DEPs FOR THOSE GENES (ALL COLUMNS)
@@ -92,23 +92,6 @@ in_list <- vapply(strsplit(deps_comp$EntrezID, ";", fixed = TRUE),
 rows_nonTerm <- deps_comp[in_list, ]
 
 nrow(rows_nonTerm)
-
-###############
-# CHECKS
-###############
-
-# 1. Nothing should be left out: every gene of the list is found in the rows
-setdiff(nonTerm_ORA_go_genes,
-        unlist(strsplit(rows_nonTerm$EntrezID, ";", fixed = TRUE)))
-
-# 2. The genes of the ORA input and your DEPs should be the same
-setequal(genes_deps, ora_go_bp@gene)
-
-# 3. Rows that share an Entrez ID (isoforms, or several proteins of the same gene)
-sum(duplicated(rows_nonTerm$EntrezID))
-
-# 4. Compound IDs left in the rows
-rows_nonTerm$EntrezID[grepl(";", rows_nonTerm$EntrezID)]
 
 
 ## Search why the gene has not annotation, due to absence of annotation or due to non-significant term
@@ -124,7 +107,8 @@ anot <- AnnotationDbi::select(org.Hs.eg.db::org.Hs.eg.db,
 with_go <- unique(anot$ENTREZID[!is.na(anot$GO)])
 no_go   <- setdiff(nonTerm_ORA_go_genes, with_go)
 
-c(sin_GO = length(no_go), con_GO_no_enriquecido = length(with_go))
+c(sin_GO = length(no_go), 
+  con_GO_no_enriquecido = length(with_go))
 
 ###############
 # 2. ARE THEY IN OTHER ENRICHED TERMS? (MF, CC, KEGG, WP, PC)
@@ -154,12 +138,13 @@ length(rescued)
 rows_rescued <- rows_nonTerm[rows_nonTerm$EntrezID %in% rescued, ]
 rows_lost    <- rows_nonTerm[!(rows_nonTerm$EntrezID %in% rescued), ]
 
-c(rescatados = nrow(rows_rescued), sin_ningun_termino = nrow(rows_lost))
+c(rescatados = nrow(rows_rescued), 
+  sin_ningun_termino = nrow(rows_lost))
 #' Q6ZSJ8  C.48H.50MTA-48H.0MTA   C1orf122   127687 -0.7035843 0.006285084 0.0337935425 Uncharacterized protein C1orf122      Down
 
 
 #################################
-# To analyse the Q6ZSJ8 protein
+# To analyse the Q6ZSJ8 protein interactors
 #################################
 
 res <- get_string_partners("Q6ZSJ8", species = 9606,
@@ -180,8 +165,6 @@ spectronaut_DEPs[spectronaut_DEPs$Gene.Names == gene_appear,]
 
 # It appear in GO?
 
-ora_go_bp$Description
-
 # FIX ME
 for (descr in ora_go_bp$Description){
   genes <- ora_go_bp$geneID[ora_go_bp$Description == descr]
@@ -190,6 +173,7 @@ for (descr in ora_go_bp$Description){
   EntrezID_appear <- spectronaut_DEPs$EntrezID[spectronaut_DEPs$Gene.Names == gene_appear][1]
 
   if (EntrezID_appear %in% g){
+    # FIX ME, mirar si entra aqui
     term <- ora_go_bp$ID[ora_go_bp$Description == gene_appear]
     print(term)
   }
