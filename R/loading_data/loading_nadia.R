@@ -1,3 +1,6 @@
+#' TO FIX:
+#' 1. If logFC_th != NULL and pvalue_th != NULL -> compute change again
+
 # loading_nadia.R
 
 #' Function to manage NADIA data through SE objects
@@ -92,7 +95,7 @@ loading_nadia <- function(nadia_path, file_format = NULL){
   ###############
   
   db <- NADIA::read_nadia(nadia_path)
-  nadia_table <- db$data$DEPs_results
+  nadia_table <- db$DEPs_results
   
   # NADIA checks
   required_cols <- c("Protein.IDs", "Comparison", "Gene.Names", "logFC", "P.Value", "adj.P.Val", "Change")
@@ -102,6 +105,8 @@ loading_nadia <- function(nadia_path, file_format = NULL){
          ". Columns found in the table: ", paste(names(nadia_table), collapse = ", "), call. = FALSE)
   }
   
+  #PG.NrOfPrecursorsIdentified.Global needed to decide if the peptide is relevant or not
+
   ###################
   # OBTAINING ENTREZ
   ###################
