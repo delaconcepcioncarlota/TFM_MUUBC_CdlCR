@@ -459,3 +459,17 @@ Secondly, there are some species without UNIPROT accesion numbers on the db. the
 |via_ENTREZID |         78.80|           50.44|        16.97|       215.63|
 |via_SYMBOL   |         75.52|           50.44|        16.97|       203.41|
 |via_UNIPROT  |         42.81|           49.79|        10.24|        81.28|
+
+# Creating html report
+
+## HTML text
+
+The *upregulation* of genes such as *proteins of given pathway/GO term with logFC positive* suggests an enchanced *given pathway/GO term*.
+
+The *downregulation* of genes such as *proteins of given pathway/GO term with logFC negative* suggests an enchanced *given pathway/GO term*.
+
+Show the heatmap with nadia with these genes marked
+
+## Analysis ideas
+
+[What types of analysis can be done in IPA?](https://digitalinsights.qiagen.com/products-overview/discovery-insights-portfolio/analysis-and-visualization/qiagen-ipa/)
