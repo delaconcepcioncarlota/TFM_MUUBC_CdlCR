@@ -16,24 +16,32 @@ unknown_name <-  function(DEPs_data, analyzed_data, comparison, specie){
   ###########
   # Obtaining non annotated genes
   ###########
+
+  # Return the complete list (with Protein.IDs, EntrezID, Gene.Names)
+  significant_proteins <- select_significants(DEPs_data, comparison)
   
-  is_list <- if (class(analyzed_data) == "list") TRUE
-             else FALSE
+  if (nrow(significant_proteins) == 0){
+    stop("There are no significant proteins in the comparison '", comparison, "'")
+  }
   
-  # Return the complete list (Protein.IDs, EntrezID, Gene.Names)
-  significant_genes <- select_significants(DEPs_data, comparison)
-  
-  # Each function return genes list, without associated data (as logFC)
-  annotated_genes <- select_annotated(analyzed_data)
-  
-  if (c("BP", "MF","CC") %in% analyzed_data@ontology)
-  
-  
-  # EntrezIDs list
-  non_annotated_genes <- setdiff(significant_genes, annotated_genes)
+  non_annotated_analysis <- list()
+  for (analysis in names(analyzed_data)){
+    
+    # Each annotation has different identificators
+    keytype <- get_annotation_keytype(analyzed_data[[analysis]])
+    annotated_genes <- select_annotated(analyzed_data[[analysis]])
+    
+    # If one row has more than one ID, if one appear as annotated, the combo will be consider annotated 
+    key_list <- strsplit(as.character(significant_proteins[[keytype]]), ";", fixed = TRUE)
+    is_annotated <- vapply(key_list,
+                           function(ids) any(trimws(ids) %in% annotated_genes),
+                           logical(1))
+    
+    non_annotated_analysis[[analysis]] <- unique(significant_proteins$Protein.IDs[!is_annotated])
+  }
   
   ################################################
-  # Searching non annotated prpoteins interactors
+  # Searching non annotated proteins interactors
   ################################################
   
   # Computing AdjPval * logFC
@@ -93,9 +101,15 @@ select_annotated <- function(analysed_data){
   ######
   # Selecting it
   ######
+  keytype <- switch(analysed_data@ontology,
+                    c("MF", "BP", "CC") = "EntrezID",
+                    "KEGG" = "Protein.IDs",
+                    "MKEGG" = "Protein.IDs",
+                    "WikiPathways" = "EntrezID",
+                    "Pathway Commons" = "Gene.Names")
   
   # $geneID -> The name is the same regardless of the annotation
-  annotated_genes <- lapply(analysed_data$geneID, 
+  annotated_genes <- lapply(analysed_data$keytype, 
                              function(x) strsplit(x, "/", fixed = TRUE)[[1]])
   
   annotated_genes <- unique(unlist(annotated_genes))
@@ -104,7 +118,11 @@ select_annotated <- function(analysed_data){
 }
 
 search_PPI <- function(protein, specie){
-  protein_interactors <- get_string_partners(protein, species = specie,
+  
+  # FIX ME, change specie to taxa
+  taxa <- #function to get the taxa
+    
+  protein_interactors <- get_string_partners(protein, species = taxa,
                                              required_score = 700, limit = 20, 
                                              network_type = "functional")
   return(protein_interactors)
