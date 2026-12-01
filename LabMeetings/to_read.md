@@ -8,3 +8,6 @@ STRING is the most informative DB related to PPI interactions
 10.1021/acs.jproteome.3c00678
 
 AlphaFun, prediction interactions
+
+# Laura Barrio, estadística del CSIC
+

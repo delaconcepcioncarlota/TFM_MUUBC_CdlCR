@@ -249,7 +249,7 @@ what the rule does with each one in the real function:
 # Checking that .run_ora is useful and line-code save than enricher_** functions already developed
 
 
-```{r}
+```r
 comps <- unique(spectronaut_clean$Comparison)[1:3]
 se    <- attr(spectronaut_clean, "se_track", exact = TRUE)
 one   <- function(cc) spectronaut_clean[spectronaut_clean$Comparison == cc, ]   # la tabla de UNA comparación
@@ -294,4 +294,34 @@ for (onto in c("GO", "KEGG", "WP", "PC")){
   print(sapply(comps, function(cc) compare_ora(res_A[[cc]], res_B[[cc]])))
   cat("time (s): A =", round(t_A, 1), "| B =", round(t_B, 1), "\n")
 }
+```
+
+# Checking that relevance signigicant proteins function and protein interactors works well
+```r
+se <- attr(ora_all, "se_track")
+
+# Ontologies must be among: MF, BP, CC, KEGG, MKEGG, WikiPathways, Pathway Commons
+sapply(ora_all, function(x) x@ontology)
+
+#Names of ora_all must match the names of results without the prefix ORA_ / GSEA_
+ora_names <- names(ora_all)
+results_names <- names(S4Vectors::metadata(se)$results)
+all(ora_names %in% sub("^[^_]+_", "", results_names))
+
+# The elements of results must be enrichResult objects, not data.frames
+sapply(S4Vectors::metadata(se)$results, function(x) class(x)[1])
+  
+# Columns and separators of protein_annotations
+pa <- as.data.frame(S4Vectors::metadata(se)$protein_annotations)
+names(pa)
+head(pa[, c("ProteinGroups", "Gene.Names", "EntrezID")], 5)
+
+# add_steps() and packages
+exists("add_steps")
+sapply(c("httr", "jsonlite", "S4Vectors", "SummarizedExperiment"),
+       requireNamespace, quietly = TRUE)
+
+# Connection (UniProt and STRING)
+get_taxa("Homo sapiens")      # should be 9606
+search_PPI("Q9NUQ3", 9606)    # table of interactions
 ```
