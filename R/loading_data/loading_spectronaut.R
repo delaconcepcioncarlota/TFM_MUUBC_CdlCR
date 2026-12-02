@@ -7,75 +7,56 @@
 #' adjusted p-values and, optionally, the Up / Down / No change classification.
 #'
 #' @details
-#' The file must contain, at least, the columns \code{ProteinGroups},
-#' \code{Comparison..group1.group2.}, \code{AVG.Log2.Ratio}, \code{Pvalue} and
-#' \code{# Unique Total Peptides}. The file is loaded directly as Spectronaut
-#' exports it, without renaming any column.
+#' Required columns: Comparison..group1.group2., AVG.Log2.Ratio, Pvalue and the one with the input
+#' identifiers (ProteinGroups, Gene.Names or EntrezID, depending on `annotation`).
+#' Column names are not changed.
 #'
-#' The data are processed as follows:
-#' \enumerate{
-#'   \item Gene names and Entrez IDs are obtained using the UniProt accessions of the
-#'     protein groups. An internet connection is required. Each protein group is 
-#'     queried only once, even if it appears in several comparisons. 
-#' 
-#'     All the accessions of a protein group (separated by \code{;}) are queried, and the
-#'     identifiers found for all of them are kept, without repetitions and
-#'     separated by \code{;} (e.g. \code{"CT45A8;CT45A9;CT45A2"}). A group with no
-#'     identifier gets \code{NA}.
-#'   \item P-values are adjusted with the Benjamini-Hochberg method separately
-#'     within each comparison. The result is stored in \code{adj.P.Val}; the
-#'     \code{Qvalue} of Spectronaut is not used. A warning is always issued to
-#'     notify it.
-#' 
-#'   \item Comparison names are modified: whitespace around \code{/} is replaced by 
-#'    \code{-}, any other whitespace by \code{.} and the prefix \code{C.} is added to 
-#'    names starting with a number, a dot followed by a number, or an underscore.
-#'    A warning lists every modified name.
-#'   \item If \code{filtered = FALSE}, the column \code{Change} is added. A protein
-#'     is \code{"Up"} if \code{logFC >= logFC_th} and \code{"Down"} if
-#'     \code{logFC <= -logFC_th}, in both cases with \code{adj.P.Val <= adj.Pvalue}
-#'     (both limits included). Otherwise it is \code{"No change"}, also when
-#'     \code{logFC} or \code{adj.P.Val} is \code{NA}.
-#' }
-#' 
-#' The annotation issues warnings when UniProt accessions could not be mapped,
-#' when protein groups have no gene name nor Entrez ID, and when some groups are
-#' mapped to only one of the two identifiers (with the percentage).
+#' The other annotations are obtained through UniProt (internet needed) only if their columns are not in the file.
+#' P-values are adjusted with Benjamini-Hochberg within each comparison (the Qvalue is not used) and a warning
+#' is always issued. Comparison names are cleaned (letters, numbers, ".", "_" and "-"; "C." is added if they do not start with a letter) and each change is reported in a warning.
+#' If `filtered = FALSE`, Change is Up or Down when |logFC| >= `logFC_th` and
+#' adj.P.Val <= `adj.Pvalue`, and No change otherwise.
 #'
 #' @param spectronaut_path Path to the Spectronaut file.
-#' @param filtered Logical. \code{FALSE} (default) if the table is not filtered. 
-#'   Then \code{Change} is obtained using \code{logFC_th} and \code{adj.Pvalue}.
-#'   \code{TRUE} if the table already contains only the differentially abundant 
-#'   proteins (no \code{Change} column is added). 
+#' @param filtered Logical. FALSE (default) if the table is not filtered. 
+#'   Then Change is obtained using `logFC_th` and `adj.Pvalue`.
+#'   TRUE if the table already contains only the differentially abundant 
+#'   proteins (no Change column is added). 
 #' @param logFC_th Numeric (1 as default). Absolute log2 fold-change threshold used to classify
-#'   proteins as Up or Down. Only used when \code{filtered = FALSE}.
+#'   proteins as Up or Down. Only used when `filtered = FALSE`.
 #' @param adj.Pvalue Numeric between 0 and 1. Adjusted p-value threshold. Only used
-#'   when \code{filtered = FALSE} (0.05 as default).
-#' @param file_format Format of the file. Currently only \code{"tsv"} is supported. 
-#'   If \code{NULL} (default), the format is taken from the file extension; if it is 
+#'   when `filtered = FALSE` (0.05 as default).
+#' @param annotation Annotation of the input identifiers: "UniProt" (default),
+#'   "EntrezID" or "Symbol". It decides which column is compulsory
+#'   (ProteinGroups, EntrezID or Gene.Names, respectively). The UniProt IDs
+#'   column is not required when it is not "UniProt".
+#' @param taxId Taxonomy ID of the species (9606, human, by default). Only used with
+#'   `annotation = "Symbol"`, because a gene name is not unique among species.
+#' @param ... Further arguments passed to `.annotate_groups()` (and from it to `.query_uniprot()`), e.g. `chunk_size`.
+#' @param file_format Format of the file. Currently only "tsv" is supported. 
+#'   If NULL (default), the format is taken from the file extension; if it is 
 #'   given, it must match the extension.
 #'
-#' @return A \code{data.frame} with the columns \code{Protein.IDs},
-#'   \code{Comparison}, \code{Gene.Names}, \code{EntrezID}, \code{logFC},
-#'   \code{P.Value}, \code{adj.P.Val}, \code{ProteinDescriptions} (when present), 
-#'   \code{UniquePeptides} and, if \code{filtered = FALSE}, \code{Change}.
+#' @return A data.frame with the columns Protein.IDs,
+#'   Comparison, Gene.Names, EntrezID, logFC,
+#'   P.Value, adj.P.Val, ProteinDescriptions (when present), 
+#'   and, if `filtered = FALSE`, Change.
 #'
-#'   The attribute \code{se_track} contains a \code{SummarizedExperiment} object
-#'   with the returned table as the assay \code{"spectronaut"}. Its metadata store:
+#'   The attribute se_track contains a SummarizedExperiment object
+#'   with the returned table as the assay "spectronaut". Its metadata store:
 #'   \itemize{
-#'     \item \code{data_type}: \code{"spectronaut"}.
-#'     \item \code{raw_data}: the original table, with the comparison names already
-#'       modified and the adjusted p-values (\code{pValAdj}).
-#'     \item \code{protein_annotations}: data.frame with one row per unique protein
-#'       group and the columns \code{ProteinGroups}, \code{Gene.Names} and
-#'       \code{EntrezID}.
-#'     \item \code{annotation_summary}: data.frame with the coverage of the
-#'       annotation: \code{Proteins.Total}, \code{Both.Names},
-#'       \code{Only.Symbol}, \code{Only.Entrez} and \code{No.Match}, each one with
-#'       its count and percentage.
-#'     \item \code{params}: the parameters used (\code{logFC}, the threshold used
-#'       for \code{Change}; \code{adj.Pvalue}, \code{filtered} and
-#'       \code{file_format}).
+#'     \item data_type: "spectronaut".
+#'     \item raw_data: the original table, with the comparison names already
+#'       modified and the adjusted p-values (pValAdj).
+#'     \item protein_annotations: data.frame with one row per unique group of input
+#'       identifiers and the columns Protein.IDs, Gene.Names and EntrezID.
+#'     \item annotation_summary: data.frame with the coverage of the
+#'       annotation: <input>.Total, Both, Only.<annotation> for each
+#'       annotation that was searched and No.Match, each one with its count and percentage.
+#'       If the three annotations were in the file, it counts the ones given by the user.
+#'     \item params: the parameters used (logFC, the threshold used
+#'       for Change; `adj.Pvalue`, `filtered`, `annotation`, 
+#'       `taxId` and `file_format`).
 #'   }
 #'
 #'
@@ -92,7 +73,10 @@ loading_spectronaut <- function(spectronaut_path,
                                 # To filter data when filtered is FALSE
                                 logFC_th = 1,
                                 adj.Pvalue = 0.05,
-                                file_format = NULL){
+                                annotation = "UniProt",
+                                taxId = 9606,
+                                file_format = NULL,
+                                ...){
   
   valid_format="tsv" # FIX ME: si se ponen más -> valid_formats
   
@@ -144,6 +128,12 @@ loading_spectronaut <- function(spectronaut_path,
     stop("`filtered` must be TRUE or FALSE.", call. = FALSE)
   }
   
+  # annotation must be a single valid value
+  if (length(annotation) != 1) {
+    stop("`annotation` must be a single value: 'UniProt', 'EntrezID' or 'Symbol'.", call. = FALSE)
+  }
+  annotation <- match.arg(annotation, choices = c("UniProt", "EntrezID", "Symbol"))
+  
   ###############
   # READING DATA
   ###############
@@ -155,10 +145,9 @@ loading_spectronaut <- function(spectronaut_path,
     stop("The file contains no rows: ", spectronaut_path, call. = FALSE)
   }
   
-  # Check that the compulsory columns are present
-  # (read.delim() turns "# Unique Total Peptides" into "X..Unique.Total.Peptides")
-  required_cols <- c("ProteinGroups", "Comparison..group1.group2.",
-                     "AVG.Log2.Ratio", "Pvalue", "X..Unique.Total.Peptides")
+  # Check that the compulsory columns are present (the one of the input annotation is checked later, 
+  # in .resolve_annotations())
+  required_cols <- c("Comparison..group1.group2.", "AVG.Log2.Ratio", "Pvalue")
   missing_cols <- setdiff(required_cols, names(spectronaut_raw))
   if (length(missing_cols) > 0) {
     stop("Missing compulsory column(s): ", paste(missing_cols, collapse = ", "),
@@ -167,7 +156,7 @@ loading_spectronaut <- function(spectronaut_path,
   }
   
   # Check that the numeric columns were read as numeric
-  numeric_cols <- c("AVG.Log2.Ratio", "Pvalue", "X..Unique.Total.Peptides")
+  numeric_cols <- c("AVG.Log2.Ratio", "Pvalue")
   not_numeric <- numeric_cols[!vapply(spectronaut_raw[numeric_cols],
                                       is.numeric, logical(1))]
   if (length(not_numeric) > 0) { # If any column is not numeric
@@ -177,17 +166,26 @@ loading_spectronaut <- function(spectronaut_path,
   }
   
   
-  #############################
-  # OBTAINING SYMBOLS & ENTREZ
-  #############################
+  ###########################
+  # INPUT ANNOTATION AND OTHERS
+  ###########################
   
-  annotation_data <- .annotate_groups(spectronaut_raw$ProteinGroups, symbol = TRUE, entrez = TRUE)
-  annotation_tbl     <- annotation_data$table
-  annotation_summary <- annotation_data$summary
+  # Names of the columns with each annotation in the Spectronaut file ("ProteinGroups" is how Spectronaut exports the UniProt IDs)
+  annotation_cols <- c(UniProt = "ProteinGroups", Symbol = "Gene.Names", EntrezID = "EntrezID")
   
-  idx        <- match(spectronaut_raw$ProteinGroups, annotation_tbl$ProteinGroups)
-  gene_names <- annotation_tbl$Gene.Names[idx]
-  entrez_ids <- annotation_tbl$EntrezID[idx]
+  # With annotation = "Symbol" the column with the gene names has to be called exactly Gene.Names to be read
+  if (annotation == "Symbol" && !"Gene.Names" %in% names(spectronaut_raw)) {
+    stop("With annotation = 'Symbol' the column with the gene names must be called 'Gene.Names' to be read correctly. ",
+         "Rename it in the file. Columns found in the file: ", paste(names(spectronaut_raw), collapse = ", "), call. = FALSE)
+  }
+  
+  resolved <- .resolve_annotations(spectronaut_raw, annotation = annotation, cols = annotation_cols, taxId = taxId, ...)
+  
+  annotation_tbl     <- resolved$table
+  annotation_summary <- resolved$summary
+  protein_ids        <- resolved$values$Protein.IDs
+  gene_names         <- resolved$values$Gene.Names
+  entrez_ids         <- resolved$values$EntrezID
   
   #####################
   # P-VALUE ADJUSTMENT
@@ -212,13 +210,8 @@ loading_spectronaut <- function(spectronaut_path,
   
   original <- unique(comparisons)
   
-  # Names starting with a number, a dot followed by a number, or an underscore
-  # get the prefix "C."
-  fixed <- gsub("\\s*/\\s*", "-", original)
-  fixed <- gsub("\\s+", ".", fixed)
-  fixed <- ifelse(grepl("^(\\.[0-9]|[0-9]|_)", fixed),
-                  paste0("C.", fixed),
-                  fixed)
+  # Valid R names (see .fix_comparison_names())
+  fixed <- .fix_comparison_names(original)
   
   # Warn about the names that have been modified
   changed <- original != fixed
@@ -228,7 +221,7 @@ loading_spectronaut <- function(spectronaut_path,
     
     # A warning is cut at 1000 characters by default: a longer limit is used here, so the table is not cut
     op <- options(warning.length = 8170)
-    warning(sum(changed), " comparison name(s) modified to be valid R names:\n", changes_txt, call. = FALSE)
+    warning(sum(changed), " comparison name(s) modified (only letters, numbers, '.', '_' and '-' are kept, and 'C.' is added if the name does not start with a letter):\n", changes_txt, call. = FALSE)
     options(op)
   }
   
@@ -240,15 +233,14 @@ loading_spectronaut <- function(spectronaut_path,
   ######################
   
   spectronaut_output <- data.frame(
-    Protein.IDs = spectronaut_raw$ProteinGroups,
+    Protein.IDs = protein_ids,
     Comparison  = spectronaut_raw$Comparison..group1.group2.,
     Gene.Names  = gene_names,
     EntrezID    = entrez_ids,
     logFC       = spectronaut_raw$AVG.Log2.Ratio,
     P.Value     = spectronaut_raw$Pvalue,
     adj.P.Val   = spectronaut_raw$pValAdj,
-    ProteinDescriptions = spectronaut_raw$ProteinDescriptions,
-    UniquePeptides = spectronaut_raw$X..Unique.Total.Peptides
+    ProteinDescriptions = spectronaut_raw$ProteinDescriptions
   )
   
   # Adding the Change column (Up / Down / No change) when data is not filtered
@@ -267,6 +259,9 @@ loading_spectronaut <- function(spectronaut_path,
                                                      "adj.Pvalue"  = if (filtered) NA 
                                                      else adj.Pvalue,
                                                      "filtered"    = filtered,
+                                                     "annotation"  = annotation,
+                                                     "annotations_obtained" = resolved$derived,
+                                                     "taxId"       = if (annotation == "Symbol") taxId else NA,
                                                      "file_format" = file_format
                                                    )))
   # Adding se_track as object attribute
