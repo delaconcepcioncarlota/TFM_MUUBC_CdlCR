@@ -326,3 +326,22 @@ sapply(c("httr", "jsonlite", "S4Vectors", "SummarizedExperiment"),
 get_taxa("Homo sapiens")      # should be 9606
 search_PPI("Q9NUQ3", 9606)    # table of interactions
 ```
+
+# To check that updated loading functions (2026/12/02) works well 
+
+```r
+# Columns that are not annotations (kept in both files)
+stats_cols <- c("Comparison", "logFC", "P.Value", "adj.P.Val", "ProteinDescriptions", "UniquePeptides", "Change")
+
+# Only Gene.Names as annotation
+deps_genenames <- spectronaut_DEPs[, c("Gene.Names", stats_cols)]
+
+# Only EntrezID as annotation
+deps_entrez <- spectronaut_DEPs[, c("EntrezID", stats_cols)]
+
+# The se_track attribute is not saved in a text file, only the table
+write.table(deps_genenames, file = "spectronaut_DEPs_GeneNames.tsv",
+            sep = "\t", quote = FALSE, row.names = FALSE, na = "")
+write.table(deps_entrez, file = "spectronaut_DEPs_EntrezID.tsv",
+            sep = "\t", quote = FALSE, row.names = FALSE, na = "")
+```
