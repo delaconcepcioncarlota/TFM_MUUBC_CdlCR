@@ -297,6 +297,7 @@ for (onto in c("GO", "KEGG", "WP", "PC")){
 ```
 
 # Checking that relevance signigicant proteins function and protein interactors works well
+
 ```r
 se <- attr(ora_all, "se_track")
 
