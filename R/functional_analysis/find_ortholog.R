@@ -47,6 +47,7 @@ find_ortholog <- function (data, species, annotation_db){
   
   # The given species also has to be known by orthogene
   if (!(tolower(sub("^(\\S+\\s+\\S+).*$", "\\1", species)) %in%
+  #FIX ME .get_orthogene_species
         tolower(sub("^(\\S+\\s+\\S+).*$", "\\1", .get_orthogene_species())))){
     stop("'", species, "' is not known by orthogene (g:Profiler)", call. = FALSE)
   }
@@ -359,7 +360,7 @@ find_ortholog <- function (data, species, annotation_db){
 }
 
 
-.get_orthogene_species <- function(){
+.get_orthogene_species <- function(){ # FIX ME AND try with orthogene::map_species to resolve synonyms 
   
   sp <- tryCatch(orthogene::all_species(method = "gprofiler", verbose = FALSE),
                  error = function (e) e)
