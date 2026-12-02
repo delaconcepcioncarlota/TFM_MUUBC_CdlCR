@@ -16,7 +16,7 @@
 #' \itemize{
 #'   \item Without any gene name: discarded.
 #'   \item One accession and one gene: kept.
-#'   \item One accession and several genes (`multi_gene`): `"drop"` discards it and `"first"` keeps the
+#'   \item One accession and several genes (`multi_gene`): "drop" discards it and "first" keeps the
 #'     first gene.
 #'   \item Protein group (several accessions): kept only if all its accessions match exactly the same gene
 #'     (the identification could be any of the isoforms), and then only its first accession is kept.
@@ -28,18 +28,18 @@
 #'
 #' @param prot_sets List with one element per row, the unique accessions of the row.
 #' @param gene_sets List with one element per row, the unique gene names of all its accessions.
-#' @param entrez_sets List with one element per row, the unique Entrez IDs of the row (`NULL` = not used). A row with several
+#' @param entrez_sets List with one element per row, the unique Entrez IDs of the row (NULL = not used). A row with several
 #'   Entrez IDs is handled as a row with several genes (same rule, `multi_gene`), as a gene with several Entrez IDs is ambiguous too.
-#' @param n_unmapped Number of accessions of each row without any gene name (`NULL` = none).
-#' @param multi_gene `"drop"` or `"first"`.
-#' @param use_protein `TRUE` (default) applies the rules of the accessions (protein groups). `FALSE` is for data whose input annotation 
-#'   is not UniProt (`annotation = "EntrezID"` or `"Symbol"`): the accessions were obtained from the genes, so they are not protein groups 
+#' @param n_unmapped Number of accessions of each row without any gene name (NULL = none).
+#' @param multi_gene "drop" or "first".
+#' @param use_protein TRUE (default) applies the rules of the accessions (protein groups). FALSE is for data whose input annotation 
+#'   is not UniProt (`annotation = "EntrezID"` or "Symbol"): the accessions were obtained from the genes, so they are not protein groups 
 #'   of the file, they can be missing or several for one gene, and only the rules of the genes are applied. The accessions are 
-#'   not changed (they are written with `;`, `NA` if there is none).
+#'   not changed (they are written with ";", NA if there is none).
 #'
-#' @return A list with `keep` (logical, one per row), `reason` (why a row is not kept, `"kept"` if it is),
-#'   `protein_ids` (the first accession of each row), `gene_names` (the genes of each row written with `;`,
-#'   `NA` if there is no gene) and `one_gene_rows` (protein groups kept because all their accessions match
+#' @return A list with keep (logical, one per row), reason (why a row is not kept, "kept" if it is),
+#'   protein_ids (the first accession of each row), gene_names (the genes of each row written with ";",
+#'   NA if there is no gene) and one_gene_rows (protein groups kept because all their accessions match
 #'   one gene).
 #' @keywords internal
 #' @noRd
@@ -133,8 +133,8 @@
 
 #' One accession and one gene per row when the input is a gene (internal)
 #'
-#' Used by `.manage_identification()` when the input annotation is `"Symbol"` or `"EntrezID"`. The accessions of each gene come from
-#' UniProt (saved by the loader by position in `Protein.IDs.by_input`), and the accession of the file (`Protein.IDs`), if there is one,
+#' Used by `.manage_identification()` when the input annotation is "Symbol" or "EntrezID". The accessions of each gene come from
+#' UniProt (saved by the loader by position in Protein.IDs.by_input), and the accession of the file (Protein.IDs), if there is one,
 #' is used to choose. If the user gave the three columns nothing was searched: the accessions of the file are then the candidates of 
 #' every gene of the row, and the gene is chosen with the same rules. The rules are the same as for protein groups, seen from the genes:
 #' \itemize{
@@ -146,19 +146,19 @@
 #'   \item Several genes and only one accession for all of them: the first gene is kept, with that accession.
 #'   \item Several genes and several accessions, with no match: removed.
 #'   \item Several genes without any accession: removed.
-#'   \item One gene without any accession: kept, with `NA` as accession.
+#'   \item One gene without any accession: kept, with NA as accession.
 #' }
 #' The Gene.Names and EntrezID of the row are the ones of the gene that is kept.
 #'
 #' @param x data.frame with the data. 
-#' @param pa `protein_annotations` table of the se_track.
-#' @param annotation `"Symbol"` or `"EntrezID"`.
+#' @param pa protein_annotations table of the se_track.
+#' @param annotation "Symbol" or "EntrezID".
 #' @param protein_col,gene_col,entrez_col Columns of `x`.
-#' @param protein_in_file `TRUE` if the accessions of `x` come from the file (and can be used to choose), `FALSE` if they were obtained.
+#' @param protein_in_file TRUE if the accessions of `x` come from the file (and can be used to choose), FALSE if they were obtained.
 #' @param names_sep Separator between identifiers inside one row.
 #'
-#' @return A list with `keep`, `reason`, `protein_ids`, `gene_names`, `entrez_ids` (one value per row, `NA` if removed or if there
-#'   is none), `n_input` (number of genes of each row) and `one_gene_rows` (always `FALSE`).
+#' @return A list with keep, reason, protein_ids, gene_names, entrez_ids (one value per row, NA if removed or if there
+#'   is none), n_input (number of genes of each row) and one_gene_rows (always FALSE).
 #' @keywords internal
 #' @noRd
 .resolve_gene_identification <- function(x, pa, annotation = c("Symbol", "EntrezID"),
@@ -296,28 +296,28 @@
 #'
 #' Step of processing_DEPs(). A protein group is kept only if all its accessions match exactly the same gene, and then 
 #' only its first accession is kept; if not, it is removed. The rows without any gene name are removed too. The rows with 
-#' one accession and several genes follow `multi_gene`: with `"drop"` (default) they are removed, and with `"first"` they are not lost: the table keeps only the 
-#' first gene (and the first Entrez ID), and all the genes of those proteins are saved in the se_track as the result `1prot2multigene`. 
+#' one accession and several genes follow `multi_gene`: with "drop" (default) they are removed, and with "first" they are not lost: the table keeps only the 
+#' first gene (and the first Entrez ID), and all the genes of those proteins are saved in the se_track as the result 1prot2multigene. 
 #' The rows removed are also removed from the SE object (the assay and the data have to keep the same rows), but the
-#' loading function keeps them in its output and in `raw_data`, and the assays of the SE keep the original accessions and gene names.
+#' loading function keeps them in its output and in raw_data, and the assays of the SE keep the original accessions and gene names.
 #'
 #' @param x data.frame with the data, as the loaders give it.
-#' @param multi_gene `"drop"` (default) or `"first"`.
+#' @param multi_gene "drop" (default) or "first".
 #' @param protein_col,gene_col,entrez_col Columns of `x` with the protein accessions, the gene names and the Entrez IDs
 #'   (the three of them are needed: the loading functions make them).
 #' @param names_sep Separator between identifiers inside one row.
 #'
-#' @details The protein group rules are applied when `metadata(se_track)$params$annotation` is `"UniProt"`. If it is `"Symbol"` or
-#'   `"EntrezID"`, the rules of `.resolve_gene_identification()` are used instead (`multi_gene` is not used): one gene with several
+#' @details The protein group rules are applied when `metadata(se_track)$params$annotation` is "UniProt". If it is "Symbol" or
+#'   "EntrezID", the rules of `.resolve_gene_identification()` are used instead (`multi_gene` is not used): one gene with several
 #'   accessions keeps the accession of the file if it is one of them, and if not only the first (they can be isoforms); several genes keep
 #'   the first gene that has the accession of the file (or the only accession all of them share); several genes with several accessions
 #'   are removed. In both cases each row ends with one accession, one gene and one Entrez ID.
 #'
-#' @return The same table with the rows removed and the SE object in its attribute `se_track`.
+#' @return The same table with the rows removed and the SE object in its attribute se_track.
 #'   The report is in `metadata(se_track)$identification`, it includes the protein groups that were kept with their first
-#'   accession, `one_gene_groups`, and the proteins with one accession and several genes, if there are any, in 
-#'   `metadata(se_track)$results[["1prot2multigene"]]` (one row per protein: `Protein.IDs`, `n_genes`,
-#'   `all_genes`, `kept_gene`, `all_entrez` and `kept_entrez`).
+#'   accession, one_gene_groups, and the proteins with one accession and several genes, if there are any, in 
+#'   `metadata(se_track)$results[["1prot2multigene"]]` (one row per protein: Protein.IDs, n_genes,
+#'   all_genes, kept_gene, all_entrez and kept_entrez).
 #' @keywords internal
 #' @noRd
 .manage_identification <- function(x, 

@@ -26,7 +26,7 @@
 #' @export
 ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","CC"), 
                          specie, keyType_GO = "ENTREZID", keyType_KEGG = "uniprot",
-                         PvalCutOff, adjPvalMethod, qvalCutOff, 
+                         PvalCutOff = 0.05, adjPvalMethod = "BH", qvalCutOff = 0.2, 
                          TERM2GENE = NULL, TERM2NAME = NULL,
                          pc_options = list(save_pc_version = FALSE, fixed_pc_version = FALSE, file_path = NULL), ... ){
   
