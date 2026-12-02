@@ -30,6 +30,16 @@ In go_species(species) :
   The specie was not found. If the species indicated has a strain, search the help to indicate it well.
 ```
 
+## Checking that protein orthologs are useful
+
+```r`
+mo_DEPs <- loading_generic_DEPs("./checking_data/mo_data.tsv",
+                                annotation = "EntrezID",
+                                logFC_th   = 1,
+                                adj.Pvalue = 0.05)
+ORA_analysis(mo_DEPs, comparison = '(1,.Guy11)-(0,.Guy11)', specie = "Magnaporthe oryzae", ontology = "GO")
+``
+
 # Checking that the `proteingroup_manage.R` function works
 
 The file `proteingroup_manage.R` has the rules that decide what to do with the protein groups and with the proteins that have
@@ -344,5 +354,6 @@ write.table(deps_genenames, file = "spectronaut_DEPs_GeneNames.tsv",
             sep = "\t", quote = FALSE, row.names = FALSE, na = "")
 write.table(deps_entrez, file = "spectronaut_DEPs_EntrezID.tsv",
             sep = "\t", quote = FALSE, row.names = FALSE, na = "")
+
 ```
 
