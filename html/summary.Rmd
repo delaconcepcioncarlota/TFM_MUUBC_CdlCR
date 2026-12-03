@@ -17,6 +17,8 @@ assays <-
 
 There where `r metadata$annotation_summary$Proteins.Total` unique proteins for where there are `r length(metadata$identification$discarded_groups)` proteins without where discarded. 
 
+`r $steps$finded_ortholog_GO$params$ortholog_sp` is the ortholog # FIX ME
+
 ```{r ortholog-callout, results='asis', eval = isTRUE(params$use_ortholog)}
 #FIX ME: 'ortholog_species' is an assumed name, check where the ortholog species is stored
 orth_species <- S4Vectors::metadata(params$se)$ortholog_species
