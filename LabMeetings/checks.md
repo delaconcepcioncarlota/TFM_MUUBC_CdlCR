@@ -32,7 +32,7 @@ In go_species(species) :
 
 ## Checking that protein orthologs are useful
 
-```r`
+```r
 mo_DEPs <- loading_generic_DEPs("./checking_data/mo_data.tsv",
                                 annotation = "EntrezID",
                                 logFC_th   = 1,
