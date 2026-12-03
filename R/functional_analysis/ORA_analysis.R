@@ -26,14 +26,14 @@
 #' @export
 ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","CC"), 
                          specie, keyType_GO = "ENTREZID", keyType_KEGG = "uniprot",
-                         PvalCutOff, adjPvalMethod, qvalCutOff, 
+                         PvalCutOff = 0.05, adjPvalMethod = "BH", qvalCutOff = 0.2, 
                          TERM2GENE = NULL, TERM2NAME = NULL,
                          pc_options = list(save_pc_version = FALSE, fixed_pc_version = FALSE, file_path = NULL), ... ){
   
   ######################
   # CHECKING PARAMETERS
   ######################
-
+  
   data_name <- deparse(substitute(data))[1]
   ontology  <- .check_analysis_args(data, data_name, comparison, ontology, subontology, specie, TERM2GENE, TERM2NAME)
   
@@ -59,13 +59,24 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   for (onto in ontology){
     
     subs    <- if (onto == "GO") subontology 
-               else NA_character_
+    else NA_character_
     keyType <- switch(onto, GO = keyType_GO, KEGG = , MKEGG = keyType_KEGG, NULL)
+    
+    # FIX ME: new. The species and the ortholog are searched once for each ontology and shared by its subontologies
+    sp_res <- NULL
+    orth   <- NULL
     
     for (subont in subs){
       
       # Getting annotation for each annotation 
-      annot <- get_annotation(data, specie, onto, subont, keyType, TERM2GENE, TERM2NAME, pc_options = pc_options)
+      annot <- get_annotation(data, specie, onto, subont, keyType, TERM2GENE, TERM2NAME, pc_options = pc_options, orth = orth, sp_res = sp_res)
+      
+      # FIX ME: new. With an ortholog, the table of the data with the gene of the ortholog is saved once in the steps of the se_track
+      se_track <- .add_ortholog_step(se_track, data, annot)
+      sp_res   <- annot$sp_res
+      if (!is.null(annot$ortholog)){
+        orth <- list(result = annot$ortholog, pairs = annot$pairs)
+      }
       
       # If there are more than one comparision to analyze
       for (comp in comparison){
