@@ -163,12 +163,14 @@ find_ortholog <- function (data, species, annotation_db){
     # FIX ME: new. The conversion is tried with the name given by the user and, if it gives nothing, with the name of map_species()
     orth_df <- NULL
     for (input_name in input_names){
-      orth_df <- tryCatch(orthogene::convert_orthologs(gene_df = ids,
-                                                       gene_output = "columns",
-                                                       input_species = input_name,
-                                                       output_species = orth_candidate,
-                                                       non121_strategy = "drop_both_species",
-                                                       method = "gprofiler"),
+      # FIX ME: new. verbose = FALSE: only the attempt that matches is reported (below)
+      orth_df <- tryCatch(suppressMessages(orthogene::convert_orthologs(gene_df = ids,
+                                                                        gene_output = "columns",
+                                                                        input_species = input_name,
+                                                                        output_species = orth_candidate,
+                                                                        non121_strategy = "drop_both_species",
+                                                                        method = "gprofiler",
+                                                                        verbose = FALSE)),
                           error = function (e){
                             errors[orth_candidate] <<- paste(c(errors[orth_candidate][!is.na(errors[orth_candidate])], paste0("[", input_name, "] ", conditionMessage(e))), collapse = " ; ")
                             NULL
@@ -186,6 +188,8 @@ find_ortholog <- function (data, species, annotation_db){
     orth_df[["input_gene"]] <- lookup$group[match(orth_df[["input_gene"]], lookup$single)]
     orth_df <- orth_df[!is.na(orth_df[["input_gene"]]), ]
     orth_df[["input_species_name"]] <- input_name
+    message("Orthologs in ", orth_candidate, " found with the name '", input_name, "': ",
+            length(unique(orth_df[["input_gene"]])), " of ", n_genes, " proteins")
     orth_list[[orth_candidate]] <- orth_df
     
     conserved[orth_candidate] <- length(unique(orth_df[["input_gene"]])) / n_genes
