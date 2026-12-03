@@ -32,7 +32,7 @@ In go_species(species) :
 
 ## Checking that protein orthologs are useful
 
-```r
+```r`
 mo_DEPs <- loading_generic_DEPs("./checking_data/mo_data.tsv",
                                 annotation = "EntrezID",
                                 logFC_th   = 1,
@@ -42,8 +42,8 @@ ora_mo <- ORA_analysis(mo_DEPs, comparison = 'C.1.Guy11-0.Guy11', specie = "Magn
 
 It fails in find Mahnaporthe because it is annotated as Pyricularia, then map_species of orthogene will be use
 
-
-
+Saccharomyces cerevisiae
+Saccharomyces cerevisiae
 
 # Checking that the `proteingroup_manage.R` function works
 
