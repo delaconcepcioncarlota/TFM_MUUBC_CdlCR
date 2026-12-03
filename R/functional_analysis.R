@@ -18,18 +18,48 @@
 #' 
 #' Add a button to download pics from the HTML
 #' 
-functional_analysis <- function(DEPs_df = NULL, ORA_results, GSEA_result, export_dir, 
-                                include_tracking, comparison, data_type){
+functional_analysis <- function(DEPs_df = NULL, enrichment = "ORA", ORA_results = NULL, 
+                                GSEA_result = NULL, export_dir = getwd(), 
+                                include_tracking = FALSE, comparison = "ALL", 
+                                specie = NULL, #data_type = NULL, 
+                                # This params are defined as default
+                                #logFC = 1, adj.Pval = 0.05,
+                                ontology = NULL, subontology = NULL){
+  
+  show_ora = FALSE
+  show_gsea= FALSE
   
   #########
   # CHECKS
   #########
   
-  if DEPs_df != NULL{
+  if (DEPs_df == NULL){
   
-    loading_function <- switch (tolower(data_type),
-                                nadia = loading_nadia,
-                                spectronaut = loading_spectronaut)
+    if (ORA_analysis == NULL && GSEA_analysis == NULL){
+      stop("Some data should given to make the functional analysis :)")
+    }
+    else if (ORA_analysis != NULL && GSEA_analysis != NULL){
+      stop("Unti the moment, just one analysis can be carry out at the same time.")
+    }
+    else if(ORA_analysis != NULL){
+      enrichment_data = ORA_analysis
+      enrichment = NULL
+      show_ora = TRUE
+    }
+    else if(GSEA_analysis != NULL){
+      enrichment_data = GSEA_analysis
+      enrichment = NULL
+      show_GSEA = TRUE
+    }
+  }
+  
+  if (!(toupper(enrichment) %in% c("ORA", "GSEA")) || enrichment != NULL){
+    stop("Enrichment should be indicated (ORA or GSEA)")
+  }
+  
+  if (comparison == "ALL"){
+    comparison <- DEPs_df$Comparison
+    comparison <- unique(comparison)
   }
   
   ###############
@@ -37,11 +67,61 @@ functional_analysis <- function(DEPs_df = NULL, ORA_results, GSEA_result, export
   ###############
   
   
+  
+  if (enrichment == "ORA"){
+    enrichment_data <- ORA_analysis(data = DEPS_df,
+                                    comparison = comparison,
+                                    specie = specie, ... )
+    show_ora = TRUE
+  }
+  
   ################
   # GSEA ANALYSIS
   ################
   
-  #################
+  if (enrichment == "GSEA"){
+    enrichment_data <- GSEA_analysis(data = DEPS_df,
+                                    comparison = comparison,
+                                    specie = specie, ... )
+    show_gsea = TRUE
+  }
+  
+  ################
+  # GETTING PLOTS
+  ################
+  
+  # Plotting function
+  
+  ################
   # SEARCHING PPIs
-  #################
+  ################
+  
+  DEPs <- assays(ORA_analysis, "DEPs")
+  
+  # FIX ME : manage comparisons
+  
+  rel_sign_prots <- relevance_significant_proteins(DEPs_data = DEPs,
+                                                   analyzed_data = enrichment_data,
+                                                   copmarison = comparison)
+  
+  PPIs <- protein_interactors(relevance_proteins = rel_sign_prots, 
+                              specie = species)
+  
+  ###################
+  # REPORTING RESULT
+  ###################
+  
+  message("The result will be called functional_analysis.html")
+  output_path = paste(export_dir, "/functional_analysis.html")
+  
+  se <- attr(PPIs_result, "se_track")
+  
+  rmarkdown::render(tmp_template,
+                    output_file = output_path,
+                    params = list(se = se,
+                                  show_ora = show_ora,
+                                  show_gsea = show_gsea,
+                                  tracking = include_tracking),
+                    envir = new.env() # New enviroment to run the Rmd R chunks
+                    )
 }
