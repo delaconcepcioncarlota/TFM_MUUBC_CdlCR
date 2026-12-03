@@ -37,8 +37,13 @@ mo_DEPs <- loading_generic_DEPs("./checking_data/mo_data.tsv",
                                 annotation = "EntrezID",
                                 logFC_th   = 1,
                                 adj.Pvalue = 0.05)
-ORA_analysis(mo_DEPs, comparison = '(1,.Guy11)-(0,.Guy11)', specie = "Magnaporthe oryzae", ontology = "GO")
+ora_mo <- ORA_analysis(mo_DEPs, comparison = 'C.1.Guy11-0.Guy11', specie = "Magnaporthe oryzae", ontology = "GO")
 ``
+
+It fails in find Mahnaporthe because it is annotated as Pyricularia, then map_species of orthogene will be use
+
+
+
 
 # Checking that the `proteingroup_manage.R` function works
 
