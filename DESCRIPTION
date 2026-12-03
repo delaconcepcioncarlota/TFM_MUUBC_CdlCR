@@ -27,10 +27,10 @@ Imports:
     sysfonts,
     showtext,
     orthogene,
-    tools
+    tools,
+    rmarkdown,
+    DT,
+    knitr
 Suggests:
     testthat (>= 3.0.0),
-    knitr,
     BiocManager
-Remotes:
-    sciordia/NADIA
