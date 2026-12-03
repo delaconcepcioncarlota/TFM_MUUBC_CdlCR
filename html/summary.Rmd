@@ -1,0 +1,39 @@
+---
+title: "PROA summary"
+output:
+  html_document:
+    self_contained: true
+params:
+  steps: NULL
+  results: NULL
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE)
+```
+
+## Pasos realizados
+
+```{r}
+steps <- params$steps
+steps_df <- data.frame(
+  step   = names(steps),
+  assay  = vapply(steps, function(s) paste(s$assay, collapse = ", "), character(1)),
+  params = vapply(steps, function(s) {
+    paste(names(s$params), vapply(s$params, toString, character(1)),
+          sep = " = ", collapse = "; ")
+  }, character(1))
+)
+DT::datatable(steps_df, rownames = FALSE)
+```
+
+## Resultados
+
+```{r, results='asis'}
+for (r in names(params$results)){
+  cat("\n\n### ", r, "\n\n")
+  if (is.data.frame(params$results[[r]])){
+    print(htmltools::tagList(DT::datatable(params$results[[r]])))
+  }
+}
+```
