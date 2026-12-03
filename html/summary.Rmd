@@ -1,29 +1,40 @@
 ---
 title: "PROA summary"
-output:
-  html_document:
-    self_contained: true
+output: html_document
 params:
-  steps: NULL
-  results: NULL
+  se: NULL
+  show_ora: FALSE
+  show_gsea: FALSE
+  tracking: FALSE
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = FALSE)
+metadata <- S4Vectors::metadata(se)
+assays <- 
 ```
 
-## Pasos realizados
+# Introduction
+
+There where `r metadata$annotation_summary$Proteins.Total` unique proteins for where there are `r length(metadata$identification$discarded_groups)` proteins without where discarded. 
+
+```{r ortholog-callout, results='asis', eval = isTRUE(params$use_ortholog)}
+#FIX ME: 'ortholog_species' is an assumed name, check where the ortholog species is stored
+orth_species <- S4Vectors::metadata(params$se)$ortholog_species
+
+print(htmltools::div(
+  class = "alert alert-info",
+  htmltools::strong("Ortholog annotation: "),
+  "the species has no annotation available for this database, so annotations were transferred from the ortholog ",
+  if (!is.null(orth_species)) htmltools::em(orth_species) else "species",
+  "."
+))
+```
+
+
 
 ```{r}
-steps <- params$steps
-steps_df <- data.frame(
-  step   = names(steps),
-  assay  = vapply(steps, function(s) paste(s$assay, collapse = ", "), character(1)),
-  params = vapply(steps, function(s) {
-    paste(names(s$params), vapply(s$params, toString, character(1)),
-          sep = " = ", collapse = "; ")
-  }, character(1))
-)
+n_raw <- legth(assays(se)[[1]])
+n_DEPs <- length(metadata$raw_data)
 DT::datatable(steps_df, rownames = FALSE)
 ```
 

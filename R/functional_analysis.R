@@ -92,6 +92,8 @@ functional_analysis <- function(DEPs_df = NULL, enrichment = "ORA", ORA_results 
   
   # Plotting function
   
+  all_plots <- plot_all_enrichment(enrichment_data, logFC = 0.05)
+  
   ################
   # SEARCHING PPIs
   ################
