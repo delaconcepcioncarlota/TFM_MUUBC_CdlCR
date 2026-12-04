@@ -9,8 +9,8 @@ params:
 ---
 
 ```{r setup, include=FALSE}
-metadata <- S4Vectors::metadata(se)
-assays <- 
+metadata <- metadata(se)
+assays <- assays(se)
 ```
 
 # Introduction
@@ -21,7 +21,7 @@ There where `r metadata$annotation_summary$Proteins.Total` unique proteins for w
 
 ```{r ortholog-callout, results='asis', eval = isTRUE(params$use_ortholog)}
 #FIX ME: 'ortholog_species' is an assumed name, check where the ortholog species is stored
-orth_species <- S4Vectors::metadata(params$se)$ortholog_species
+orth_species <- metadata$ortholog_species
 
 print(htmltools::div(
   class = "alert alert-info",
@@ -32,12 +32,8 @@ print(htmltools::div(
 ))
 ```
 
-
-
-```{r}
-n_raw <- legth(assays(se)[[1]])
-n_DEPs <- length(metadata$raw_data)
-DT::datatable(steps_df, rownames = FALSE)
+```{r, include=FALSE}
+enrichplot::manhattanplot(ora_all)
 ```
 
 ## Resultados
