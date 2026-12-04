@@ -53,7 +53,7 @@
       res <- clusterProfiler::enricher(gene = sel$gene, universe = sel$universe, 
                                        TERM2GENE = annot$TERM2GENE, 
                                        TERM2NAME = if (is.null(annot$TERM2NAME)) NA 
-                                                   else annot$TERM2NAME, ...)
+                                       else annot$TERM2NAME, ...)
     }
   }
   
@@ -101,7 +101,13 @@
   res_name <- .res_names(method = method, annot = annotation, specification = specification, comparison = comp,
                          ortholog = !is.null(ort), ortholog_sp = if (is.null(ort)) NULL else annot$organism)
   
-  params <- list(ortholog_sp = if (is.null(ort)) NULL else annot$organism, 
+  # FIX ME: new. Name given, name used and whether the synonym of g:Profiler was needed (annot$species_info comes from .resolve_species())
+  sp_info <- annot$species_info
+  
+  params <- list(species_input = sp_info$species_input,
+                 species_used = sp_info$species,
+                 species_name_changed = sp_info$name_changed,
+                 ortholog_sp = if (is.null(ort)) NULL else annot$organism, 
                  tax_level = ort$tax_level,
                  conserved = ort$conserved, 
                  loss_rate = ort$loss_rate)
@@ -123,6 +129,68 @@
   
   attr(res, "se_track") <- res_track
   return(res)
+}
+
+
+#' Table of the data with the gene of the ortholog, saved as a step of the se_track (internal)
+#'
+#' Only if an ortholog was used. The table is saved once for each annotation, in the step `finded_ortholog_<annotation>`
+#' (e.g. `finded_ortholog_GO`), with all the columns of `data` (logFC, adj.P.Val...) and the new column `Ortholog.Gene.Names`
+#' (the gene of the ortholog of each protein, `NA` if it has none). The three subontologies of GO share the step.
+#'
+#' @param se_track the SummarizedExperiment object.
+#' @param data the table of the analysis (all the comparisons).
+#' @param annot annotation obtained with `get_annotation()`.
+#' @return The SummarizedExperiment object, with the new step if an ortholog was used.
+#' @keywords internal
+#' @noRd
+.add_ortholog_step <- function(se_track, data, annot){
+  
+  ###############
+  # CHECKING ARGS
+  ###############
+  
+  stopifnot(is.data.frame(data), "Protein.IDs" %in% names(data), is.list(annot))
+  
+  # Only if an ortholog was used
+  if (is.null(annot$ortholog) || is.null(annot$pairs)){
+    return(se_track)
+  }
+  
+  ##########################
+  # TABLE WITH THE ORTHOLOG
+  ##########################
+  
+  finded_ortholog <- data
+  
+  # The attribute se_track is not copied inside the step
+  attr(finded_ortholog, "se_track") <- NULL
+  
+  # The same pairs that were used to build the identifiers of the annotation (one ortholog per protein)
+  finded_ortholog$Ortholog.Gene.Names <- annot$pairs$ortholog_gene[match(finded_ortholog$Protein.IDs, annot$pairs$input_gene)]
+  
+  ############
+  # SAVING STEP
+  ############
+  
+  step <- paste0("finded_ortholog_", annot$onto)
+  
+  # FIX ME: if the step is already there with the same table (the other subontologies of GO), nothing is done, so add_steps() does not warn
+  old <- metadata(se_track)$steps[[step]]
+  if (!is.null(old) && identical(old$params$finded_ortholog, finded_ortholog)){
+    return(se_track)
+  }
+  
+  from <- if ("DEPs" %in% SummarizedExperiment::assayNames(se_track)) "DEPs" else SummarizedExperiment::assayNames(se_track)[1]
+  
+  metadata(se_track) <- add_steps(se = se_track, step = step, from = from,
+                                  params = list(ortholog_sp = annot$organism,
+                                                tax_level = annot$ortholog$tax_level,
+                                                conserved = annot$ortholog$conserved,
+                                                loss_rate = annot$ortholog$loss_rate,
+                                                finded_ortholog = finded_ortholog))
+  
+  return(se_track)
 }
 
 

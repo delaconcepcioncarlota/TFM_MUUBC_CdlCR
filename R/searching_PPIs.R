@@ -178,7 +178,7 @@ relevance_significant_proteins <- function(DEPs_data, analyzed_data, comparison)
   #################################
   
   significant_positions <- DEPs_data$Comparison %in% comp &
-    DEPs_data$Change %in% c("Up", "Down")
+                           DEPs_data$Change %in% c("Up", "Down")
   
   significant_proteins <- DEPs_data[significant_positions, ]
   

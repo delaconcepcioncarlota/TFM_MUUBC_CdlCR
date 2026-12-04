@@ -37,7 +37,100 @@ species_in_db <- function(species, onto){
          WP    = wp_species(species),
          PC    = if (tolower(species) == "homo sapiens") species else NULL)
 }
+
+#' Looks for the species in an annotation with its own name and, if it is not there, with its synonym
+#'
+#' First the species is looked for as it was given. If it is not in the annotation, its name is changed to the one
+#' that `orthogene` (g:Profiler) uses (`orthogene::map_species()`, e.g. *Magnaporthe oryzae* -> *Pyricularia oryzae*)
+#' and it is looked for again. Only if none of the two names is found, `hit` is `NULL` and an ortholog has to be searched.
+#' The user is informed of each step: the name that was not found and, if the synonym is found, the name that is used.
+#'
+#' @param species scientific name of the species.
+#' @param onto `"GO"`, `"KEGG"`, `"MKEGG"`, `"WP"` or `"PC"`.
+#'
+#' @return A list with:
+#'
+#'  * `hit`: what [species_in_db()] returns for the name that worked. `NULL` if none did.
+#'  * `species`: the name that worked (the given one if none did).
+#'  * `species_input`: the name given.
+#'  * `name_changed`: `TRUE` if the synonym was needed.
+#'  * `species_mapped`: the synonym that was tried (`NA` if there was none, or if the species was found with its own name).
+#'
+#' @keywords internal
+#' @noRd
+.resolve_species <- function(species, onto){
   
+  ###############
+  # CHECKING ARGS
+  ###############
+  
+  stopifnot(is.character(species), length(species) == 1, !is.na(species),
+            onto %in% c("GO", "KEGG", "MKEGG", "WP", "PC"))
+  
+  ###########################
+  # SEARCHING THE GIVEN NAME
+  ###########################
+  
+  # FIX ME: the warnings of the lookup are kept, because the warning of go_species() ("not found") is replaced by the
+  # messages of this function. The warning about several strains is shown again, it is not a "not found"
+  warns <- character(0)
+  hit   <- withCallingHandlers(species_in_db(species, onto),
+                               warning = function (w){
+                                 warns <<- c(warns, conditionMessage(w))
+                                 invokeRestart("muffleWarning")
+                               })
+  
+  if (!is.null(hit)){
+    for (w in warns) warning(w, call. = FALSE)
+    return(list(hit = hit, species = species, species_input = species, name_changed = FALSE,
+                species_mapped = NA_character_))
+  }
+  
+  several_strains <- grep("several strains", warns, value = TRUE)
+  for (w in several_strains) warning(w, call. = FALSE)
+  
+  if (length(several_strains) == 0){
+    message("'", species, "' was not found in ", onto, " annotation with this name.")
+  }
+  
+  ###########################
+  # SEARCHING THE SYNONYM
+  ###########################
+  
+  # FIX ME: PC only has Homo sapiens, so no synonym is searched for it
+  mapped <- NULL
+  if (onto != "PC"){
+    mapped <- tryCatch(suppressMessages(orthogene::map_species(species = species, method = "gprofiler", verbose = FALSE)),
+                       error = function (e) NULL)
+    mapped <- if (length(mapped) > 0) as.character(unname(mapped))[1] else NULL
+  }
+  
+  # Only if the name is a different one
+  if (!is.null(mapped) && !is.na(mapped) && tolower(mapped) != tolower(species)){
+    
+    # FIX ME: the warnings of the second search are hidden, the messages of this function already say what happened
+    hit <- suppressWarnings(species_in_db(mapped, onto))
+    
+    if (!is.null(hit)){
+      message("'", species, "' was found in ", onto, " annotation as '", mapped, "' (its name in g:Profiler). ",
+              "This name is used.")
+      return(list(hit = hit, species = mapped, species_input = species, name_changed = TRUE,
+                  species_mapped = mapped))
+    }
+    
+    # Not found with the synonym either: get_annotation() informs that an ortholog is searched
+    return(list(hit = NULL, species = species, species_input = species, name_changed = FALSE,
+                species_mapped = mapped))
+  }
+  
+  ########################
+  # NOT FOUND: ORTHOLOG
+  ########################
+  
+  return(list(hit = NULL, species = species, species_input = species, name_changed = FALSE,
+              species_mapped = NA_character_))
+}
+
 #' For Gene Ontology (GO) annotation 
 #' 
 #' Looks for the species in the table of the OrgDb packages that are supported for GO (availables in .go_orgdb_table()). 
@@ -152,10 +245,10 @@ kegg_species <- function(species){
   ############
   # SEARCHING
   ############
-
+  
   finded <- startsWith(tolower(orgs_df$species), tolower(species)) |
-                       tolower(orgs_df$conventional_name) %in% tolower(species)
-
+    tolower(orgs_df$conventional_name) %in% tolower(species)
+  
   ##########
   # RETURNS
   ##########
@@ -342,11 +435,11 @@ wp_species <- function(species){
 .go_orgdb_table<- function(){
   data.frame(
     species = c("Anopheles gambiae", "Arabidopsis thaliana", "Bos taurus", "Caenorhabditis elegans",
-                 "Canis familiaris", "Drosophila melanogaster", "Danio rerio",
-                 "Escherichia coli", "Escherichia coli", "Gallus gallus",
-                 "Heterorhabditis bacteriophora", "Homo sapiens", "Mus musculus", "Macaca mulatta",
-                 "Myxococcus xanthus", "Plasmodium falciparum", "Pan troglodytes", "Rattus norvegicus",
-                 "Saccharomyces cerevisiae", "Sus scrofa", "Xenopus laevis"),
+                "Canis familiaris", "Drosophila melanogaster", "Danio rerio",
+                "Escherichia coli", "Escherichia coli", "Gallus gallus",
+                "Heterorhabditis bacteriophora", "Homo sapiens", "Mus musculus", "Macaca mulatta",
+                "Myxococcus xanthus", "Plasmodium falciparum", "Pan troglodytes", "Rattus norvegicus",
+                "Saccharomyces cerevisiae", "Sus scrofa", "Xenopus laevis"),
     package = c("org.Ag.eg.db", "org.At.tair.db", "org.Bt.eg.db", "org.Ce.eg.db",
                 "org.Cf.eg.db", "org.Dm.eg.db", "org.Dr.eg.db",
                 "org.EcK12.eg.db", "org.EcSakai.eg.db", "org.Gg.eg.db",

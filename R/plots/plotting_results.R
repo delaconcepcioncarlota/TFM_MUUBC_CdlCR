@@ -11,7 +11,7 @@
 #' 
 #' @export
 
-plot_all_enrichment <- function(res, logFC, n_terms, n_sets, 
+plot_all_enrichment <- function(res, logFC, n_terms = 5 , n_sets = 5, 
                                 dir = NULL, plots = FALSE){
   #########
   # CHECKS

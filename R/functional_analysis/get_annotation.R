@@ -6,7 +6,8 @@
 #' if it has not, gets the annotation data and builds the table that converts each protein into the identifier of the annotation.
 #' `ORA_analysis()` and `GSEA_analysis()` call it once for each annotation (and subontology), not once for each comparison.
 #'
-#' @details If the species is not in the annotation, the closest species that has it is searched (not for Pathway Commons, which 
+#' @details If the species is not in the annotation, its name in g:Profiler (`orthogene::map_species()`, e.g. *Pyricularia oryzae*
+#' for *Magnaporthe oryzae*) is tried. If it is not found either, the closest species that has it is searched (not for Pathway Commons, which 
 #' only has *Homo sapiens*), and the annotation of that species is used, with the proteins converted to the genes of the ortholog.
 #'
 #'   The identifier that each annotation needs, and where it comes from:
@@ -34,17 +35,29 @@
 #' * `save_pc_version` (download the latest version of Pathway Commons and save it in `file_path`), 
 #' * `fixed_pc_version` (use the version saved in `file_path`) 
 #' * `file_path` (path of the .rds file WITHOUT the extension). By default the latest version is downloaded.
+#' @param orth `NULL` (default) or the ortholog already searched for the same species and annotation: a list with `result` (what
+#'   [find_ortholog()] returns) and `pairs`. `ORA_analysis()` and `GSEA_analysis()` use it so that the ortholog is searched once
+#'   for all the subontologies of GO.
+#' @param sp_res `NULL` (default) or the `sp_res` returned by a previous call with the same species and annotation (the search of
+#'   the species in the annotation, see `.resolve_species()`). It is given with `orth`, so that the user is informed once for
+#'   all the subontologies of GO.
 #'
 #' @return A list with:
 #'
 #'   * `onto`, `subont`, `keyType`, `TERM2GENE`, `TERM2NAME`: the arguments, as they were given.
-#'   * `specie`: the species of the data. `organism`: the species whose annotation is used (the same, or its ortholog).
+#'   * `specie`: the species of the data. `organism`: the species whose annotation is used (the same, its synonym in g:Profiler,
+#'     or its ortholog).
 #'   * `ortholog`: what [find_ortholog()] returns, or `NULL` if the species has annotation.
 #'   * `gson`: the annotation as a GSON object (`NULL` for GO, unless `need_gson = TRUE`, or if `TERM2GENE` was given).
 #'   * `orgdb`: the OrgDb object (only for GO).
 #'   * `id_type`: `"symbol"`, `"uniprot"` or `"entrez"`.
 #'   * `id_map`: data.frame that converts each protein into the identifier of the annotation (see `.build_id_map()`).
 #'   * `pc_file`: the saved version of Pathway Commons that was used (`NULL` if it was the latest one).
+#'   * `pairs`: data.frame with `input_gene` (the accession) and `ortholog_gene`, one row per protein (`NULL` if the species has
+#'     annotation). It is the table used to build `id_map`.
+#'   * `sp_res`: the search of the species in the annotation, to be given to the next call of the same ontology (see `sp_res`).
+#'   * `species_info`: list with `species_input` (the name given), `species` (the name that was found in the annotation) and
+#'     `name_changed` (`TRUE` if the synonym of g:Profiler was needed). It is saved in the se_track with each result.
 #'
 #' @examples
 #' \donttest{
@@ -59,7 +72,8 @@
 #' @export
 get_annotation <- function(data, specie, onto, subont = NA_character_, keyType = NULL,
                            TERM2GENE = NULL, TERM2NAME = NULL, need_gson = FALSE, entrez_col = "EntrezID",
-                           pc_options = list(save_pc_version = FALSE, fixed_pc_version = FALSE, file_path = NULL)){
+                           pc_options = list(save_pc_version = FALSE, fixed_pc_version = FALSE, file_path = NULL),
+                           orth = NULL, sp_res = NULL){
   
   ###############
   # CHECKING ARGS
@@ -67,7 +81,9 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
   
   stopifnot(is.data.frame(data), all(c("Protein.IDs", "Gene.Names") %in% names(data)),
             is.character(specie), length(specie) == 1, !is.na(specie),
-            onto %in% c("GO", "KEGG", "MKEGG", "WP", "PC"))
+            onto %in% c("GO", "KEGG", "MKEGG", "WP", "PC"),
+            is.null(orth) || (is.list(orth) && all(c("result", "pairs") %in% names(orth))),
+            is.null(sp_res) || (is.list(sp_res) && all(c("hit", "species", "species_mapped") %in% names(sp_res))))
   
   if (onto == "GO"){
     stopifnot("subont has to be BP, MF or CC for GO" = subont %in% c("BP", "MF", "CC"),
@@ -90,8 +106,14 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
   # SPECIES AND ORTHOLOGS
   #######################
   
-  available <- species_in_db(specie, onto)
-  organism  <- specie       # species whose annotation is used
+  # FIX ME: new. The species is looked for with the given name and, if it is not found, with its name in g:Profiler (synonym).
+  # Only if none of them is found, the ortholog is searched
+  # FIX ME: new. If sp_res is given (another subontology of GO), the species is not searched again and the user is not informed again
+  if (is.null(sp_res)){
+    sp_res <- .resolve_species(specie, onto)
+  }
+  available <- sp_res$hit
+  organism  <- sp_res$species       # species whose annotation is used (the given name, or its synonym)
   ortholog  <- NULL
   pairs     <- NULL
   
@@ -102,10 +124,17 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
       stop("PC annotation analysis just can be carry out with Homo sapiens", call. = FALSE)
     }
     
-    warning("The specie ", specie, " was not founded on ", onto, " annotation dataset. ",
-            "An ortholog will be searched", call. = FALSE)
-    
-    orth      <- .get_orthologs(data, specie, onto)
+    # FIX ME: new. If the ortholog was already searched (the other subontologies of GO), it is not searched again and the
+    # user is not informed again
+    if (is.null(orth)){
+      
+      # FIX ME: changed. .resolve_species() already said that the name was not found; here it is said that an ortholog is searched
+      warning("The species ", specie, " was not found in ", onto, " annotation",
+              if (!is.na(sp_res$species_mapped)) paste0(" (neither with this name nor as '", sp_res$species_mapped, "', its name in g:Profiler)"),
+              ". An ortholog will be searched", call. = FALSE)
+      
+      orth <- .get_orthologs(data, specie, onto)
+    }
     pairs     <- orth$pairs
     ortholog  <- orth$result
     organism  <- ortholog$orth_candidate
@@ -123,7 +152,15 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
     # go_species() gives the name of the OrgDb package
     stopifnot("There is no OrgDb package for the species" = is.character(available) && length(available) == 1)
     if (!requireNamespace(available, quietly = TRUE)){
-      stop("Package ", available, " is not installed: BiocManager::install(\"", available, "\")", call. = FALSE)
+      # FIX ME: new. The missing OrgDb package is installed from Bioconductor
+      message("Package ", available, " is not installed. Installing it from Bioconductor")
+      if (!requireNamespace("BiocManager", quietly = TRUE)){
+        install.packages("BiocManager")
+      }
+      BiocManager::install(available, ask = FALSE, update = FALSE)
+      if (!requireNamespace(available, quietly = TRUE)){
+        stop("Package ", available, " could not be installed: BiocManager::install(\"", available, "\")", call. = FALSE)
+      }
     }
     orgdb <- getExportedValue(available, available)
     
@@ -171,7 +208,10 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
               keyType   = keyType,
               id_type   = id_type,
               id_map    = id_map,
-              pc_file   = pc_file))
+              pc_file   = pc_file,
+              sp_res    = sp_res,
+              species_info = sp_res[c("species", "species_input", "name_changed")],
+              pairs     = pairs))
 }
 
 #' Ortholog of the species and the pairs protein - ortholog gene
@@ -251,7 +291,7 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
                 uniprot = data.frame(Protein.IDs = m$Protein.IDs, id = m$uniprot, stringsAsFactors = FALSE),
                 entrez  = {
                   if (is.null(pairs)){
-
+                    
                     stopifnot("data has not the column of Entrez IDs (entrez_col): the loading functions make it" = 
                                 is.character(entrez_col) && length(entrez_col) == 1 && entrez_col %in% names(data))
                     

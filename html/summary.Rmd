@@ -1,0 +1,52 @@
+---
+title: "PROA summary"
+output: html_document
+params:
+  se: NULL
+  show_ora: FALSE
+  show_gsea: FALSE
+  tracking: FALSE
+---
+
+```{r setup, include=FALSE}
+metadata <- S4Vectors::metadata(se)
+assays <- 
+```
+
+# Introduction
+
+There where `r metadata$annotation_summary$Proteins.Total` unique proteins for where there are `r length(metadata$identification$discarded_groups)` proteins without where discarded. 
+
+`r $steps$finded_ortholog_GO$params$ortholog_sp` is the ortholog # FIX ME
+
+```{r ortholog-callout, results='asis', eval = isTRUE(params$use_ortholog)}
+#FIX ME: 'ortholog_species' is an assumed name, check where the ortholog species is stored
+orth_species <- S4Vectors::metadata(params$se)$ortholog_species
+
+print(htmltools::div(
+  class = "alert alert-info",
+  htmltools::strong("Ortholog annotation: "),
+  "the species has no annotation available for this database, so annotations were transferred from the ortholog ",
+  if (!is.null(orth_species)) htmltools::em(orth_species) else "species",
+  "."
+))
+```
+
+
+
+```{r}
+n_raw <- legth(assays(se)[[1]])
+n_DEPs <- length(metadata$raw_data)
+DT::datatable(steps_df, rownames = FALSE)
+```
+
+## Resultados
+
+```{r, results='asis'}
+for (r in names(params$results)){
+  cat("\n\n### ", r, "\n\n")
+  if (is.data.frame(params$results[[r]])){
+    print(htmltools::tagList(DT::datatable(params$results[[r]])))
+  }
+}
+```
