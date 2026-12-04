@@ -34,7 +34,7 @@ spectronaut_DEPs <- processing_DEPs(spect_raw, data_type="spectronaut")
 comp <- "C.48H.50MTA-48H.0MTA"
 
 # 1. Todas las ontologias de esta comparacion, en una sola llamada
-ora_all <- ORA_analysis(data          = spectronaut_DEPs,
+ORA_analysis(data          = spectronaut_DEPs,
                         comparison    = comp,
                         ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
                         subontology   = c("BP", "MF", "CC"),       # used only for GO

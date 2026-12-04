@@ -32,11 +32,11 @@ spectronaut_DEPs <- processing_DEPs(spect_raw, data_type="spectronaut")
 
 comp <- "C.48H.50MTA-48H.0MTA"
 
-ora_all <- GSEA_analysis(data          = spectronaut_DEPs,
-                        comparison    = comp,
-                        ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
-                        subontology   = c("BP", "MF", "CC"),       # solo se usa con GO
-                        specie        = "Homo sapiens",
-                        PvalCutOff    = 0.05,
-                        adjPvalMethod = "BH",
-                        qvalCutOff    = 0.2)
+gsea_all <- GSEA_analysis(data          = spectronaut_DEPs,
+                          comparison    = comp,
+                          ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
+                          subontology   = c("BP", "MF", "CC"),       # solo se usa con GO
+                          specie        = "Homo sapiens",
+                          PvalCutOff    = 0.05,
+                          adjPvalMethod = "BH",
+                          qvalCutOff    = 0.2)

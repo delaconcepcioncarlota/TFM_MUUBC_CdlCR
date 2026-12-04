@@ -6,7 +6,7 @@
 #' should be indicated, Nadia, spectronaut or any other.
 #' 
 #' If ortholog, it should be warning at the begining of the html report on orange (also in R console with warning).
-#' The tissue quality control with PaGenBase: 10.1371/journal.pone.0080747n will be included at the beginig taking DEPs in count.
+#' The tissue quality control with PaGenBase: 10.1371/journal.pone.0080747 will be included at the beginig taking DEPs in count.
 #' The ORA or GSEA analysis will show STRING GO plots, Dotplot2 of clusterProfiler and KEGG coloured pathways.
 #' 
 #' The significant proteins which are not associated to any enriched term are going to be analyzed individually
@@ -24,6 +24,7 @@ functional_analysis <- function(DEPs_df = NULL, enrichment = "ORA", ORA_results 
                                 specie = NULL, #data_type = NULL, 
                                 # This params are defined as default
                                 #logFC = 1, adj.Pval = 0.05,
+                                # FIX ME: add GOIs params
                                 ontology = NULL, subontology = NULL){
   
   show_ora = FALSE
@@ -126,4 +127,5 @@ functional_analysis <- function(DEPs_df = NULL, enrichment = "ORA", ORA_results 
                                   tracking = include_tracking),
                     envir = new.env() # New enviroment to run the Rmd R chunks
                     )
+  
 }
