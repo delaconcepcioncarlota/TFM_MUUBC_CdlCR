@@ -109,8 +109,8 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
   
   # The species is looked for with the given name and, if it is not found, with its name in g:Profiler (synonym).
   # Only if none of them is found, the ortholog is searched
-  # FIX ME: Branch fixing_orthologs). If the user gives TERM2GENE (KEGG, MKEGG, WP and PC; GO always uses the OrgDb), the annotation
-  # does not depend on the species, so it is not checked and the identifiers of the data are used as they are
+  # If the user gives TERM2GENE, the annotation does not depend on the species, 
+  # so it is not checked and the identifiers of the data are used as they are
   skip_check <- !is.null(TERM2GENE) && onto != "GO"
   
   if (skip_check){
