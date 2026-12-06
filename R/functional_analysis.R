@@ -26,8 +26,8 @@ functional_analysis <- function(DEPs_df = NULL, enrichment = "ORA", ORA_results 
                                 #logFC = 1, adj.Pval = 0.05,
                                 ontology = NULL, subontology = NULL){
   
-  show_ora = FALSE
-  show_gsea= FALSE
+  show_ora <- FALSE
+  show_gsea<- FALSE
   
   #########
   # CHECKS
@@ -42,14 +42,18 @@ functional_analysis <- function(DEPs_df = NULL, enrichment = "ORA", ORA_results 
       stop("Unti the moment, just one analysis can be carry out at the same time.")
     }
     else if(ORA_analysis != NULL){
-      enrichment_data = ORA_analysis
-      enrichment = NULL
-      show_ora = TRUE
+      enrichment_data <- ORA_analysis
+      enrichment <- NULL
+      show_ora <- TRUE
+      se_track <- attr(ORA_analysis, "se_track")
+      DEPs_df <- assay(se_track, "DEPs")
     }
     else if(GSEA_analysis != NULL){
-      enrichment_data = GSEA_analysis
-      enrichment = NULL
-      show_GSEA = TRUE
+      enrichment_data <- GSEA_analysis
+      enrichment <- NULL
+      show_GSEA <- TRUE
+      se_track <- attr(GSEA_analysis, "se_track")
+      DEPs_df <- assay(se_track, "DEPs")
     }
   }
   
@@ -62,11 +66,19 @@ functional_analysis <- function(DEPs_df = NULL, enrichment = "ORA", ORA_results 
     comparison <- unique(comparison)
   }
   
+  ###################
+  # TISSUE SPECIFITY
+  ###################
+  
+  de <- DEPs_df$Gene.Names[DEPs_df$Change %in% c("Up", "Down")]  
+  edo <- enrichDO(de)
+  
+  mutate(edo, qscore = -log(p.adjust, base=10)) |> 
+    barplot(x="qscore")
+  
   ###############
   # ORA ANALYSIS
   ###############
-  
-  
   
   if (enrichment == "ORA"){
     enrichment_data <- ORA_analysis(data = DEPS_df,
@@ -83,7 +95,7 @@ functional_analysis <- function(DEPs_df = NULL, enrichment = "ORA", ORA_results 
     enrichment_data <- GSEA_analysis(data = DEPS_df,
                                     comparison = comparison,
                                     specie = specie, ... )
-    show_gsea = TRUE
+    show_gsea <- TRUE
   }
   
   ################
@@ -114,7 +126,7 @@ functional_analysis <- function(DEPs_df = NULL, enrichment = "ORA", ORA_results 
   ###################
   
   message("The result will be called functional_analysis.html")
-  output_path = paste(export_dir, "/functional_analysis.html")
+  output_path <- paste(export_dir, "/functional_analysis.html")
   
   se <- attr(PPIs_result, "se_track")
   
