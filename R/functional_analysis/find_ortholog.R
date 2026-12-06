@@ -408,7 +408,7 @@ find_ortholog <- function (data, species, annotation_db){
 }
 
 
-.get_orthogene_species <- function(){ # FIX ME AND try with orthogene::map_species to resolve synonyms 
+.get_orthogene_species <- function(){ 
   
   sp <- tryCatch(orthogene::all_species(method = "gprofiler", verbose = FALSE),
                  error = function (e) e)
