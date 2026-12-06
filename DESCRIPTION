@@ -33,4 +33,6 @@ Imports:
     knitr
 Suggests:
     testthat (>= 3.0.0),
-    BiocManager
+    BiocManager,
+    ggupset,
+    ggridges
