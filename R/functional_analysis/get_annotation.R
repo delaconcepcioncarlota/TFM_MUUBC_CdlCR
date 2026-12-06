@@ -42,7 +42,7 @@
 #'   the species in the annotation, see `.resolve_species()`). It is given with `orth`, so that the user is informed once for
 #'   all the subontologies of GO.
 #'
-#' @return A list with:
+#' @return `NULL`, with a warning, if the species is not in the annotation (the ortholog search is not done for now). Otherwise, a list with:
 #'
 #'   * `onto`, `subont`, `keyType`, `TERM2GENE`, `TERM2NAME`: the arguments, as they were given.
 #'   * `specie`: the species of the data. `organism`: the species whose annotation is used (the same, its synonym in g:Profiler,
@@ -117,6 +117,16 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
   ortholog  <- NULL
   pairs     <- NULL
   
+  # FIX ME: new (branch fixing_orthologs). The ortholog search is removed for now: if the species is not in the annotation,
+  # a warning is given and NULL is returned, so the caller (ORA_analysis, GSEA_analysis) can skip this annotation
+  if (is.null(available)){
+    warning("The species ", specie, " was not found in ", onto, " annotation",
+            if (!is.na(sp_res$species_mapped)) paste0(" (neither with this name nor as '", sp_res$species_mapped, "', its name in g:Profiler)"),
+            call. = FALSE)
+    return(NULL)
+  }
+  
+  # FIX ME: fix orthologs search
   if (is.null(available)){
     
     # Pathway Commons only has Homo sapiens, there is no ortholog search for it
