@@ -15,7 +15,7 @@
 #' @param species scientific name of the species of the data. It has to be known by `orthogene`.
 #' @param annotation_db supported annotation databases are `"GO"`, `"KEGG"`, `"MKEGG"` and `"WP"`.
 #'
-#' @return `NULL`, with a warning, if no ortholog could be obtained. Otherwise, a list with:
+#' @return `NULL`, with a warning, if no ortholog could be obtained or if there are no IDs in `Protein.IDs`. Otherwise, a list with:
 #'
 #'   * `orth_df`: data.frame with the orthologs in the chosen species. `input_gene` is the accession of the data and
 #'     `ortholog_gene` is the gene symbol in the chosen species (it also has other columns of `orthogene`).
@@ -45,10 +45,9 @@ find_ortholog <- function (data, species, annotation_db){
             "annotation_db must be one of GO, KEGG, MKEGG, WP" = length(annotation_db) == 1 &&
               annotation_db %in% c("GO", "KEGG", "MKEGG", "WP"))
   
-  # The given species also has to be known by orthogene
-  #FIX ME .get_orthogene_species
-  # FIX ME: new. map_species() resolves synonyms (e.g. Magnaporthe oryzae -> Pyricularia oryzae), which the comparison of
-  # binomial names with .get_orthogene_species() could not do. From here on, `species` is the name known by g:Profiler
+  # map_species() resolves synonyms (e.g. Magnaporthe oryzae -> Pyricularia oryzae). 
+  # From here on, `species` is the name known by g:Profiler
+
   species_input <- species
   species_gp <- tryCatch(suppressMessages(orthogene::map_species(species = species, method = "gprofiler", verbose = FALSE)),
                          error = function (e) NULL)
@@ -57,7 +56,7 @@ find_ortholog <- function (data, species, annotation_db){
     stop("'", species, "' is not known by orthogene (g:Profiler)", call. = FALSE)
   }
   
-  # FIX ME: if map_species() finds several names (species and strains), the first one is taken
+  # If map_species() finds several names (species and strains), the first one is taken
   species <- as.character(unname(species_gp))[1]
   if (!identical(tolower(species), tolower(species_input))){
     message("'", species_input, "' is known by orthogene package as '", species, "'")
@@ -136,21 +135,26 @@ find_ortholog <- function (data, species, annotation_db){
   orth_list <- list()
   conserved <- numeric(0)
   failed    <- character(0)
-  # FIX ME: new. Why each candidate failed (the error was hidden by tryCatch)
   errors    <- character(0)
-  # FIX ME: new. NA or empty IDs make convert_orthologs() fail ("row names contain missing values")
+  # NA or empty IDs are removed before the conversion; otherwise, convert_orthologs() fails.
   ids_full  <- unique(data[["Protein.IDs"]])
   ids_full  <- ids_full[!is.na(ids_full) & nzchar(trimws(ids_full))]
   n_genes   <- length(ids_full)
   
-  # FIX ME: new. Protein groups ("G4NGG3;G4NGG4") are not recognised by g:Profiler: each accession is sent alone and, after the
+  # If no valid ID is left, there is nothing to convert
+  if (n_genes == 0){
+    warning("No IDs were found for the species '", species_input, "' in the column Protein.IDs", call. = FALSE)
+    return(NULL)
+  }
+  
+  # IDs should no have protein groups, anyway, each accession is sent alone and, after the
   # conversion, it goes back to the group of the data, so the matching with Protein.IDs does not change
   groups    <- strsplit(ids_full, ";")
   lookup    <- data.frame(single = trimws(unlist(groups)), group = rep(ids_full, lengths(groups)), stringsAsFactors = FALSE)
   lookup    <- lookup[!duplicated(lookup$single) & nzchar(lookup$single), ]
   ids       <- lookup$single
   
-  # FIX ME: new. Some species have several entries in g:Profiler with the same name (Magnaporthe oryzae: poryzae and moryzae, strain 70-15).
+  # Some species have several entries in g:Profiler with the same name (M oryzae: poryzae and moryzae, strain 70-15).
   # The IDs of the data only fit one of them, so all the names of the entries are tried
   gp_species <- orthogene::all_species(method = "gprofiler", verbose = FALSE)
   same_name  <- gp_species[tolower(gp_species$display_name) %in% tolower(c(species_input, species)) |
@@ -160,10 +164,9 @@ find_ortholog <- function (data, species, annotation_db){
   
   for (orth_candidate in orths){
     
-    # FIX ME: new. The conversion is tried with the name given by the user and, if it gives nothing, with the name of map_species()
+    # The conversion is tried with the name given by the user and, if it gives nothing, with the name of map_species()
     orth_df <- NULL
     for (input_name in input_names){
-      # FIX ME: new. verbose = FALSE: only the attempt that matches is reported (below)
       orth_df <- tryCatch(suppressMessages(orthogene::convert_orthologs(gene_df = ids,
                                                                         gene_output = "columns",
                                                                         input_species = input_name,

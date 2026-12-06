@@ -101,7 +101,7 @@
   res_name <- .res_names(method = method, annot = annotation, specification = specification, comparison = comp,
                          ortholog = !is.null(ort), ortholog_sp = if (is.null(ort)) NULL else annot$organism)
   
-  # FIX ME: new. Name given, name used and whether the synonym of g:Profiler was needed (annot$species_info comes from .resolve_species())
+  # Name given, name used and whether the synonym of g:Profiler was needed
   sp_info <- annot$species_info
   
   params <- list(species_input = sp_info$species_input,
@@ -175,7 +175,7 @@
   
   step <- paste0("finded_ortholog_", annot$onto)
   
-  # FIX ME: if the step is already there with the same table (the other subontologies of GO), nothing is done, so add_steps() does not warn
+  # If the step is already there with the same table (the other subontologies of GO), nothing is done.
   old <- metadata(se_track)$steps[[step]]
   if (!is.null(old) && identical(old$params$finded_ortholog, finded_ortholog)){
     return(se_track)

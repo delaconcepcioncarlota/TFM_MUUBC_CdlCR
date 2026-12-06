@@ -22,6 +22,7 @@
 #' @param ... other arguments passed to the enrichment functions.
 #'
 #' @return A list with the results (one per ontology, subontology and comparison, named `<ontology>_<subontology>_<comparison>`).
+#'   The ontologies with no annotation for the species are skipped, with a warning. It stops if none of them has annotation.
 #'
 #' @export
 ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","CC"), 
@@ -56,9 +57,12 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   
   results <- list()
   
-  # FIX ME: new. The species and the ortholog are searched once for each annotation (KEGG and MKEGG share them, like the subontologies of GO)
+  # The species and the ortholog are searched once for each annotation.
   sp_shared   <- list()
   orth_shared <- list()
+  
+  # Annotations found for the species. If there is none, the analysis stops 
+  n_annot     <- 0
   
   for (onto in ontology){
     
@@ -75,7 +79,14 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
       # Getting annotation for each annotation 
       annot <- get_annotation(data, specie, onto, subont, keyType, TERM2GENE, TERM2NAME, pc_options = pc_options, orth = orth, sp_res = sp_res)
       
-      # FIX ME: new. With an ortholog, the table of the data with the gene of the ortholog is saved once in the steps of the se_track
+      # get_annotation() returns NULL, with a warning, if the species is not in this annotation.
+      # That annotation is skipped
+      if (is.null(annot)){
+        break
+      }
+      n_annot <- n_annot + 1
+      
+      # With an ortholog, the table of the data with the gene of the ortholog is saved once in the steps of the se_track
       se_track <- .add_ortholog_step(se_track, data, annot)
       sp_res   <- annot$sp_res
       if (!is.null(annot$ortholog)){
@@ -108,6 +119,11 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
         
       }
     }
+  }
+  
+  # If the species has no annotation in any of the databases asked, there is nothing to analyze
+  if (n_annot == 0){
+    stop("There is no annotation for the species '", specie, "' in any of the databases asked (", paste(ontology, collapse = ", "), ")", call. = FALSE)
   }
   
   attr(results, "se_track") <- se_track

@@ -37,7 +37,8 @@
 #' @return A list with one result of `clusterProfiler::GSEA` for each ontology (and subontology) and comparison, named
 #'   `<ontology>_<subontology>_<comparison>`. The attribute `se_track` has the SummarizedExperiment object with all
 #'   the results (named `GSEA_<annotation>_<subontology>_<comparison>`), their steps and the rankings
-#'   (`geneRank_<comparison>`).
+#'   (`geneRank_<comparison>`). The ontologies with no annotation for the species are skipped, with a warning. It stops if
+#'   none of them has annotation.
 #'
 #' @export
 GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF", "CC"), 
@@ -65,7 +66,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   if (!(ranking_method %in% c("logFC", "P.Value", "adj.P.Val", "signed_Pval"))){
     stop(ranking_method, " not in logFC, P.Value, adj.P.Val, signed_Pval", call. = FALSE)
   }
-  # FIX ME: changed. The same check as get_gene_ranking(), in one function (it returns "drop", "MAX" or "MIN")
+  # The same check as get_gene_ranking(), in one function (it returns "drop", "MAX" or "MIN")
   repeated_genes <- .check_repeated_genes(repeated_genes)
   
   # adjPvalMethod is controled by clusterProfiler::GSEA, so, does not be checked here
@@ -95,9 +96,12 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   
   results <- list()
   
-  # FIX ME: new. The species and the ortholog are searched once for each annotation (KEGG and MKEGG share them, like the subontologies of GO)
+  # The species and the ortholog are searched once for each annotation
   sp_shared   <- list()
   orth_shared <- list()
+  
+  # Annotations found for the species. If there is none, the analysis stops 
+  n_annot     <- 0
   
   for (onto in ontology){
     
@@ -114,7 +118,14 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
       # The annotation does not depend on the comparison, it is obtained once (need_gson: GSEA works with the GSON object)
       annot <- get_annotation(data, specie, onto, subont, keyType, TERM2GENE, TERM2NAME, need_gson = TRUE, pc_options = pc_options, orth = orth, sp_res = sp_res)
       
-      # FIX ME: new. With an ortholog, the table of the data with the gene of the ortholog is saved once in the steps of the se_track
+      # get_annotation() returns NULL, with a warning, if the species is not in this annotation.
+      # That annotation is skipped
+      if (is.null(annot)){
+        break
+      }
+      n_annot <- n_annot + 1
+      
+      # With an ortholog, the table of the data with the gene of the ortholog is saved once in the steps of the se_track
       se_track <- .add_ortholog_step(se_track, data, annot)
       sp_res   <- annot$sp_res
       if (!is.null(annot$ortholog)){
@@ -145,6 +156,10 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
     }
   }
   
+  # If the species has no annotation in any of the databases asked, there is nothing to analyze
+  if (n_annot == 0){
+    stop("There is no annotation for the species '", specie, "' in any of the databases asked (", paste(ontology, collapse = ", "), ")", call. = FALSE)
+  }
   # The list of results, with the se_track (rankings and results) in its attribute
   attr(results, "se_track") <- se_track
   return(results)
@@ -186,7 +201,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
     stop("The ranking of ", comp, " has not protein identifiers. ",
          "Check that the data have the column Protein.IDs and run get_gene_ranking again", call. = FALSE)
   }
-  # FIX ME checking all
+
   ###############################
   # IDENTIFIERS OF THE ANNOTATION
   ###############################
@@ -197,16 +212,14 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   parts          <- unname(ids_by_protein[names(ranking)])
   parts[vapply(parts, is.null, logical(1))] <- list(character(0))
   
-  # FIX ME: removed lapply(parts, unique): id_map has unique rows (.build_id_map), so a protein cannot have the same identifier twice
-  
+ 
   # The proteins without an identifier in this annotation are not in the ranking
   n_without_id <- sum(lengths(parts) == 0)
   
   ranked  <- .rank_ids(unname(ranking), parts, repeated_genes)
   ranking <- ranked$ranking
   
-  # FIX ME: con ortologos el ranking se traduce con annot$id_map (que ya tiene los identificadores del ortologo), no hace falta
-  # orth_df. Sin probar con una especie sin anotacion.
+  # With orthologs, the ranking is translated with annot$id_map
   annotated_genes <- if (!is.null(annot$gson)) annot$gson@gsid2gene$gene else annot$TERM2GENE[[2]]
   
   if (length(intersect(names(ranking), annotated_genes)) == 0){
@@ -373,7 +386,7 @@ get_gene_ranking <- function(data,
   
   ranking_method <- match.arg(ranking_method)
   
-  # FIX ME: changed. The same check of GSEA_analysis(), in one function (not case sensitive)
+  # The same check of GSEA_analysis(), in one function
   repeated_genes <- .check_repeated_genes(repeated_genes)
   
   comparison_col <- "Comparison"

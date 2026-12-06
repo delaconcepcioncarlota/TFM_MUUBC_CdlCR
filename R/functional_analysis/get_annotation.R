@@ -26,7 +26,7 @@
 #' @param keyType type of identifier. For GO: `"SYMBOL"`, `"UNIPROT"` or `"ENTREZID"`. For KEGG and MKEGG: `"uniprot"`.
 #'   `NULL` for WP and PC.
 #' @param TERM2GENE,TERM2NAME annotation given by the user. If `TERM2GENE` is given, no annotation is downloaded for KEGG, 
-#'   MKEGG, WP and PC.
+#'   MKEGG, WP and PC, and the species is not checked in the annotation (the identifiers of the data are used as they are).
 #' @param need_gson if `TRUE`, GO is also obtained as a gson object. GSEA uses it, so that it has one path for all the
 #'   annotations; ORA with GO uses the OrgDb.
 #' @param entrez_col name of the column of `data` with the Entrez IDs that the loading function made (default `"EntrezID"`). 
@@ -42,7 +42,8 @@
 #'   the species in the annotation, see `.resolve_species()`). It is given with `orth`, so that the user is informed once for
 #'   all the subontologies of GO.
 #'
-#' @return `NULL`, with a warning, if the species is not in the annotation (the ortholog search is not done for now). Otherwise, a list with:
+#' @return `NULL`, with a warning, if the species is not in the annotation (the ortholog search is not done for now), unless `TERM2GENE` is
+#'   given for KEGG, MKEGG, WP or PC. Otherwise, a list with:
 #'
 #'   * `onto`, `subont`, `keyType`, `TERM2GENE`, `TERM2NAME`: the arguments, as they were given.
 #'   * `specie`: the species of the data. `organism`: the species whose annotation is used (the same, its synonym in g:Profiler,
@@ -106,10 +107,15 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
   # SPECIES AND ORTHOLOGS
   #######################
   
-  # FIX ME: new. The species is looked for with the given name and, if it is not found, with its name in g:Profiler (synonym).
+  # The species is looked for with the given name and, if it is not found, with its name in g:Profiler (synonym).
   # Only if none of them is found, the ortholog is searched
-  # FIX ME: new. If sp_res is given (another subontology of GO), the species is not searched again and the user is not informed again
-  if (is.null(sp_res)){
+  # FIX ME: Branch fixing_orthologs). If the user gives TERM2GENE (KEGG, MKEGG, WP and PC; GO always uses the OrgDb), the annotation
+  # does not depend on the species, so it is not checked and the identifiers of the data are used as they are
+  skip_check <- !is.null(TERM2GENE) && onto != "GO"
+  
+  if (skip_check){
+    sp_res <- list(hit = NULL, species = specie, species_input = specie, name_changed = FALSE, species_mapped = NA_character_)
+  } else if (is.null(sp_res)){
     sp_res <- .resolve_species(specie, onto)
   }
   available <- sp_res$hit
@@ -117,9 +123,9 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
   ortholog  <- NULL
   pairs     <- NULL
   
-  # FIX ME: new (branch fixing_orthologs). The ortholog search is removed for now: if the species is not in the annotation,
-  # a warning is given and NULL is returned, so the caller (ORA_analysis, GSEA_analysis) can skip this annotation
-  if (is.null(available)){
+  # FIX ME: Branch fixing_orthologs. The ortholog search is removed for now. If the species is not in the annotation,
+  # a warning is given and NULL is returned, so the caller (ORA_analysis, GSEA_analysis) can skip this annotation. 
+  if (is.null(available) && !skip_check){
     warning("The species ", specie, " was not found in ", onto, " annotation",
             if (!is.na(sp_res$species_mapped)) paste0(" (neither with this name nor as '", sp_res$species_mapped, "', its name in g:Profiler)"),
             call. = FALSE)
@@ -127,18 +133,17 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
   }
   
   # FIX ME: fix orthologs search
-  if (is.null(available)){
+  if (is.null(available) && !skip_check){
     
     # Pathway Commons only has Homo sapiens, there is no ortholog search for it
     if (onto == "PC"){
       stop("PC annotation analysis just can be carry out with Homo sapiens", call. = FALSE)
     }
     
-    # FIX ME: new. If the ortholog was already searched (the other subontologies of GO), it is not searched again and the
-    # user is not informed again
+    # If the ortholog was already searched (the other subontologies of GO), it is not searched again.
     if (is.null(orth)){
       
-      # FIX ME: changed. .resolve_species() already said that the name was not found; here it is said that an ortholog is searched
+      # Warning about an orthoog is going to be searched 
       warning("The species ", specie, " was not found in ", onto, " annotation",
               if (!is.na(sp_res$species_mapped)) paste0(" (neither with this name nor as '", sp_res$species_mapped, "', its name in g:Profiler)"),
               ". An ortholog will be searched", call. = FALSE)
@@ -148,7 +153,7 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
     pairs     <- orth$pairs
     ortholog  <- orth$result
     organism  <- ortholog$orth_candidate
-    available <- species_in_db(organism, onto)      # the annotation of the ortholog
+    available <- species_in_db(organism, onto)      # The annotation of the ortholog
   }
   
   #############
@@ -170,7 +175,7 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
     # go_species() gives the name of the OrgDb package
     stopifnot("There is no OrgDb package for the species" = is.character(available) && length(available) == 1)
     if (!requireNamespace(available, quietly = TRUE)){
-      # FIX ME: new. The missing OrgDb package is installed from Bioconductor
+      # The missing OrgDb package is installed from Bioconductor
       message("Package ", available, " is not installed. Installing it from Bioconductor")
       if (!requireNamespace("BiocManager", quietly = TRUE)){
         install.packages("BiocManager")
@@ -182,8 +187,7 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
     }
     orgdb <- getExportedValue(available, available)
     
-    # FIX ME: new. Not every OrgDb has the key type that was asked (org.Sc.sgd.db has no SYMBOL: its symbols are in COMMON and ALIAS 
-    # and its systematic names in ORF). The one that has more of the identifiers of the data is used
+    # Not every OrgDb has the same key type. The one that has more of the identifiers of the data is used
     if (!(keyType %in% AnnotationDbi::keytypes(orgdb))){
       candidates <- intersect(switch(id_type, symbol = c("SYMBOL", "COMMON", "ALIAS", "ORF"), uniprot = "UNIPROT", entrez = "ENTREZID"),
                               AnnotationDbi::keytypes(orgdb))
@@ -266,7 +270,7 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
 }
 
 
-# FIX ME: new. Hides the progress indicators that UniProt.ws prints (its functions have no argument to switch them off).
+# FIX ME: Hides the progress indicators that UniProt.ws prints (its functions have no argument to switch them off).
 # Output and messages are sunk to a temporary file and restored on exit, even if the call fails
 .quiet <- function(expr){
   tmp <- tempfile()
@@ -366,8 +370,8 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
   
   stopifnot(is.character(organism), length(organism) == 1, !is.na(organism))
   
-  # FIX ME: new. The first entry of the species can have the ID of the species (4932) while the mapping of gene names needs the 
-  # one of the strain that has the annotated entries (S. cerevisiae S288C: 559292). The ID that most reviewed entries have is taken
+  # The first entry of the species can have the ID of the species but the strain one could be needed.
+  # The ID that most reviewed entries have is taken.
   res <- tryCatch(.quiet(UniProt.ws::queryUniProt(query = paste0('organism_name:"', organism, '" AND reviewed:true'),
                                                   fields = c("accession", "organism_id"), n = 200)),
                   error = function (e) NULL)

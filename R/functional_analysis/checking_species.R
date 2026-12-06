@@ -71,8 +71,7 @@ species_in_db <- function(species, onto){
   # SEARCHING THE GIVEN NAME
   ###########################
   
-  # FIX ME: the warnings of the lookup are kept, because the warning of go_species() ("not found") is replaced by the
-  # messages of this function. The warning about several strains is shown again, it is not a "not found"
+  # The warning about several strains is shown again, it is not a "not found"
   warns <- character(0)
   hit   <- withCallingHandlers(species_in_db(species, onto),
                                warning = function (w){
