@@ -9,13 +9,13 @@ params:
 ---
 
 ```{r setup, include=FALSE}
-metadata <- S4Vectors::metadata(se)
-assays <- 
+metadata <- metadata(se)
+assays <- assays(se)
 ```
 
 # Introduction
 
-There where `r metadata$annotation_summary$Proteins.Total` unique proteins for where there are `r length(metadata$identification$discarded_groups)` proteins without where discarded. 
+There where `r metadata$annotation_summary$Proteins.Total` unique proteins and `r length(metadata$identification$discarded_groups)` proteins were discarded. 
 
 `r $steps$finded_ortholog_GO$params$ortholog_sp` is the ortholog # FIX ME
 
@@ -32,15 +32,23 @@ print(htmltools::div(
 ))
 ```
 
-
-
 ```{r}
 n_raw <- legth(assays(se)[[1]])
 n_DEPs <- length(metadata$raw_data)
 DT::datatable(steps_df, rownames = FALSE)
 ```
 
-## Resultados
+# Enrichment analysis
+
+```{r ortholog-title, results='asis', eval = isTRUE(GO %in% metadata$steps)}
+cat("\n\n## GO Enrichment\n\n")
+```
+
+## KEGG Enrichment
+
+## WP Enrichment
+
+## CP Enrichment
 
 ```{r, results='asis'}
 for (r in names(params$results)){
@@ -49,4 +57,29 @@ for (r in names(params$results)){
     print(htmltools::tagList(DT::datatable(params$results[[r]])))
   }
 }
+```
+
+# Analysis of significant proteins not associated to enriched terms
+
+```{r}
+# table of proteins not associated to any enriched term
+```
+
+## Protein-protein interactions
+
+```{r DEPs}
+
+# tables or each relevance protein
+
+```
+```{r string}
+
+# string plot for each protein
+
+```
+
+## Terms enriched associated to these interactors
+
+```{r}
+# string interaction between the whole term and the DEP
 ```

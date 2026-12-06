@@ -56,15 +56,19 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   
   results <- list()
   
+  # FIX ME: new. The species and the ortholog are searched once for each annotation (KEGG and MKEGG share them, like the subontologies of GO)
+  sp_shared   <- list()
+  orth_shared <- list()
+  
   for (onto in ontology){
     
     subs    <- if (onto == "GO") subontology 
     else NA_character_
     keyType <- switch(onto, GO = keyType_GO, KEGG = , MKEGG = keyType_KEGG, NULL)
     
-    # FIX ME: new. The species and the ortholog are searched once for each ontology and shared by its subontologies
-    sp_res <- NULL
-    orth   <- NULL
+    db_group <- if (onto == "MKEGG") "KEGG" else onto
+    sp_res   <- sp_shared[[db_group]]
+    orth     <- orth_shared[[db_group]]
     
     for (subont in subs){
       
@@ -77,6 +81,8 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
       if (!is.null(annot$ortholog)){
         orth <- list(result = annot$ortholog, pairs = annot$pairs)
       }
+      sp_shared[[db_group]]   <- sp_res
+      orth_shared[[db_group]] <- orth
       
       # If there are more than one comparision to analyze
       for (comp in comparison){

@@ -213,9 +213,9 @@
   stopifnot(is.character(symbols), length(taxid) == 1,
             is.logical(only_experimental), length(only_experimental) == 1)
   
-  res <- UniProt.ws::mapUniProt(from = "Gene_Name", to = "UniProtKB",
-                                columns = c("accession", "reviewed", "protein_existence"),
-                                query = list(taxId = taxid, ids = symbols))
+  res <- .quiet(UniProt.ws::mapUniProt(from = "Gene_Name", to = "UniProtKB",
+                                       columns = c("accession", "reviewed", "protein_existence"),
+                                       query = list(taxId = taxid, ids = symbols)))
   names(res) <- make.names(names(res))
   
   experimental <- grepl("protein level", res$Protein.existence, ignore.case = TRUE)
@@ -250,9 +250,9 @@
   stopifnot(is.character(uniprot))
   
   # Mapping
-  res <- UniProt.ws::mapUniProt(from = "UniProtKB_AC-ID", to = "GeneID", query = uniprot)
+  res <- .quiet(UniProt.ws::mapUniProt(from = "UniProtKB_AC-ID", to = "GeneID", query = uniprot))
   
-  return(data.frame(uniprot = res$From, entrez = res$To, stringsAsFactors = FALSE))
+  return(data.frame(uniprot = res$From, entrez = as.character(res$To), stringsAsFactors = FALSE))
 }
 
 #' Save the latest version of Pathway Commons (internal)

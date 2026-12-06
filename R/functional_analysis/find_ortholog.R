@@ -60,7 +60,7 @@ find_ortholog <- function (data, species, annotation_db){
   # FIX ME: if map_species() finds several names (species and strains), the first one is taken
   species <- as.character(unname(species_gp))[1]
   if (!identical(tolower(species), tolower(species_input))){
-    message("'", species_input, "' is known by orthogene as '", species, "'")
+    message("'", species_input, "' is known by orthogene package as '", species, "'")
   }
   
   ###########################
@@ -258,7 +258,7 @@ find_ortholog <- function (data, species, annotation_db){
   candidates <- kept
   
   if (length(candidates) == 0){
-    warning("None of the ", annotation_db, " candidates is known by orthogene", call. = FALSE)
+    warning("None of the ", annotation_db, " candidates is known by orthogene package", call. = FALSE)
     return(NULL)
   }
   

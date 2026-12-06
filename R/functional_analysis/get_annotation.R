@@ -141,6 +141,14 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
     available <- species_in_db(organism, onto)      # the annotation of the ortholog
   }
   
+  #############
+  # IDENTIFIERS
+  #############
+  
+  # The Entrez IDs of the species itself are the ones of the loading function. With an ortholog they are
+  # converted now from UniProt, because they are the ones of another species
+  id_map <- .build_id_map(data, pairs, id_type, organism, entrez_col)
+  
   ############
   # ANNOTATION
   ############
@@ -164,6 +172,16 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
     }
     orgdb <- getExportedValue(available, available)
     
+    # FIX ME: new. Not every OrgDb has the key type that was asked (org.Sc.sgd.db has no SYMBOL: its symbols are in COMMON and ALIAS 
+    # and its systematic names in ORF). The one that has more of the identifiers of the data is used
+    if (!(keyType %in% AnnotationDbi::keytypes(orgdb))){
+      candidates <- intersect(switch(id_type, symbol = c("SYMBOL", "COMMON", "ALIAS", "ORF"), uniprot = "UNIPROT", entrez = "ENTREZID"),
+                              AnnotationDbi::keytypes(orgdb))
+      overlap    <- vapply(candidates, function (k) sum(id_map$id %in% AnnotationDbi::keys(orgdb, keytype = k)), numeric(1))
+      stopifnot("None of the identifiers of the data is in the OrgDb of the species" = length(overlap) > 0 && max(overlap) > 0)
+      keyType    <- names(overlap)[which.max(overlap)]
+    }
+    
     # gson_GO spreads the annotations to the parental terms (using GOALL) and gives the same terms, set sizes and ORA p-values
     # as the OrgDb (checked in decisions.md)
     if (need_gson && is.null(TERM2GENE)){
@@ -184,14 +202,6 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
                    WP    = clusterProfiler::gson_WP(available),
                    PC    = .get_pc_gson(pc_options))
   }
-  
-  #############
-  # IDENTIFIERS
-  #############
-  
-  # The Entrez IDs of the species itself are the ones of the loading function. With an ortholog they are
-  # converted now from UniProt, because they are the ones of another species
-  id_map <- .build_id_map(data, pairs, id_type, organism, entrez_col)
   
   # The saved version of Pathway Commons that was used (NULL if it was the latest one)
   pc_file <- if (onto == "PC" && isTRUE(pc_options$fixed_pc_version)) paste0(pc_options$file_path, ".rds")
@@ -246,6 +256,23 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
 }
 
 
+# FIX ME: new. Hides the progress indicators that UniProt.ws prints (its functions have no argument to switch them off).
+# Output and messages are sunk to a temporary file and restored on exit, even if the call fails
+.quiet <- function(expr){
+  tmp <- tempfile()
+  con <- file(tmp, open = "wt")
+  sink(con, type = "output")
+  sink(con, type = "message")
+  on.exit({
+    sink(type = "message")
+    sink(type = "output")
+    close(con)
+    unlink(tmp)
+  })
+  force(expr)
+}
+
+
 #' Table that converts each protein into the identifier(s) of the annotation
 #'
 #' With an ortholog the symbols are the ones of the ortholog, converted to UniProt with
@@ -281,7 +308,8 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
     if (is.null(pairs)){
       m$uniprot <- m$Protein.IDs
     } else {
-      up        <- .symbols_to_uniprot(unique(stats::na.omit(m$symbol)), .get_taxid(organism))
+      taxid     <- .get_taxid(organism)
+      up        <- .symbols_to_uniprot(unique(stats::na.omit(m$symbol)), taxid)
       m$uniprot <- up$uniprot[match(m$symbol, up$symbol)]
     }
   }
@@ -328,8 +356,19 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
   
   stopifnot(is.character(organism), length(organism) == 1, !is.na(organism))
   
-  res <- UniProt.ws::queryUniProt(query = paste0('organism_name:"', organism, '"'),
-                                  fields = c("accession", "organism_id"), n = 1)
+  # FIX ME: new. The first entry of the species can have the ID of the species (4932) while the mapping of gene names needs the 
+  # one of the strain that has the annotated entries (S. cerevisiae S288C: 559292). The ID that most reviewed entries have is taken
+  res <- tryCatch(.quiet(UniProt.ws::queryUniProt(query = paste0('organism_name:"', organism, '" AND reviewed:true'),
+                                                  fields = c("accession", "organism_id"), n = 200)),
+                  error = function (e) NULL)
+  
+  if (!is.null(res) && nrow(res) > 0){
+    return(names(sort(table(as.character(res[["Organism..ID."]])), decreasing = TRUE))[1])
+  }
+  
+  # Without reviewed entries: the first entry
+  res <- .quiet(UniProt.ws::queryUniProt(query = paste0('organism_name:"', organism, '"'),
+                                         fields = c("accession", "organism_id"), n = 1))
   
   if (is.null(res) || nrow(res) == 0){
     stop("No taxonomy ID was found in UniProt for '", organism, "'", call. = FALSE)
