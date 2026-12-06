@@ -43,7 +43,7 @@
 #' @export
 GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF", "CC"), 
                           specie, keyType_GO = "ENTREZID", keyType_KEGG = "uniprot",
-                          PvalCutOff, adjPvalMethod, 
+                          PvalCutOff = 0.05, adjPvalMethod = "BH", 
                           ranking_method = "logFC", repeated_genes = "drop",
                           TERM2GENE = NULL, TERM2NAME = NULL, 
                           pc_options = list(save_pc_version = FALSE, fixed_pc_version = FALSE, file_path = NULL), ...){
@@ -206,7 +206,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
     stop("The ranking of ", comp, " has not protein identifiers. ",
          "Check that the data have the column Protein.IDs and run get_gene_ranking again", call. = FALSE)
   }
-
+  
   ###############################
   # IDENTIFIERS OF THE ANNOTATION
   ###############################
@@ -217,7 +217,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   parts          <- unname(ids_by_protein[names(ranking)])
   parts[vapply(parts, is.null, logical(1))] <- list(character(0))
   
- 
+  
   # The proteins without an identifier in this annotation are not in the ranking
   n_without_id <- sum(lengths(parts) == 0)
   
@@ -248,6 +248,9 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   #####################
   # SAVING IN SE OBJECT
   #####################
+  
+  # FIX ME: the keytype is set before saving, so the copy kept in the se_track has it too
+  res <- .set_result_keytype(res, annot)
   
   return(.save_result(se_track, res, annot, comp, annot$onto, 
                       specification = if (annot$onto == "GO") annot$subont,

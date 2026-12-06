@@ -317,3 +317,59 @@
   }
   return(comp)
 }
+
+
+
+##########
+# helper for get annotation ID
+###########
+
+#' Set the type of identifier of an enrichment result (internal)
+#'
+#' Shared by `GSEA_analysis()` and `ORA_analysis()`. `clusterProfiler::GSEA()` and `enricher()` leave the
+#' slot `keytype` as `"UNKNOWN"` when the annotation is given as TERM2GENE or GSON, and some functions
+#' (for example `setReadable(keyType = "auto")`) read it. The type is taken from the annotation.
+#'
+#' @param res Result of `GSEA` or of an ORA function (`gseaResult` or `enrichResult`).
+#' @param annot Annotation, as returned by `get_annotation()`.
+#' @return `res` with the slot `keytype` set (`"ENTREZID"`, `"SYMBOL"` or `"UNIPROT"`). If it cannot be
+#'   decided it is returned unchanged, with a warning. The attributes of `res` are kept.
+#' @keywords internal
+#' @noRd
+.set_result_keytype <- function(res, annot) {
+  
+  ###############
+  # CHECKING ARGS
+  ###############
+  
+  if (!methods::.hasSlot(res, "keytype")) {
+    warning("The result has no 'keytype' slot (class: ", paste(class(res), collapse = ", "),
+            "): it was not set.", call. = FALSE)
+    return(res)
+  }
+  
+  ###################
+  # SELECTING KEYTYPE
+  ###################
+  
+  keytype <- switch(annot$onto,
+                    WP = "ENTREZID",
+                    PC = "SYMBOL",
+                    toupper(as.character(annot$id_type)[1]))
+  
+  # The names of keytype of AnnotationDbi are used (the same in the whole package)
+  if (length(keytype) != 1 || is.na(keytype) || !(keytype %in% c("ENTREZID", "SYMBOL", "UNIPROT"))) {
+    warning("The keytype of ", annot$onto, " could not be decided ('", paste(keytype, collapse = ", "),
+            "'): it was not set.", call. = FALSE)
+    return(res)
+  }
+  
+  ###############
+  # SETTING IT
+  ###############
+  
+  res@keytype <- keytype
+  methods::validObject(res)
+  
+  return(res)
+}

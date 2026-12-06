@@ -120,6 +120,10 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
         # Each result is saved without the SE (the final list carries the se_track)
         attr(result, "se_track") <- NULL
         
+        # FIX ME: the copy of the result saved in the se_track does not have it yet: put the same line
+        # in .run_ora() before .save_result() (as it is in .run_gsea()). I have not seen .run_ora()
+        result <- .set_result_keytype(result, annot)
+        
         results[[paste(c(onto, if (!is.na(subont)) subont, comp), collapse = "_")]] <- result
         
       }

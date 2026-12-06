@@ -210,6 +210,7 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
                      kegg_info <- clusterProfiler::search_kegg_organism(organism, by = "scientific_name", 
                                                                         ignore.case = TRUE)
                      stopifnot("The species has not a unique KEGG organism code" = length(kegg_info$kegg_code) == 1)
+                     message("Downloading ", onto, " annotation (", if (onto == "KEGG") "pathways" else "modules", ") for '", kegg_info$kegg_code, "'")
                      # Using gson_KEGG avoid download the annotation on each enrichKEGG call 
                      clusterProfiler::gson_KEGG(kegg_info$kegg_code, onto, "uniprot")
                    },
