@@ -36,6 +36,11 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   ######################
   
   data_name <- deparse(substitute(data))[1]
+  # ontology has no default: without this check, the error is the one of a missing argument inside .check_analysis_args()
+  if (missing(ontology)){
+    stop("ontology was not indicated. Use one or more of GO, KEGG, MKEGG, WP and PC", call. = FALSE)
+  }
+  
   ontology  <- .check_analysis_args(data, data_name, comparison, ontology, subontology, specie, TERM2GENE, TERM2NAME)
   
   # Getting SE associated object
