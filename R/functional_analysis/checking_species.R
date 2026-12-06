@@ -96,7 +96,7 @@ species_in_db <- function(species, onto){
   # SEARCHING THE SYNONYM
   ###########################
   
-  # FIX ME: PC only has Homo sapiens, so no synonym is searched for it
+  # PC only has Homo sapiens data, so no synonym is searched for it
   mapped <- NULL
   if (onto != "PC"){
     mapped <- tryCatch(suppressMessages(orthogene::map_species(species = species, method = "gprofiler", verbose = FALSE)),
@@ -107,7 +107,7 @@ species_in_db <- function(species, onto){
   # Only if the name is a different one
   if (!is.null(mapped) && !is.na(mapped) && tolower(mapped) != tolower(species)){
     
-    # FIX ME: the warnings of the second search are hidden, the messages of this function already say what happened
+    # Warnings of the second search are hidden, the messages of this function already say what happened
     hit <- suppressWarnings(species_in_db(mapped, onto))
     
     if (!is.null(hit)){
