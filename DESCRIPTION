@@ -1,6 +1,6 @@
 Package: PROA
 Title: Automated Functional Analysis of Proteomic Data
-Version: 0.0.0
+Version: 0.0.1
 Authors@R: person("Carlota", "de la Concepción", 
                   email = "delaconcepcion.carlota@gmail.com",
                   role = c("aut", "cre"))
@@ -50,13 +50,15 @@ Imports:
     tools,
     UniProt.ws,
     utils,
-    zip
-Suggests:
-    BiocManager,
+    zip,
     ggkegg,
     ggridges,
     ggupset,
-    org.Hs.eg.db,
+    ggarchery,
     RColorBrewer,
-    testthat (>= 3.0.0),
     tidygraph
+Suggests:
+    BiocManager,
+    org.Hs.eg.db,
+    testthat (>= 3.0.0)
+Config/roxygen2/version: 8.1.2
