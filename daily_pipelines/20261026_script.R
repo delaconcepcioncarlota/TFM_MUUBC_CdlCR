@@ -3,7 +3,7 @@
 
 #setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
 setwd("C:/Users/Administrador/Desktop/Master/UAM_MUBBC/CNB/Practicas/tfm_cdlcr/TFM_MUUBC_CdlCR")
-
+# Loading data functions
 source("./R/add_SE.R")
 source("./R/loading_data/proteingroup_manage.R")
 source("./R/loading_data/loading_common.R")
@@ -11,6 +11,7 @@ source("./R/loading_data/loading_spectronaut.R")
 source("./R/loading_data/loading_nadia.R")
 source("./R/loading_data/loading_generic_DEPs.R")
 source("./R/processing_DEPs.R")
+# Functional analysis
 source("./R/functional_analysis/analysis_common.R")
 source("./R/functional_analysis/GSEA_analysis.R")
 source("./R/functional_analysis/ORA_analysis.R")
@@ -18,8 +19,18 @@ source("./R/functional_analysis/calling_enrichr_functions.R")
 source("./R/functional_analysis/checking_species.R")
 source("./R/functional_analysis/find_ortholog.R")
 source("./R/functional_analysis/get_annotation.R")
+# Ploting sources
 source("./R/plots/pathways_graphs.R")
 source("./R/plots/kegg_pathway_db.R")
+source("./R/plots/plotting_results.R")
+source("./R/enrichment_tables.R")
+source("./R/searching_PPIs.R")
+source("./R/parse_enrichment_names.R")
+source("./R/ppi_networks.R")
+# Functional analysis
+source("./R/functional_analysis.R")
+
+# Libraries needed
 library(SummarizedExperiment)
 library(UniProt.ws)
 library(clusterProfiler)
