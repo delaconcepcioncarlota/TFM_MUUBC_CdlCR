@@ -359,7 +359,7 @@ pathways_graphs <- function(pathway,
 # metadata(se)$plots under <step>_<pathway>
 .PLOT_STEP <- "pathway_interaction_plot"
 
-# FIX ME: ajustes de aspecto (tamanos en puntos y pulgadas)
+# Plot adjustment
 .FONT_PT <- 8            # label size when it fits
 .MIN_FONT_PT <- 6        # below this the figure is not printed on screen
 .KEY_PT <- 7             # size of the text of the visual key
@@ -367,8 +367,7 @@ pathways_graphs <- function(pathway,
 .MAX_WIDTH_IN <- 30      # largest canvas when exporting
 .UP_COLOUR <- "#B2182B"
 .DOWN_COLOUR <- "#2166AC"
-# FIX ME: ancho medio de una letra mayuscula (en em) y margen (pulgadas) usados para
-# estimar si una etiqueta cabe en su caja; es una aproximacion, no la metrica real de Montserrat
+.NEUTRAL_COLOUR <- "#F7F7F7"
 .EM_WIDTH <- 0.80
 .LABEL_PAD_IN <- 0.10
 .FONT_FAMILY <- "Montserrat"
@@ -386,9 +385,8 @@ pathways_graphs <- function(pathway,
   ###################################
   # SPACING THE CALLS TO THE KEGG API
   ###################################
-  # KEGG: "limit your API calls up to 3 times per second, otherwise your access will be blocked"
-  # FIX ME: ggkegg::pathway() hace una llamada a rest.kegg.jp por ruta (comprobado en su codigo);
-  # el margen de 0.05 s evita pasar de 3 llamadas en una misma ventana de 1 segundo
+  # KEGG indication: "limit your API calls up to 3 times per second, otherwise your access will be blocked"
+  # ggkegg::pathway() calls rest.kegg.jp once per pathway. 0.05 seconds avoid call more than 3 times in 1 second
   gap <- 1 / max_per_second + 0.05
   wait <- .kegg_clock$last + gap - as.numeric(Sys.time())
   if (wait > 0) Sys.sleep(wait)
@@ -456,7 +454,7 @@ pathways_graphs <- function(pathway,
   #######################
   # EXTRACTING EDGE TABLE
   #######################
-  # metabolic maps can have edges without subtype columns
+  # Metabolic maps can have edges without subtype columns
   edges <- as.data.frame(tidygraph::as_tibble(graph, active = "edges"))
   edges_out <- data.frame(
     from = as.integer(col(edges, "from")),
@@ -560,32 +558,48 @@ pathways_graphs <- function(pathway,
          call. = FALSE)
   }
   
-  ##########################
+##########################
   # CHOOSING THE GENE SYMBOL
   ##########################
-  first <- function(x) sub(";.*$", "", .as_id(x))
-  symbol <- if ("Gene.Names" %in% colnames(ann)) first(ann$Gene.Names) else rep(NA_character_, nrow(ann))
+  symbol <- if ("Gene.Names" %in% colnames(ann)) .as_id(ann$Gene.Names) else rep(NA_character_, nrow(ann))
   if ("Gene.Names.by_accession" %in% colnames(ann)) {
-    alt <- first(ann$Gene.Names.by_accession)
-    symbol <- ifelse(is.na(symbol), alt, symbol)
+    symbol <- ifelse(is.na(symbol), .as_id(ann$Gene.Names.by_accession), symbol)
   }
-  
+
   ###############################
   # BUILDING PROTEIN-ENTREZ PAIRS
   ###############################
-  # FIX ME: si una fila tiene varios Protein.IDs o varios EntrezID (separados por ";") se asocian todos entre si
-  expand <- function(df, col) {
-    parts <- strsplit(as.character(df[[col]]), ";", fixed = TRUE)
-    df <- df[rep(seq_len(nrow(df)), lengths(parts)), , drop = FALSE]
-    df[[col]] <- trimws(unlist(parts))
-    df
-  }
+  # If a row has more than one Protein.IDs or EntrezIDs (";" separated), they are paired by position.
+  split_ids <- function(x) strsplit(x, ";", fixed = TRUE)
+  prot_list <- split_ids(.as_id(ann$Protein.IDs))
+  sym_list <- split_ids(symbol)
+  discarded <- 0L
   pairs <- do.call(rbind, lapply(entrez_cols, function(col) {
-    d <- data.frame(protein = .as_id(ann$Protein.IDs), kegg_id = .as_id(ann[[col]]),
-                    symbol = symbol, stringsAsFactors = FALSE)
-    d <- d[!is.na(d$protein) & !is.na(d$kegg_id), , drop = FALSE]
-    expand(expand(d, "kegg_id"), "protein")
+    kegg_list <- split_ids(.as_id(ann[[col]]))
+    #If one of them has a single value it is paired with all of the other
+    rows <- lapply(seq_along(prot_list), function(i) {
+      p <- prot_list[[i]]; k <- kegg_list[[i]]; sy <- sym_list[[i]]
+      n <- max(length(p), length(k))
+      if (length(p) == 1L) p <- rep(p, n)
+      if (length(k) == 1L) k <- rep(k, n)
+      #If both have several and different lengths the row is discarded
+      if (length(p) != length(k)) {
+        if (!all(is.na(p)) && !all(is.na(k))) discarded <<- discarded + 1L
+        return(NULL)
+      }
+      sy <- if (length(sy) == length(k)) sy else rep(sy[1L], length(k))
+      list(protein = trimws(p), kegg_id = trimws(k), symbol = trimws(sy))
+    })
+    rows <- rows[!vapply(rows, is.null, logical(1))]
+    d <- data.frame(protein = unlist(lapply(rows, `[[`, "protein")),
+                    kegg_id = unlist(lapply(rows, `[[`, "kegg_id")),
+                    symbol = unlist(lapply(rows, `[[`, "symbol")), stringsAsFactors = FALSE)
+    d[!is.na(d$protein) & nzchar(d$protein) & !is.na(d$kegg_id) & nzchar(d$kegg_id), , drop = FALSE]
   }))
+  if (discarded > 0L) {
+    warning(discarded, " rows of protein_annotations have several Protein.IDs and several ",
+            "EntrezIDs of different length: they cannot be paired by position and were discarded.", call. = FALSE)
+  }
   pairs$kegg_id <- .normalise_ids(pairs$kegg_id)
   pairs <- unique(pairs[!is.na(pairs$kegg_id) & !is.na(pairs$protein), , drop = FALSE])
   rownames(pairs) <- NULL
@@ -617,7 +631,7 @@ pathways_graphs <- function(pathway,
   ##########################
   # KEEPING ONE ROW PER GENE
   ##########################
-  # FIX ME: si un gen sale varias veces se queda la fila con mayor |logFC|
+  # If a gene appear few times, the highest logFC is plotted
   mapped <- mapped[order(-abs(mapped$logFC)), , drop = FALSE]
   gene_tbl <- data.frame(gene = mapped$kegg_id, logFC = mapped$logFC, symbol = mapped$symbol,
                          stringsAsFactors = FALSE)
@@ -643,7 +657,7 @@ pathways_graphs <- function(pathway,
   ########################
   # MATCHING NODES TO DATA
   ########################
-  # FIX ME: un nodo de KEGG puede tener varios genes; se queda el de mayor |logFC|
+  # If a KEGG node can have more than one gene, the highest logFC gene is mantained
   ids_list <- lapply(strsplit(as.character(nodes$gene_ids), ";", fixed = TRUE),
                      function(v) unique(stats::na.omit(.normalise_ids(v))))
   node_long <- data.frame(node_id = rep(nodes$node_id, lengths(ids_list)),
@@ -707,7 +721,8 @@ pathways_graphs <- function(pathway,
   if (length(colours) %% 2L == 0L) {
     half <- length(colours) / 2L
     colours <- c(colours[seq_len(half)], .NEUTRAL_COLOUR, colours[-seq_len(half)])
-  }  values <- seq(0, 1, length.out = length(colours))
+  }  
+  values <- seq(0, 1, length.out = length(colours))
   pal <- scales::pal_gradient_n(colours, values)
   
   ########################
