@@ -44,6 +44,13 @@
 #'   \item 'barplot_nes'
 #' }
 #' 
+#' \itemize{
+#'   \item 'kegg_pathways' (KEGG results only; needs 'se_track' and 'logFC'):
+#'   the 'n_terms' most significant pathways drawn as networks coloured by logFC, saved
+#'   as SVG in 'dir' (see \code{pathways_graphs()}). It is only generated when it is
+#'   requested in 'plots' or when 'plots' is FALSE and 'se_track' is given.
+#' }
+#' 
 #' To see more details about the plots: \url{https://yulab-smu.top/biomedical-knowledge-mining-book/04-visualization.html}
 #' 
 #' @param palette colour palette applied to all the plots (NULL as default, the enrichplot colours are kept).
@@ -55,12 +62,17 @@
 #' 'upsetplot', 'gseaplot' and 'gsearank' do not use the palette.
 #' If the palette cannot be applied to a plot, a warning is given and the plot keeps its default colours.
 #' 
+#' @param se_track SummarizedExperiment needed for 'kegg_pathways' (NULL as default). Its
+#' metadata must have 'protein_annotations' (Protein.IDs, Gene.Names, EntrezID...) and may have the
+#' pathway tables stored with kegg_pathway_db(..., se = se_track); the missing ones are downloaded.
+#' 
 #' @return named list with the plots that could be generated
 #'
 #' @export
 
 plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
-                                dir = NULL, plots = FALSE, palette = NULL){
+                                dir = NULL, plots = FALSE, palette = NULL,
+                                se_track = NULL){
   
   #########
   # CHECKS
@@ -100,16 +112,20 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
   available_plots <- if (is_ora){
     c("dotplot", "dotplot_ratio", "manhattanplot", "upsetplot", "cnetplot",
       "cnetplot_edges", "emapplot", "emapplot_group", "treeplot", "barplot",
-      "heatplot", "ssplot", "volplot", "goplot")
+      "heatplot", "ssplot", "volplot", "goplot", "kegg_pathways")
   } else {
     c("dotplot", "manhattanplot", "upsetplot", "cnetplot", "cnetplot_edges",
       "emapplot", "emapplot_group", "treeplot", "ridgeplot", "gseaplot",
       "gseaplot2", "gseaplot2_multi", "gsearank", "hplot", "heatplot",
-      "barplot_nes", "ssplot")
+      "barplot_nes", "ssplot", "kegg_pathways")
   }
+  
+  # kegg_pathways needs se_track (protein annotations and, if stored, the pathway tables)
+  kegg_inputs <- !is.null(se_track)
   
   if (isFALSE(plots)){
     selected <- available_plots
+    if (!kegg_inputs) selected <- setdiff(selected, "kegg_pathways")
   } else {
     if (!is.character(plots)){
       stop("'plots' must be FALSE (all the plots) or a character vector")
@@ -120,6 +136,9 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
            ". Available: ", paste(available_plots, collapse = ", "))
     }
     selected <- plots
+    if ("kegg_pathways" %in% selected && !kegg_inputs){
+      stop("'kegg_pathways' needs 'se_track'")
+    }
   }
   
   old_opts <- options(rlang_interactive = FALSE)
@@ -343,6 +362,30 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
              paint = paint_scale(c("color", "fill")))
   }
   
+  ####################
+  # KEGG PATHWAY PLOTS
+  ####################
+  
+  if ("kegg_pathways" %in% selected){
+    if (is.null(logFC)){
+      warning("'kegg_pathways' needs 'logFC': skipped", call. = FALSE)
+    } else {
+      # they are saved as svg in 'dir' by pathways_graphs()
+      kegg_plots <- tryCatch(
+        pathways_graphs(res, logFC, se_track, n_terms = n_terms,
+                        palette = palette_cols, output_dir = dir),
+        error = function(e){
+          warning("Plot 'kegg_pathways' could not be generated: ", conditionMessage(e),
+                  call. = FALSE)
+          NULL
+        })
+      for (nm in names(kegg_plots)){
+        plot_list[[paste0("kegg_", nm)]] <- kegg_plots[[nm]]
+      }
+      if (length(kegg_plots) == 0) failed <- c(failed, "kegg_pathways")
+    }
+  }
+  
   ###############
   # ORA PLOTS
   ###############
@@ -423,7 +466,9 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
   }
   
   if (!is.null(dir)){
-    for (nm in names(plot_list)){
+    # the KEGG pathway plots are already saved as svg
+    png_plots <- names(plot_list)[!startsWith(names(plot_list), "kegg_")]
+    for (nm in png_plots){
       file <- file.path(dir, paste0(gsub("[^A-Za-z0-9._-]", "_", nm), ".png"))
       
       # ggsave first. If the object is not supported, draw it in a png device
