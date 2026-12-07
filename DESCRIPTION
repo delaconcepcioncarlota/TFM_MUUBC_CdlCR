@@ -36,4 +36,5 @@ Suggests:
     BiocManager,
     ggupset,
     ggridges,
-    svglite
+    svglite,
+    DOSE
