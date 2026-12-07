@@ -72,4 +72,4 @@ search_in_description <- function(data, query, joined = FALSE, ignore_case = TRU
   return(res)
 }
 
-search_in_description(spectronaut_DEPs, c("RNA", "Olfactory", "ribosomal"))
+#search_in_description(spectronaut_DEPs, c("RNA", "Olfactory", "ribosomal"))
