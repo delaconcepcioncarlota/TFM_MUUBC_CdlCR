@@ -701,8 +701,13 @@ pathways_graphs <- function(pathway,
   #########################
   # BUILDING COLOUR PALETTE
   #########################
-  colours <- if (is.null(palette)) c(.DOWN_COLOUR, "#FFFFFF", .UP_COLOUR) else palette
-  values <- seq(0, 1, length.out = length(colours))
+  colours <- if (is.null(palette)) c(.DOWN_COLOUR, .NEUTRAL_COLOUR, .UP_COLOUR) 
+            else palette
+  # Neutral colour in the middle
+  if (length(colours) %% 2L == 0L) {
+    half <- length(colours) / 2L
+    colours <- c(colours[seq_len(half)], .NEUTRAL_COLOUR, colours[-seq_len(half)])
+  }  values <- seq(0, 1, length.out = length(colours))
   pal <- scales::pal_gradient_n(colours, values)
   
   ########################
