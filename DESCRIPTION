@@ -10,7 +10,7 @@ License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Depends:
-    R (>= 4.1.0)
+    R (>= 4.5.0)
 Imports:
     AnnotationDbi,
     clusterProfiler,
@@ -22,7 +22,11 @@ Imports:
     duckdb,
     enrichplot,
     GO.db,
+    ggarchery,
+    ggkegg,
     ggplot2,
+    ggridges,
+    ggupset,
     graphics,
     grDevices,
     grid,
@@ -37,7 +41,9 @@ Imports:
     NADIA,
     orthogene,
     progress,
+    RColorBrewer,
     reactable,
+    rlang,
     rmarkdown,
     S4Vectors,
     scales,
@@ -47,16 +53,12 @@ Imports:
     SummarizedExperiment,
     svglite,
     sysfonts,
+    systemfonts,
+    tidygraph,
     tools,
     UniProt.ws,
     utils,
-    zip,
-    ggkegg,
-    ggridges,
-    ggupset,
-    ggarchery,
-    RColorBrewer,
-    tidygraph
+    zip 
 Suggests:
     BiocManager,
     org.Hs.eg.db,
