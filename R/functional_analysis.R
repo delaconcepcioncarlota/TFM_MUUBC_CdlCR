@@ -62,18 +62,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
   # CHECKS
   #########
 
-  # FIX ME: comprobar si los necesito tener incluso siendo un paquete
-  needed        <- c("rmarkdown", "knitr", "reactable", "DT", "htmltools", "zip", "enrichplot",
-                     "igraph", "ggplot2", "scales", "svglite", "httr", "jsonlite", "httr2",
-                     "progress", "crayon", "DOSE", "dplyr", "clusterProfiler", "GO.db", "AnnotationDbi",
-                     "SummarizedExperiment", "S4Vectors")
-  not_installed <- needed[!vapply(needed, requireNamespace, logical(1), quietly = TRUE)]
-  if (length(not_installed) > 0){
-    warning("Missing packages: ", paste(not_installed, collapse = ", "), call. = FALSE)
-    return(invisible(NULL))
-  }
-
-  if (!is.numeric(n_ppi_proteins) || length(n_ppi_proteins) != 1 || n_ppi_proteins < 1){
+ if (!is.numeric(n_ppi_proteins) || length(n_ppi_proteins) != 1 || n_ppi_proteins < 1){
     stop("'n_ppi_proteins' must be a number greater than 0")
   }
   
