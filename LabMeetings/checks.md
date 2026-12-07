@@ -390,3 +390,31 @@ pp <- pattern_profiler_analysis(
 )
 ```
 se_proc structure should be analyze to give the same as pattern_profiler_analysis needs
+
+# to plot with montserrat font 
+```r
+zip_file <- "C:/Users/Administrador/Desktop/Programas/Montserrat.zip"
+dest     <- "C:/Users/Administrador/Desktop/Programas/Montserrat"
+
+unzip(zip_file, exdir = dest)
+
+# Comprobar que están los dos archivos estáticos (no los "VariableFont")
+list.files(dest, pattern = "Montserrat-(Regular|Bold)\\.ttf$", recursive = TRUE)
+
+# Decirle a las funciones dónde está
+options(pathways_graphs.font_dir = dest)
+```
+
+# TO LOAD THE PACKAGE
+
+```r
+setwd("C:/Users/Administrador/Desktop/Master/UAM_MUBBC/CNB/Practicas/tfm_cdlcr/TFM_MUUBC_CdlCR")
+# copia aquí el functional_analysis.R nuevo dentro de R/ (sustituye el anterior)
+
+devtools::document()
+devtools::install(upgrade = FALSE, dependencies = FALSE)
+library(PROA)
+res <- functional_analysis(ORA_results = ora_all, comparison = "ALL",
+                           export_dir = getwd(), include_tracking = TRUE,
+                           n_terms = 10, n_ppi_proteins = 5)
+```
