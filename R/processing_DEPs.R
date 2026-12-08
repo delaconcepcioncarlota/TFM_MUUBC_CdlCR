@@ -1,5 +1,10 @@
 # processing_DEPs.R
 
+#' Process the differentially expressed proteins
+#'
+#' Takes the table returned by a loading function (NADIA or Spectronaut), saves the DEPs as the assay `DEPs` of its
+#' `se_track` and removes the rows without a valid identification (see `multi_gene`).
+#'
 #' @param loaded_data Differentially expressed proteins to be loaded in order to make a functional analysis
 #' @param data_type Where the protein quantification data was obtained (e.g. "NADIA" or "Spectronaut")
 #' @param pattern_profiler If pattern profiler is already done (`FALSE` as default)
@@ -20,8 +25,7 @@
 processing_DEPs <- function (loaded_data,
                              data_type = NULL,
                              pattern_profiler = FALSE,
-                             multi_gene = c("drop", "first")
-){
+                             multi_gene = c("drop", "first")){
   
   #####################
   # CHECKING PARAMETERS
@@ -54,7 +58,7 @@ processing_DEPs <- function (loaded_data,
                                          "pattern_profiler" = pattern_profiler))
     
     if (pattern_profiler == TRUE){
-      # FIX ME: Check on monday
+      # FIX ME: Check on 20261209 (with NADIA)
       raw <- S4Vectors::metadata(se_track)$raw_data
       
       if (is.null(raw$pattern_profiler)){
