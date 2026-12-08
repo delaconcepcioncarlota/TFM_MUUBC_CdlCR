@@ -2,83 +2,188 @@
 #
 #' Search the relevant proteins that are not associated to any enriched term
 #'
-#' @param DEPs_data data.frame with the differential expression results.
-#' @param analyzed_data named list of functional analysis results.
-#' @param comparison name of the comparison to analyse.
+#' The DEPs and the ORA / GSEA results of a given comparision are used to find the
+#' significant proteins (Up or Down) that are not in any enriched term, ordered by relevance.
 #'
-#' @return data.frame with the data of the significant proteins that are not
-#'   annotated in any analysis ordered from the highest to the lowest relevance. 
-#'   It carries the `se_track` attribute (with `metadata$significant_proteins`
-#'   and the step `computing_relevance`).
+#' The relevance of a protein is `|logFC| * -log10(adj.P.Val)` (https://doi.org/10.1093/bioinformatics/btr671).
+#'
+#' @param se_track SummarizedExperiment with the assay "DEPs" and the enrichment results in its metadata.
+#' @param comparison name of the comparison to analyse.
+#' @param analyses names of the results of `metadata(se_track)$results` to use (`NULL`, all of them).
+#' # FIX ME AND RETURN THE MAIN TABLE and sE_track AS ATTRIBUTE
+#' @return The updated `se_track`. The table of the relevant proteins is saved in `metadata(se_track)$results[["relevance_<comparison>"]]` (data.frame with the significant proteins that are not annotated
+#'   in any analysis, ordered from the highest to the lowest relevance). The lists of annotated and non annotated proteins of
+#'   each analysis are its attributes `annotated_proteins` and `non_annotated_proteins`, and its attribute `se_track` is the
+#'   `se_track` of the ORA / GSEA analysis where it comes from. The step
+#'   `computing_relevance_<comparison>` records the analyses and the proteins used.
 #'
 #' @export
 
-relevance_significant_proteins <- function(DEPs_data, analyzed_data, comparison){
-  
+relevance_significant_proteins <- function(se_track, comparison, analyses = NULL){
+
   ###############
   # CHECKING ARGS
   ###############
-  
-  se_track <- attr(analyzed_data, "se_track")
-  
+
   if (!methods::is(se_track, "SummarizedExperiment")){
-    stop("'analyzed_data' must have an 'se_track' attribute (SummarizedExperiment)")
+    stop("'se_track' must be a SummarizedExperiment")
   }
-  
-  if (!is.list(analyzed_data) || length(analyzed_data) == 0 ||
+
+  # ORA / GSEA analysis results are stored on metadata$results
+  analyzed_data <- S4Vectors::metadata(se_track)$results
+  if (is.null(analyzed_data) || length(analyzed_data) == 0 ||
       is.null(names(analyzed_data)) || any(names(analyzed_data) == "")){
-    stop("'analyzed_data' must be a non-empty named list of enrichResult objects")
+    stop("'se_track' has no named 'results' in its metadata")
   }
-  
-  not_enrich <- !vapply(analyzed_data, methods::is, logical(1), "enrichResult")
-  if (any(not_enrich)){
-    stop("These elements of 'analyzed_data' are not enrichResult objects: ",
-         paste(names(analyzed_data)[not_enrich], collapse = ", "))
+
+  # Only the enrichResult and gseaResult objects of the results are used (their genes are the core_enrichment ones in gseaResult)
+  is_enrich <- vapply(analyzed_data,
+                      function(x) methods::is(x, "enrichResult") || methods::is(x, "gseaResult"),
+                      logical(1))
+  analyzed_data <- analyzed_data[is_enrich]
+  if (!is.null(analyses)){
+    analyzed_data <- analyzed_data[intersect(names(analyzed_data), analyses)]
   }
-  
-  if (!is.data.frame(DEPs_data)){
-    stop("'DEPs_data' must be a data.frame")
+  if (length(analyzed_data) == 0){
+    stop("'se_track' has no enrichResult or gseaResult objects in its results")
   }
+
+  DEPs_data <- .get_DEPs(se_track)
   required_cols <- c("Protein.IDs", "Comparison", "Gene.Names", "EntrezID",
-                     "logFC", "P.Value", "adj.P.Val", "ProteinDescriptions",
-                     "UniquePeptides", "Change")
+                     "logFC", "adj.P.Val", "Change")
   missing_cols <- setdiff(required_cols, names(DEPs_data))
   if (length(missing_cols) > 0){
-    stop("'DEPs_data' lacks these columns: ", paste(missing_cols, collapse = ", "))
+    stop("'DEPs' lacks these columns: ", paste(missing_cols, collapse = ", "))
   }
-  
+
   if (!is.character(comparison) || length(comparison) != 1 ||
       !(comparison %in% DEPs_data$Comparison)){
-    stop("'comparison' must be a single name present in 'DEPs_data$Comparison'")
+    stop("'comparison' must be a single name present in 'DEPs$Comparison'")
   }
-  
+
+  ##########################################
+  # SELECTING THE ANALYSES OF THE COMPARISON
+  ##########################################
+
+  analyses_index <- parse_enrichment_names(names(analyzed_data))
+  analyses_comp  <- analyses_index$name[analyses_index$comparison == comparison]
+
+  if (length(analyses_comp) == 0){
+    stop("There are no functional analyses of the comparison '", comparison, "' in 'analyzed_data'")
+  }
+  analyzed_data <- analyzed_data[analyses_comp]
+
   #################################
   # SELECTING SIGNIFICANT PROTEINS
   #################################
-  
+
   significant_proteins <- .select_significants(DEPs_data, comparison)
-  
+
   # If there are not significant proteins
   if (nrow(significant_proteins) == 0){
     stop("There are no significant proteins in the comparison '", comparison, "'")
   }
-  
+
   ###################################
   # OBTAINING NON ANNOTATED PROTEINS
   ###################################
-  
-  annotated_proteins <- list()
+
+  annotated              <- .annotated_lists(significant_proteins, analyzed_data)
+  annotated_proteins     <- annotated$annotated
+  non_annotated_proteins <- annotated$non_annotated
+
+  ###############
+  # PROTEINS NOT ANNOTATED IN ANY ANALYSIS
+  ###############
+
+  if (length(analyzed_data) > 1){
+    shared <- Reduce(intersect, non_annotated_proteins)
+
+    if (length(shared) == 0){
+      shared <- NULL # If every ID has any annotation, shared will be null
+    }
+
+    non_annotated_proteins["shared"] <- list(shared)
+  }
+
+  # Recovering not annotated proteins information
+
+  if (length(analyzed_data) > 1){
+    not_annotated_ids <- non_annotated_proteins[["shared"]]
+  } else {
+    not_annotated_ids <- non_annotated_proteins[[1]]
+  }
+  non_annotated_df <- significant_proteins[significant_proteins$Protein.IDs %in% not_annotated_ids, ]
+
+  # Relevance of each protein, combining |logFC| and adj.P.Val
+  non_annotated_df$Relevance <- .calculate_pi_score(non_annotated_df$logFC,
+                                                    non_annotated_df$adj.P.Val)
+  # https://doi.org/10.1093/bioinformatics/btr671
+  non_annotated_df <- non_annotated_df[order(non_annotated_df$Relevance, decreasing = TRUE), ]
+  rownames(non_annotated_df) <- NULL
+
+  # The lists of annotated proteins of each analysis are kept with the table
+  attr(non_annotated_df, "annotated_proteins")     <- annotated_proteins
+  attr(non_annotated_df, "non_annotated_proteins") <- non_annotated_proteins
+  # The se_track of the ORA / GSEA analysis where the table comes from (the first analysis that has it;
+  # if none has it, the se_track received)
+  origin <- NULL
+  for (x in analyzed_data){
+    origin <- attr(x, "se_track")
+    if (!is.null(origin)) break
+  }
+  attr(non_annotated_df, "se_track") <- if (is.null(origin)) se_track else origin
+
+  ##################
+  # RETURNING RESULT
+  ##################
+
+  # The table is the result of this function (one per comparison, it is overwritten if it already exists)
+  se_metadata <- S4Vectors::metadata(se_track)
+  if (is.null(se_metadata$results)){
+    se_metadata$results <- list()
+  }
+  se_metadata$results[[paste0("relevance_", comparison)]] <- non_annotated_df
+  S4Vectors::metadata(se_track) <- se_metadata
+
+  # The step records which analyses (type of enrichment and comparison) and which proteins were used
+  se_track <- .record_step(se_track,
+                           step = paste0("computing_relevance_", comparison),
+                           from = "enrichment_analysis",
+                           params = list(score = "pi_score",
+                                         comparison = comparison,
+                                         analyses = names(analyzed_data),
+                                         n_significant = length(unique(significant_proteins$Protein.IDs)),
+                                         proteins = as.character(non_annotated_df$Protein.IDs)))
+
+  return(se_track)
+}
+
+
+#' Annotated and non annotated significant proteins of each analysis
+#'
+#' @param significant_proteins data.frame with the significant proteins (see `.select_significants()`).
+#' @param analyzed_data named list of `enrichResult` / `gseaResult` objects.
+#'
+#' @return A list with `annotated` and `non_annotated`: named lists (one element per analysis) with the `Protein.IDs`
+#'   of the significant proteins that are, or are not, in some enriched term of the analysis.
+#'
+#' @keywords internal
+
+.annotated_lists <- function(significant_proteins, analyzed_data){
+
+  annotated_proteins     <- list()
   non_annotated_proteins <- list()
-  
+
   for (analysis in names(analyzed_data)){
-    
-    annotated <- .select_annotated(analyzed_data[[analysis]])
-    keytype <- annotated$keytype
+
+    annotated       <- .select_annotated(analyzed_data[[analysis]])
+    keytype         <- annotated$keytype
     annotated_genes <- annotated$genes
-    
+
     # If there are any protein with ;
     key_list <- strsplit(as.character(significant_proteins[[keytype]]), ";", fixed = TRUE)
-    
+
     # Proteins without an identifier for this annotation (NA or empty) have no ids left
     # after cleaning, so they are not annotated and are kept
     is_annotated <- vapply(key_list,
@@ -88,64 +193,13 @@ relevance_significant_proteins <- function(DEPs_data, analyzed_data, comparison)
                              length(ids) > 0 && any(ids %in% annotated_genes)
                            },
                            logical(1))
-    
+
     # Always Protein.IDs column is returned
-    annotated_proteins[[analysis]] <- unique(significant_proteins$Protein.IDs[is_annotated])
+    annotated_proteins[[analysis]]     <- unique(significant_proteins$Protein.IDs[is_annotated])
     non_annotated_proteins[[analysis]] <- unique(significant_proteins$Protein.IDs[!is_annotated])
   }
-  
-  ###############
-  # PROTEINS NOT ANNOTATED IN ANY ANALYSIS
-  ###############
-  
-  if (length(analyzed_data) > 1){
-    shared <- Reduce(intersect, non_annotated_proteins)
-    
-    if (length(shared) == 0){
-      shared <- NULL # If every ID has any annotation, shared will be null
-    }
-    
-    non_annotated_proteins["shared"] <- list(shared)
-  }
-  
-  # Recovering not annotated proteins information
-  
-  if (length(analyzed_data) > 1){
-    not_annotated_ids <- non_annotated_proteins[["shared"]]
-  } else {
-    not_annotated_ids <- non_annotated_proteins[[1]]
-  }
-  
-  non_annotated_df <- significant_proteins[significant_proteins$Protein.IDs %in% not_annotated_ids, ]
-  
-  # Relevance of each protein, combining |logFC| and adj.P.Val
-  non_annotated_df$Relevance <- .calculate_pi_score(non_annotated_df$logFC,
-                                                    non_annotated_df$adj.P.Val)
-  # https://doi.org/10.1093/bioinformatics/btr671
-  non_annotated_df <- non_annotated_df[order(non_annotated_df$Relevance, decreasing = TRUE), ]
-  
-  ##################
-  # RETURNING RESULT
-  ##################
-  
-  se_metadata <- S4Vectors::metadata(se_track)
-  se_metadata$significant_proteins <- list(annotated_proteins = annotated_proteins,
-                                           non_annotated_proteins = non_annotated_proteins)
-  
-  # If the step already exists it is overwritten
-  if ("computing_relevance" %in% names(se_metadata$steps)){
-    se_metadata$steps[["computing_relevance"]] <- NULL
-  }
-  S4Vectors::metadata(se_track) <- se_metadata
-  
-  S4Vectors::metadata(se_track) <- add_steps(se = se_track,
-                                             step = "computing_relevance",
-                                             from = "enrichment_analysis",
-                                             params = "pi_score")
-  
-  attr(non_annotated_df, "se_track") <- se_track
-  
-  return(non_annotated_df)
+
+  list(annotated = annotated_proteins, non_annotated = non_annotated_proteins)
 }
 
 
@@ -186,45 +240,114 @@ relevance_significant_proteins <- function(DEPs_data, analyzed_data, comparison)
 }
 
 
+#' Ontology (or database) of an enrichment result
+#'
+#' @param x an `enrichResult` or `gseaResult` object.
+#'
+#' @return Character, the `@ontology` of an enrichResult or the `@setType` of a gseaResult.
+#'
+#' @keywords internal
+
+.res_ontology <- function(x){
+  if (methods::is(x, "gseaResult")) as.character(x@setType) else as.character(x@ontology)
+}
+
+
+#' Column of the table of results with the genes of each term
+#'
+#' @param x an `enrichResult` or `gseaResult` object.
+#'
+#' @return `"geneID"` for an enrichResult and `"core_enrichment"` for a gseaResult.
+#'
+#' @keywords internal
+
+.res_gene_column <- function(x){
+  if (methods::is(x, "gseaResult")) "core_enrichment" else "geneID"
+}
+
+
+#' Column of the DEPs table with the identifiers used by a functional annotation
+#'
+#' @param ontology `@ontology` of the result (see `.res_ontology()`).
+#'
+#' @return Name of the column (`EntrezID`, `Protein.IDs` or `Gene.Names`).
+#'
+#' @keywords internal
+
+.ontology_id_column <- function(ontology){
+
+  id_column <- switch(ontology,
+                      "MF" = "EntrezID",
+                      "BP" = "EntrezID",
+                      "CC" = "EntrezID",
+                      "KEGG" = "Protein.IDs",
+                      "MKEGG" = "Protein.IDs",
+                      "WikiPathways" = "EntrezID",
+                      "Pathway Commons" = "Gene.Names",
+                      NULL)
+
+  if (is.null(id_column)){
+    stop("Unknown ontology '", ontology, "': the column with its identifiers is not defined")
+  }
+
+  return(id_column)
+}
+
+
 #' Select the genes that belong to at least one enriched term
 #'
-#' @param analysed_data an `enrichResult` object.
+#' @param analysed_data an `enrichResult` (or `gseaResult`) object.
 #'
 #' @return A list with two elements: `keytype`, the name of the column of
 #'   `DEPs_data` that contains the same identifiers as the `geneID` column of
 #'   `analysed_data` (depends on its `@ontology`), and `genes`, a character vector
-#'   with the unique ids found in the `geneID` column.
+#'   with the unique ids found in the `geneID` column (`core_enrichment` for a gseaResult).
 #'
 #' @keywords internal
 
 .select_annotated <- function(analysed_data){
-  
+
   ################
   # CHECKING ARGS
   ################
-  
-  if (!methods::is(analysed_data, "enrichResult")){
-    stop("'analysed_data' must be an enrichResult object")
+
+  if (!methods::is(analysed_data, "enrichResult") && !methods::is(analysed_data, "gseaResult")){
+    stop("'analysed_data' must be an enrichResult or a gseaResult object")
   }
-  
+
   ############################
   # SELECTING ANNOTATED GENES
   ############################
-  
-  keytype <- switch(analysed_data@ontology,
-                    "MF" = "EntrezID",
-                    "BP" = "EntrezID",
-                    "CC" = "EntrezID",
-                    "KEGG" = "Protein.IDs",
-                    "MKEGG" = "Protein.IDs",
-                    "WikiPathways" = "EntrezID",
-                    "Pathway Commons" = "Gene.Names")
-  
-  gene_ids <- as.data.frame(analysed_data)$geneID
-  
+
+  keytype <- .ontology_id_column(.res_ontology(analysed_data))
+
+  gene_ids <- as.data.frame(analysed_data)[[.res_gene_column(analysed_data)]]
+
   annotated_genes <- as.character(unique(unlist(strsplit(gene_ids, "/", fixed = TRUE))))
-  
+
   return(list(keytype = keytype, genes = annotated_genes))
+}
+
+
+
+#' DEPs table stored in se_track
+#'
+#' @param se_track SummarizedExperiment with the assay "DEPs".
+#'
+#' @return data.frame with the DEPs.
+#'
+#' @keywords internal
+
+.get_DEPs <- function(se_track){
+  
+  if (!methods::is(se_track, "SummarizedExperiment")){
+    stop("'se_track' must be a SummarizedExperiment")
+  }
+  if (!("DEPs" %in% SummarizedExperiment::assayNames(se_track))){
+    stop("'se_track' has no assay named 'DEPs'")
+  }
+  
+  as.data.frame(SummarizedExperiment::assay(se_track, "DEPs"))
 }
 
 
@@ -260,173 +383,457 @@ relevance_significant_proteins <- function(DEPs_data, analyzed_data, comparison)
 }
 
 
-#' Search protein-protein interactions of no-enriched-term associated proteins
+#' Search protein-protein interactions of the most relevant proteins
 #'
-#' @param relevance_proteins data.frame with the `se_track` attribute.
-#' @param specie species of the data (e.g. "Homo sapiens").
-#' @param n_peptides number of top peptides to get the interactors.
-#' @param peptide_codes UniProt ID for peptides which should be analyzed
+#' Looks for the STRING interactors of the proteins that are not in any enriched term, starting with the most relevant ones,
+#' until `n_proteins` of them have PPIs. It only needs `se_track`. If `peptide_codes` is not given, the proteins are taken from
+#' `results[["relevance_<comparison>"]]` (it is computed if it does not exist, see [relevance_significant_proteins()]).
 #'
-#' @return A list with one element per searched protein, named with its UniProt id.
-#'   Each element is a data.frame with the interactors that are annotated in some
-#'   analysis and the enriched terms (or `NULL` if there are none). It carries the
-#'   `se_track` attribute (with `significant_proteins$interactors` 
-#'   and the step `PPIs` in metadata).
+#' A protein has PPIs if some of its interactors is in an enriched GO term of the comparison or, if none is, if some
+#' interactor is significant (Up or Down). In that case the most specific GO terms of those interactors are searched
+#' (`interactors_GO`). If fewer than `n_proteins` have PPIs, the list is completed with the most relevant ones
+#' without PPIs. With `peptide_codes`, only those proteins are searched and all of them are returned.
+#'
+#' The result of each protein is saved in `results[["<comparison>_<GeneName>"]]`. Its element `PPIs` is the table of interactors
+#' (`NULL` if there are none, the reason is in `no_PPI_reason`), and its attributes keep the rest of the STRING information
+#' (`string_id`, `PPI_criterion`, `interactors_GO`, `interactions` and `network`). GO terms, HPP information and AlphaFun
+#' are added to the same element by [protein_GO_terms()], [protein_HPP_info()] and [protein_AlphaFun()]. A step
+#' `PPIs_<comparison>_<GeneName>` records the protein, the comparison, the analyses and the parameters used.
+#'
+#' @param se_track SummarizedExperiment with the assay "DEPs", the enrichment results and `protein_annotations`.
+#' @param comparison name of the comparison.
+#' @param specie scientific name of the species (NULL as default, It is taken from the steps of `se_track`: `species_used`).
+#' @param n_proteins number of proteins that are returned (the proteins with PPIs and, if there are not enough, the most
+#'   relevant ones without PPIs).
+#' @param peptide_codes UniProt IDs (`Protein.IDs` of the DEPs) of the proteins that should be analysed. If it is
+#'   not `NULL`, only these proteins are searched (all of them are returned).
+#' @param required_score minimum combined score of STRING, from 0 to 1000.
+#' @param limit maximum number of interactors of each protein.
+#' @param network_type "functional" or "physical".
+#' @param OrgDb OrgDb package used to search the GO terms of the interactors (`NULL`, it is chosen from `specie`).
+#' @param max_candidates maximum number of proteins searched in STRING.
+#' @param max_interactors_GO maximum number of significant interactors (the ones with the highest STRING score) whose GO terms
+#'   are searched when no interactor is enriched in GO.
+#' @param verbose if `TRUE` a progress bar is shown.
+#'
+#' @return The updated `se_track`. Use [get_PPIs()] to read the results.
 #'
 #' @export
 
-protein_interactors <- function (relevance_proteins, specie, n_peptides=5, 
-                                 peptide_codes = NULL){
-  
-  ###############
+protein_interactors <- function(se_track, comparison, specie = NULL,
+                                n_proteins = 5, peptide_codes = NULL,
+                                required_score = 700, limit = 20,
+                                network_type = "functional",
+                                OrgDb = NULL,
+                                max_candidates = 50, max_interactors_GO = 10, verbose = TRUE){
+
+  ################
   # CHECKING ARGS
-  ###############
-  
-  se_track <- attr(relevance_proteins, "se_track")
-  
+  ################
+
   if (!methods::is(se_track, "SummarizedExperiment")){
-    stop("'relevance_proteins' must have an 'se_track' attribute (SummarizedExperiment)")
+    stop("'se_track' must be a SummarizedExperiment")
   }
-  
-  if (!is.data.frame(relevance_proteins) ||
-      !("Protein.IDs" %in% names(relevance_proteins))){
-    stop("'relevance_proteins' must be a data.frame with the column 'Protein.IDs'")
+
+  DEPs_data <- .get_DEPs(se_track)
+  if (!all(c("Protein.IDs", "Gene.Names", "Comparison", "logFC", "Change") %in% names(DEPs_data))){
+    stop("'DEPs' must have the columns 'Protein.IDs', 'Gene.Names', 'Comparison', 'logFC' and 'Change'")
   }
-  
-  if (!is.numeric(n_peptides) || length(n_peptides) != 1 || is.na(n_peptides) || n_peptides < 1){
-    stop("'n_peptides' must be a single positive number")
+
+  if (!is.character(comparison) || length(comparison) != 1 ||
+      !(comparison %in% DEPs_data$Comparison)){
+    stop("'comparison' must be a single name present in 'DEPs$Comparison'")
   }
-  
+
+  specie <- .species_of(se_track, specie)
+  if (is.null(specie)){
+    stop("'specie' is needed and it was not found in the steps of 'se_track'")
+  }
+
+  if (!is.numeric(n_proteins) || length(n_proteins) != 1 || is.na(n_proteins) || n_proteins < 1){
+    stop("'n_proteins' must be a single positive number")
+  }
+  if (!is.numeric(max_candidates) || length(max_candidates) != 1 || max_candidates < 1){
+    stop("'max_candidates' must be a single positive number")
+  }
+
   if (!is.null(peptide_codes) && (!is.character(peptide_codes) || anyNA(peptide_codes))){
     stop("'peptide_codes' must be NULL or a character vector without NA")
   }
-  
+
   protein_annotations <- S4Vectors::metadata(se_track)$protein_annotations
   if (is.null(protein_annotations)){
     stop("'se_track' has no 'protein_annotations' in its metadata")
   }
-  
   protein_annotations <- as.data.frame(protein_annotations)
-  
-  if (!all(c("ProteinGroups", "Gene.Names", "EntrezID") %in% names(protein_annotations))){
-    stop("'protein_annotations' must have the columns 'ProteinGroups', 'Gene.Names' and 'EntrezID'")
+  if (!all(c("Protein.IDs", "Gene.Names", "EntrezID") %in% names(protein_annotations))){
+    stop("'protein_annotations' must have the columns 'Protein.IDs', 'Gene.Names' and 'EntrezID'")
   }
-  
-  significant_metadata <- S4Vectors::metadata(se_track)$significant_proteins
-  if (is.null(significant_metadata)){
-    stop("'se_track' has no 'significant_proteins' in its metadata; run relevance_significant_proteins() first")
-  }
-  annotated_proteins <- significant_metadata$annotated_proteins
-  non_annotated_proteins <- significant_metadata$non_annotated_proteins
-  
+
+  ###################################
+  # ENRICHMENT RESULTS OF THE COMPARISON
+  ###################################
+
   # ORA / GSEA analysis results are stored on metadata$results
-  enriched_terms <- S4Vectors::metadata(se_track)$results
-  if (is.null(enriched_terms)){
+  stored <- S4Vectors::metadata(se_track)$results
+  if (is.null(stored) || length(stored) == 0){
     stop("'se_track' has no 'results' in its metadata")
   }
-  
-  # Has shared is created when there is more than one analysis
-  has_shared <- "shared" %in% names(non_annotated_proteins)
-  
-  if (has_shared){
-    not_annotated_ids <- non_annotated_proteins[["shared"]]
-  } else {
-    not_annotated_ids <- non_annotated_proteins[[1]]
+
+  is_enrich <- vapply(stored,
+                      function(x) methods::is(x, "enrichResult") || methods::is(x, "gseaResult"),
+                      logical(1))
+  enriched_terms <- stored[is_enrich]
+
+  analyses_index <- if (length(enriched_terms) > 0) parse_enrichment_names(names(enriched_terms)) else NULL
+  analyses_comp  <- if (is.null(analyses_index)) character(0) else analyses_index$name[analyses_index$comparison == comparison]
+  if (length(analyses_comp) == 0){
+    stop("There are no functional analyses (enrichResult or gseaResult) of the comparison '", comparison, "' in 'se_track'")
   }
-  
-  if (!all(relevance_proteins$Protein.IDs %in% not_annotated_ids)){
-    warning("Some proteins of 'relevance_proteins' are not in the not annotated proteins of 'se_track'")
-  }
-  
+  enriched_terms <- enriched_terms[analyses_comp]
+
+  # Proteins annotated in each analysis (the interactors are compared with the enriched terms of these analyses)
+  annotated_proteins <- .annotated_lists(.select_significants(DEPs_data, comparison), enriched_terms)$annotated
+
   ###############################
   # SELECTING PROTEINS TO SEARCH
   ###############################
-  
+
   if (is.null(peptide_codes)){
-    candidates <- head(relevance_proteins, n_peptides)
-    proteins_to_search <- unique(as.character(candidates$Protein.IDs))
+    # The relevant proteins are taken from the results, or computed if they were not
+    relevance_name <- paste0("relevance_", comparison)
+    if (is.null(stored[[relevance_name]])){
+      se_track <- relevance_significant_proteins(se_track, comparison, analyses = analyses_comp)
+    }
+    relevance_proteins <- S4Vectors::metadata(se_track)$results[[relevance_name]]
+    if (!is.data.frame(relevance_proteins) || !("Protein.IDs" %in% names(relevance_proteins))){
+      stop("The result '", relevance_name, "' of 'se_track' is not a table with the column 'Protein.IDs'")
+    }
+    proteins_to_search <- utils::head(unique(as.character(relevance_proteins$Protein.IDs)), max_candidates)
+    fill_up <- TRUE
   } else {
-    # If peptide_codes is not null, this peptides are selected (could be Protein.IDs, Gene.Names or EntrezID)
     proteins_to_search <- unique(peptide_codes)
+    fill_up <- FALSE
   }
-  
-  
+
   if (length(proteins_to_search) == 0){
-    message("There are no proteins to search")
-    return(NULL)
+    warning("There are no proteins to search in '", comparison, "'", call. = FALSE)
+    return(se_track)
   }
-  
-  ############################
-  # CONVERTING SPECIE TO TAXA
-  ############################
-  
-  # moved from search PPI to here
+
   taxa <- .get_taxa(specie)
-  
-  ############################
-  # SEARCHING THE INTERACTORS
-  ############################
-  
-  # Parameters used in the STRING search (they are saved in se_track)
-  ppi_params <- list(required_score = 700, limit = 20, network_type = "functional")
-  
-  interactors <- list()
-  string_ids <- list()
-  
+  DEPs_comp <- DEPs_data[DEPs_data$Comparison == comparison, , drop = FALSE]
+
+  ################################################
+  # SEARCHING PPIs (until n_proteins have them)
+  ################################################
+
+  # A protein has PPIs if some interactor is in an enriched GO term or, if none is, if some interactor is significant
+
+  with_ppi    <- list()       # Proteins with PPIs (some interactor in a GO enriched term or significant)
+  without_ppi <- list()       # Proteins without PPIs: protein id -> reason
+  tick <- .ppi_bar(length(proteins_to_search), verbose)
+
   for (prot in proteins_to_search){
-    #tryCatch if some protein is not recognised by STRING returns NULL
-    partners <- tryCatch(search_PPI(prot, taxa,
-                                    required_score = ppi_params$required_score,
-                                    limit = ppi_params$limit,
-                                    network_type = ppi_params$network_type),
+
+    tick(prot)
+
+    if (fill_up && length(with_ppi) >= n_proteins){
+      break
+    }
+
+    # A protein group could have several accessions (P1;P2): the first one is searched
+    accession <- trimws(strsplit(prot, ";", fixed = TRUE)[[1]][1])
+
+    partners <- tryCatch(search_PPI(accession, taxa,
+                                    required_score = required_score,
+                                    limit = limit,
+                                    network_type = network_type),
                          error = function(e){
-                           warning("No interactors obtained for '", prot, "': ",
-                                   conditionMessage(e))
+                           without_ppi[[prot]] <<- conditionMessage(e)
                            NULL
                          })
+
+    if (is.null(partners)){
+      next
+    }
+    if (nrow(partners) == 0){
+      without_ppi[[prot]] <- "STRING returned no interactors"
+      next
+    }
+
+    mapping <- attr(partners, "mapping")
+    in_data <- .symbols_in_data(unique(as.character(partners$preferredName_B)), DEPs_comp)
+
+    # Enriched terms of the interactors (all the analyses of the comparison)
+    protein_terms <- .interactors_in_terms(stats::setNames(list(partners), prot),
+                                           protein_annotations, annotated_proteins, enriched_terms)[[prot]]
+
+    # Criterion 1: some interactor is in an enriched GO term
+    go_rows <- if (is.null(protein_terms)) NULL else protein_terms[grepl("^(ORA|GSEA)_GO_", protein_terms$analysis), , drop = FALSE]
+    enriched_go <- !is.null(go_rows) && nrow(go_rows) > 0
+
+    # Criterion 2 (if there is no interactor in GO): some interactor is significant
+    significant <- in_data[in_data$In_data & in_data$Change %in% c("Up", "Down"), , drop = FALSE]
+
+    if (!enriched_go && nrow(significant) == 0){
+      without_ppi[[prot]] <- "no interactor is enriched in a GO term or significant in DEPs"
+      next
+    }
+
+    # GO terms of the significant interactors, only if no interactor is enriched in GO
+    interactors_GO <- NULL
+    if (!enriched_go){
+      significant <- significant[order(-partners$score[match(significant$Interactor, partners$preferredName_B)]), , drop = FALSE]
+      significant <- utils::head(significant, max_interactors_GO)
+      interactors_GO <- .interactors_GO_terms(significant, specie, OrgDb)
+    }
+
+    # Interactions between the protein and its interactors
+    network <- tryCatch(.string_network(c(mapping$stringId, as.character(partners$stringId_B)),
+                                        taxa, required_score, network_type),
+                        error = function(e){
+                          warning("No interactions between the interactors of '", prot, "': ",
+                                  conditionMessage(e), call. = FALSE)
+                          data.frame()
+                        })
+
+    ppi_table <- .ppi_table(prot, mapping, partners, in_data, protein_terms, interactors_GO)
+
+    with_ppi[[prot]] <- list(string_id = as.character(mapping$stringId),
+                             gene = as.character(mapping$preferredName),
+                             interactions = partners,
+                             network = network,
+                             interactors_GO = interactors_GO,
+                             PPI_criterion = if (enriched_go) "enriched_GO" else "significant_GO",
+                             interactors_table = ppi_table)
+  }
+
+  ###############################################
+  # COMPLETING WITH THE MOST RELEVANT WITHOUT PPIs
+  ###############################################
+
+  # The proteins without PPIs are in order of relevance. Only the 'n_proteins - n' first ones are kept
+  selected_without <- names(without_ppi)
+  if (fill_up){
+    selected_without <- utils::head(selected_without, max(n_proteins - length(with_ppi), 0))
+  }
+
+  if (length(with_ppi) == 0){
+    warning("No protein with PPIs was found for '", comparison, "'", call. = FALSE)
+  } else if (fill_up && length(with_ppi) < n_proteins){
+    warning("Only ", length(with_ppi), " proteins with PPIs were found for '",
+            comparison, "' (", n_proteins, " requested): the rest are the most relevant proteins without PPIs",
+            call. = FALSE)
+  }
+
+  ###################
+  # SAVING RESULTS
+  ###################
+
+  selected <- c(names(with_ppi), selected_without)
+
+  # A new automatic selection replaces the previous one
+  if (fill_up){
+    se_metadata <- S4Vectors::metadata(se_track)
+    old <- names(.selected_entries(se_track, comparison))
+    se_metadata$results[old] <- NULL
+    S4Vectors::metadata(se_track) <- se_metadata
+  }
+
+  for (prot in selected){
+
+    accession <- trimws(strsplit(prot, ";", fixed = TRUE)[[1]][1])
+    row <- DEPs_comp[DEPs_comp$Protein.IDs == prot, , drop = FALSE]
+    has_ppi <- prot %in% names(with_ppi)
+
+    gene <- if (has_ppi) with_ppi[[prot]]$gene else if (nrow(row) > 0) trimws(strsplit(as.character(row$Gene.Names[1]), ";")[[1]][1]) else NA_character_
+    key  <- .gene_key(gene, prot)
+
+    # The table of interactors is the result, the rest of the information is kept in its attributes
+    ppi_df <- NULL
+    if (has_ppi){
+      ppi_df <- with_ppi[[prot]]$interactors_table
+      attr(ppi_df, "string_id")      <- with_ppi[[prot]]$string_id
+      attr(ppi_df, "PPI_criterion")  <- with_ppi[[prot]]$PPI_criterion
+      attr(ppi_df, "interactors_GO") <- with_ppi[[prot]]$interactors_GO
+      attr(ppi_df, "interactions")   <- with_ppi[[prot]]$interactions
+      attr(ppi_df, "network")        <- with_ppi[[prot]]$network
+    }
     
-    interactors[prot] <- list(partners)
-    # STRING IDs used for this protein (NULL if STRING did not recognise it)
-    string_ids[prot] <- list(attr(partners, "mapping"))
+    se_track <- .set_protein_result(se_track, .result_name(comparison, key), field = "PPIs", value = ppi_df,
+                                    protein = prot, gene = gene, comparison = comparison)
+    se_track <- .set_protein_result(se_track, .result_name(comparison, key), field = "no_PPI_reason",
+                                    value = if (has_ppi) NULL else without_ppi[[prot]],
+                                    protein = prot, gene = gene, comparison = comparison)
+    
+    se_track <- .record_step(se_track,
+                             step = paste0("PPIs_", comparison, "_", key),
+                             from = "DEPs",
+                             params = list(protein = prot,
+                                           gene = gene,
+                                           comparison = comparison,
+                                           analyses = analyses_comp,
+                                           specie = specie,
+                                           taxa = taxa,
+                                           has_PPI = has_ppi,
+                                           PPI_criterion = if (has_ppi) with_ppi[[prot]]$PPI_criterion else NA_character_,
+                                           n_proteins = n_proteins,
+                                           peptide_codes = peptide_codes,
+                                           max_candidates = max_candidates,
+                                           required_score = required_score,
+                                           limit = limit,
+                                           network_type = network_type,
+                                           string_api_url = .string_api_url,
+                                           string_id = if (has_ppi) with_ppi[[prot]]$string_id else NA_character_,
+                                           OrgDb = OrgDb,
+                                           max_interactors_GO = max_interactors_GO))
+  }
+
+  return(se_track)
+}
+
+
+#' Progress bar of the PPIs search
+#'
+#' @param total number of ticks.
+#' @param verbose if `FALSE` nothing is shown.
+#'
+#' @return A function with one argument, the protein, that advances the bar.
+#'
+#' @keywords internal
+
+.ppi_bar <- function(total, verbose){
+
+  if (!verbose){
+    return(function(protein) invisible(NULL))
+  }
+
+  if (!requireNamespace("progress", quietly = TRUE) || !requireNamespace("crayon", quietly = TRUE)){
+    warning("Packages 'progress' and 'crayon' are needed to show the progress bar. ",
+            "Install them with: install.packages(c('progress', 'crayon'))", call. = FALSE)
+    return(function(protein) invisible(NULL))
+  }
+
+  pb <- progress::progress_bar$new(
+    format = paste0(crayon::cyan("STRING PPIs"), " [:bar] ", crayon::bold(":current/:total"), " ",
+                    crayon::silver(":protein")),
+    total = max(total, 1), width = 70, clear = FALSE)
+
+  function(protein){
+    if (!pb$finished) pb$tick(tokens = list(protein = protein))
+    invisible(NULL)
+  }
+}
+
+
+#' Look for symbols in the DEPs table of a comparison
+#'
+#' @param symbols character vector of gene symbols.
+#' @param DEPs_comp rows of the DEPs table of one comparison.
+#'
+#' @return data.frame with `Interactor`, `In_data`, `logFC` and `Change`.
+#'
+#' @keywords internal
+
+.symbols_in_data <- function(symbols, DEPs_comp){
+
+  symbols_list <- strsplit(as.character(DEPs_comp$Gene.Names), ";", fixed = TRUE)
+
+  position <- vapply(symbols,
+                     function(s){
+                       hit <- which(vapply(symbols_list, function(x) s %in% trimws(x), logical(1)))
+                       if (length(hit) == 0) NA_integer_ else hit[1]
+                     },
+                     integer(1))
+
+  data.frame(Interactor = symbols,
+             In_data = !is.na(position),
+             logFC = DEPs_comp$logFC[position],
+             Change = as.character(DEPs_comp$Change[position]),
+             EntrezID = if ("EntrezID" %in% names(DEPs_comp)) as.character(DEPs_comp$EntrezID[position]) else NA_character_,
+             stringsAsFactors = FALSE,
+             row.names = NULL)
+}
+
+
+#' Table of the interactors of one protein
+#'
+#' @param prot UniProt id (or protein group) of the searched protein.
+#' @param mapping STRING mapping of the protein (`attr(partners, "mapping")`).
+#' @param partners interactors returned by [search_PPI()].
+#' @param in_data output of `.symbols_in_data()`.
+#' @param protein_terms output of `.interactors_in_terms()` for this protein (or `NULL`).
+#' @param interactors_GO output of `.interactors_GO_terms()` (or `NULL`).
+#'
+#' @return data.frame with one row per interactor.
+#'
+#' @keywords internal
+
+.ppi_table <- function(prot, mapping, partners, in_data, protein_terms, interactors_GO = NULL){
+
+  score <- partners$score[match(in_data$Interactor, partners$preferredName_B)]
+
+  terms <- rep(NA_character_, nrow(in_data))
+  if (!is.null(protein_terms) && nrow(protein_terms) > 0){
+    collapsed <- tapply(paste0(protein_terms$Description, " (", protein_terms$ID, ")"),
+                        protein_terms$interactor,
+                        function(x) paste(unique(x), collapse = ";"))
+    terms <- as.character(collapsed[in_data$Interactor])
+  }
+
+  # Specific GO terms of the significant interactors 
+  # Only searched if no interactor is enriched in GO
+  specific_go <- rep(NA_character_, nrow(in_data))
+  if (!is.null(interactors_GO) && nrow(interactors_GO) > 0){
+    collapsed <- tapply(paste0(interactors_GO$Description, " (", interactors_GO$ID, ")"),
+                        interactors_GO$Interactor,
+                        function(x) paste(unique(x), collapse = ";"))
+    specific_go <- as.character(collapsed[in_data$Interactor])
   }
   
-  ##########################################################
-  # SEARCHING THE ENRICHED TERMS OF THE ANNOTATED INTERACTORS
-  ##########################################################
+  out <- data.frame(Protein = prot,
+                    Gene = as.character(mapping$preferredName),
+                    Interactor = in_data$Interactor,
+                    Score = score,
+                    In_data = in_data$In_data,
+                    logFC = in_data$logFC,
+                    Change = in_data$Change,
+                    Enriched_terms = terms,
+                    Specific_GO = specific_go,
+                    stringsAsFactors = FALSE,
+                    row.names = NULL)
+
+  out[order(-out$Score), , drop = FALSE]
+}
+
+
+
+#' GO terms of the significant interactors of a protein
+#'
+#' @param significant output of `.symbols_in_data()` filtered to the significant interactors.
+#' @param specie scientific name of the species.
+#' @param OrgDb OrgDb package (`NULL`, it is chosen from `specie`).
+#'
+#' @return data.frame with `Interactor`, `ONTOLOGY`, `ID`, `Description` and `n_genes` (`NULL` if there are none).
+#'
+#' @keywords internal
+
+.interactors_GO_terms <- function(significant, specie, OrgDb = NULL){
   
-  protein_terms <- .interactors_in_terms(interactors, protein_annotations,
-                                         annotated_proteins, enriched_terms)
+  terms <- lapply(seq_len(nrow(significant)), function(i){
+    go <- tryCatch(specific_GO_terms(significant$EntrezID[i], specie, OrgDb = OrgDb),
+                   error = function(e){
+                     warning("GO terms of '", significant$Interactor[i], "' could not be obtained: ",
+                             conditionMessage(e), call. = FALSE)
+                     NULL
+                   })
+    if (is.null(go) || nrow(go) == 0) return(NULL)
+    cbind(Interactor = significant$Interactor[i], go)
+  })
   
-  ###############
-  # RETURNING RESULT
-  ###############
-  
-  se_metadata <- S4Vectors::metadata(se_track)
-  se_metadata$significant_proteins$interactors <- protein_terms
-  
-  # If the step already exists it is overwritten
-  if ("PPIs" %in% names(se_metadata$steps)){
-    se_metadata$steps[["PPIs"]] <- NULL
-  }
-  S4Vectors::metadata(se_track) <- se_metadata
-  
-  S4Vectors::metadata(se_track) <- add_steps(se = se_track,
-                                             step = "PPIs",
-                                             from = "non_annotated_proteins",
-                                             params = list(specie = specie,
-                                                           taxa = taxa,
-                                                           n_peptides = n_peptides,
-                                                           peptide_codes = peptide_codes,
-                                                           proteins_searched = proteins_to_search,
-                                                           required_score = ppi_params$required_score,
-                                                           limit = ppi_params$limit,
-                                                           network_type = ppi_params$network_type,
-                                                           string_api_url = .string_api_url,
-                                                           string_ids = string_ids))
-  
-  attr(protein_terms, "se_track") <- se_track
-  
-  return(protein_terms)
+  terms <- do.call(rbind, terms)
+  if (is.null(terms)) NULL else terms
 }
 
 
@@ -457,6 +864,20 @@ protein_interactors <- function (relevance_proteins, specie, n_peptides=5,
   }
   
   specie <- trimws(specie)
+  
+  ################################################
+  # COMMON SPECIES (no internet connection needed)
+  ################################################
+  # NCBI taxonomy ids of the usual species (checked against rest.uniprot.org)
+  # UniProt is only called for the other ones
+  common_taxa <- c("homo sapiens" = 9606, "mus musculus" = 10090, "rattus norvegicus" = 10116,
+                   "bos taurus" = 9913, "sus scrofa" = 9823, "gallus gallus" = 9031,
+                   "danio rerio" = 7955, "drosophila melanogaster" = 7227,
+                   "caenorhabditis elegans" = 6239, "saccharomyces cerevisiae" = 4932,
+                   "arabidopsis thaliana" = 3702)
+  if (tolower(specie) %in% names(common_taxa)){
+    return(unname(common_taxa[tolower(specie)]))
+  }
   
   ####################################
   # SEARCHING THE TAXONOMY IN UNIPROT
@@ -507,8 +928,42 @@ protein_interactors <- function (relevance_proteins, specie, n_peptides=5,
 # STRING API URL
 ###############
 
-# Stable address of the current (2026/12/01) STRING version (https://string-db.org/api/json/version) 
+# Stable address of the current (2026/12/01) STRING version (https://string-db.org/api/json/version)
 .string_api_url <- "https://version-12-5.string-db.org/api"
+
+
+#' One call to the STRING API
+#'
+#' @param method STRING method (`get_string_ids`, `interaction_partners`, `network`...).
+#' @param params named list with the parameters of the call.
+#' @param wait seconds to wait after the call (STRING asks at least one second).
+#'
+#' @return data.frame with the TSV returned by STRING (empty if nothing was found).
+#'
+#' @keywords internal
+
+.call_string <- function(method, params, wait = 1){
+
+  url <- paste(.string_api_url, "tsv", method, sep = "/")
+
+  response <- httr::POST(url, body = params, encode = "form")
+  Sys.sleep(wait)
+
+  # STRING returns 404 when none of the identifiers can be resolved
+  if (httr::status_code(response) == 404){
+    return(data.frame())
+  }
+  if (httr::http_error(response)){
+    stop("STRING API error (", httr::status_code(response), ") in '", method, "'")
+  }
+
+  text <- httr::content(response, as = "text", encoding = "UTF-8")
+  if (!nzchar(trimws(text))){
+    return(data.frame())
+  }
+
+  utils::read.delim(text = text, quote = "", stringsAsFactors = FALSE)
+}
 
 
 #' Search the STRING interactors of one protein
@@ -528,11 +983,11 @@ protein_interactors <- function (relevance_proteins, specie, n_peptides=5,
 
 search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
                        network_type = "functional"){
-  
+
   ################
   # CHECKING ARGS
   ################
-  
+
   if (!is.character(protein) || length(protein) != 1 || is.na(protein) || protein == ""){
     stop("'protein' must be a single non-empty character")
   }
@@ -549,91 +1004,98 @@ search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
   if (!(network_type %in% c("functional", "physical"))){
     stop("'network_type' must be 'functional' or 'physical'")
   }
-  
-  #############
-  # PARAMETERS
-  #############
-  
-  caller_identity <- "PROA"
-  wait <- 1 # STRING asks to wait at least one second between calls
-  
-  ##################
-  # STRING API CALL
-  ##################
-  
-  # One POST to the STRING API, waiting afterwards
-  call_string <- function(method, params){
-    
-    url <- paste(.string_api_url, "tsv", method, sep = "/")
-    
-    response <- httr::POST(url, body = params, encode = "form")
-    Sys.sleep(wait)
-    
-    # STRING returns 404 when none of the identifiers can be resolved
-    if (httr::status_code(response) == 404){
-      return(data.frame())
-    }
-    if (httr::http_error(response)){
-      stop("STRING API error (", httr::status_code(response), ") in '", method, "'")
-    }
-    
-    text <- httr::content(response, as = "text", encoding = "UTF-8")
-    if (!nzchar(trimws(text))){
-      return(data.frame())
-    }
-    
-    utils::read.delim(text = text, quote = "", stringsAsFactors = FALSE)
-  }
-  
+
   #############
   # MAPPING ID
   #############
-  
-  mapping <- call_string("get_string_ids",
-                         list(identifiers = protein,
-                              species = taxa,
-                              echo_query = 1,
-                              caller_identity = caller_identity))
-  
+
+  mapping <- .call_string("get_string_ids",
+                          list(identifiers = protein,
+                               species = taxa,
+                               echo_query = 1,
+                               caller_identity = "PROA"))
+
   if (nrow(mapping) == 0){
     stop("The identifier could not be mapped to a STRING id")
   }
-  
+
   # Best match first
   mapping <- mapping[1, , drop = FALSE]
-  
+
   ###################
   # GETTING PARTNERS
   ###################
-  
-  protein_interactors <- call_string("interaction_partners",
-                                     list(identifiers = mapping$stringId,
-                                          species = taxa,
-                                          required_score = required_score,
-                                          limit = limit,
-                                          network_type = network_type,
-                                          caller_identity = caller_identity))
-  
-  # FIX ME: if ascore and escore are zeros, dont take in count this interactors.
-  # if the score of ascore or escore is lower than... search something to determine the threshold.
+
+  protein_interactors <- .call_string("interaction_partners",
+                                      list(identifiers = mapping$stringId,
+                                           species = taxa,
+                                           required_score = required_score,
+                                           limit = limit,
+                                           network_type = network_type,
+                                           caller_identity = "PROA"))
+
+  # FIX ME: If the score of ascore or escore is lower than... search something to determine the threshold.
 
   ###################
   # RETURNING RESULT
   ###################
-  
+
   attr(protein_interactors, "mapping") <- mapping
-  
+
   return(protein_interactors)
 }
+
+
+#' Search the interactions among a set of STRING proteins
+#'
+#' Used to draw the full network: besides the interactions of the searched protein, the
+#' interactions between its interactors are needed.
+#'
+#' @param string_ids STRING ids of the proteins.
+#' @param taxa NCBI taxonomy id of the species.
+#' @param required_score minimum combined score of STRING, from 0 to 1000.
+#' @param network_type "functional" or "physical".
+#'
+#' @return data.frame with one row per interaction (columns of the STRING `network`
+#'   method), empty if there are none.
+#'
+#' @keywords internal
+
+.string_network <- function(string_ids, taxa, required_score = 700, network_type = "functional"){
+
+  string_ids <- unique(string_ids[!is.na(string_ids) & nzchar(string_ids)])
+
+  if (length(string_ids) < 2){
+    return(data.frame())
+  }
+
+  edges <- .call_string("network",
+                        list(identifiers = paste(string_ids, collapse = "\r"),
+                             species = taxa,
+                             required_score = required_score,
+                             network_type = network_type,
+                             caller_identity = "PROA"))
+
+  if (nrow(edges) > 0){
+    # STRING gives each pair in both directions in some versions: only one is kept
+    key <- paste(pmin(edges$stringId_A, edges$stringId_B), pmax(edges$stringId_A, edges$stringId_B))
+    edges <- edges[!duplicated(key), , drop = FALSE]
+  }
+
+  return(edges)
+}
+
+
 
 #' Search the enriched terms of the interactors of each protein
 #'
 #' @param interactors named list with the STRING interactors of each searched
 #'   protein (`NULL` if none were obtained).
-#' @param protein_annotations data.frame with the columns `ProteinGroups`,
+#' @param protein_annotations data.frame with the columns `Protein.IDs`,
 #'   `Gene.Names` and `EntrezID` (`metadata(se_track)$protein_annotations`).
 #' @param annotated_proteins named list with the UniProt ids of the significant
-#'   proteins annotated in each analysis (`metadata(se_track)$significant_proteins`).
+#'   proteins annotated in each analysis (see `.annotated_lists()`).
+#'   Its names are the names of the analyses of `enriched_terms`.
 #' @param enriched_terms list with the ORA / GSEA results (`metadata(se_track)$results`).
 #'
 #' @return A named list with one element per protein of `interactors`: a data.frame
@@ -645,17 +1107,17 @@ search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
 
 .interactors_in_terms <- function(interactors, protein_annotations,
                                   annotated_proteins, enriched_terms){
-  
+
   ################
   # CHECKING ARGS
   ################
-  
+
   if (!is.list(interactors)){
     stop("'interactors' must be a list")
   }
   if (!is.data.frame(protein_annotations) ||
-      !all(c("ProteinGroups", "Gene.Names", "EntrezID") %in% names(protein_annotations))){
-    stop("'protein_annotations' must be a data.frame with the columns 'ProteinGroups', 'Gene.Names' and 'EntrezID'")
+      !all(c("Protein.IDs", "Gene.Names", "EntrezID") %in% names(protein_annotations))){
+    stop("'protein_annotations' must be a data.frame with the columns 'Protein.IDs', 'Gene.Names' and 'EntrezID'")
   }
   if (!is.list(annotated_proteins) || is.null(names(annotated_proteins))){
     stop("'annotated_proteins' must be a named list")
@@ -663,65 +1125,64 @@ search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
   if (!is.list(enriched_terms) || is.null(names(enriched_terms))){
     stop("'enriched_terms' must be a named list")
   }
-  
+
   ############################################################
   # SEARCHING THE ENRICHED TERMS OF THE ANNOTATED INTERACTORS
   ############################################################
-  
+
   # Getting mapping names
-  mapping <- data.frame(Protein.IDs = as.character(protein_annotations$ProteinGroups),
+  mapping <- data.frame(Protein.IDs = as.character(protein_annotations$Protein.IDs),
                         Gene.Names = as.character(protein_annotations$Gene.Names),
                         EntrezID = as.character(protein_annotations$EntrezID),
                         stringsAsFactors = FALSE)
   mapping <- unique(mapping)
   symbols_list <- strsplit(mapping$Gene.Names, ";", fixed = TRUE)
-  
+
   # UniProt ids annotated in each analysis
   annotated_ids_list <- lapply(annotated_proteins, function(x){
     unique(as.character(x))
   })
-  
-  # FIX ME:  manage if there are more than one enrichment analysis (ORA or GSEA, now it select the first one)
-  term_suffix <- sub("^[^_]+_", "", names(enriched_terms))
-  terms_position <- match(names(annotated_proteins), term_suffix)
-  names(terms_position) <- names(annotated_proteins)
-  
-  if (anyNA(terms_position)){
+
+  analyses <- names(annotated_proteins)[names(annotated_proteins) != "shared"]
+  missing_results <- setdiff(analyses, names(enriched_terms))
+
+  if (length(missing_results) > 0){
     warning("No result found in the results of 'se_track' for: ",
-            paste(names(annotated_proteins)[is.na(terms_position)], collapse = ", "))
+            paste(missing_results, collapse = ", "), call. = FALSE)
   }
-  
+  analyses <- setdiff(analyses, missing_results)
+
   protein_terms <- list()
-  
+
   for (prot in names(interactors)){
-    
+
     partners <- interactors[[prot]]
-    
+
     # If there are no interactors
     if (is.null(partners) || nrow(partners) == 0){
       protein_terms[prot] <- list(NULL)
       next
     }
-    
+
     # preferredName_B is the symbol (Gene.Names)
     partner_symbols <- unique(as.character(partners$preferredName_B))
-    
+
     result <- list()
-    
+
     for (symbol in partner_symbols){
-      
+
       rows <- vapply(symbols_list, function(x) symbol %in% trimws(x), logical(1))
       mapped <- mapping[rows, , drop = FALSE]
-      
+
       # If the interactor is not in protein_annotations
       if (nrow(mapped) == 0){
         next
       }
-      
+
       score <- partners$score[match(symbol, partners$preferredName_B)]
-      
-      for (analysis in names(annotated_proteins)){
-        
+
+      for (analysis in analyses){
+
         # Only interactors annotated in this analysis
         in_analysis <- vapply(strsplit(mapped$Protein.IDs, ";", fixed = TRUE),
                               function(ids) any(trimws(ids) %in% annotated_ids_list[[analysis]]),
@@ -730,14 +1191,9 @@ search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
         if (nrow(mapped_annotated) == 0){
           next
         }
-        
-        # If there is no result for this analysis (warned before)
-        if (is.na(terms_position[[analysis]])){
-          next
-        }
-        
-        terms <- .search_terms(mapped_annotated, enriched_terms[[terms_position[[analysis]]]])
-        
+
+        terms <- .search_terms(mapped_annotated, enriched_terms[[analysis]])
+
         if (nrow(terms) > 0){
           result[[length(result) + 1]] <- data.frame(interactor = symbol,
                                                      score = score,
@@ -748,22 +1204,23 @@ search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
         }
       }
     }
-    
+
     if (length(result) > 0){
       protein_terms[prot] <- list(do.call(rbind, result))
     } else {
       protein_terms[prot] <- list(NULL)
     }
   }
-  
+
   return(protein_terms)
 }
+
 
 #' Search the enriched terms that contain some of the given proteins
 #'
 #' @param mapped data.frame with the identifiers of the proteins (columns
 #'   `Protein.IDs`, `Gene.Names` and `EntrezID`).
-#' @param enriched_result an `enrichResult` object.
+#' @param enriched_result an `enrichResult` or `gseaResult` object.
 #'
 #' @return data.frame with the columns `ID`, `Description` and `p.adjust` of the
 #'   terms where at least one of the proteins appears.
@@ -771,33 +1228,93 @@ search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
 #' @keywords internal
 
 .search_terms <- function(mapped, enriched_result){
-  
+
   ########################
   # SELECTING IDENTIFIERS
   ########################
-  
+
   # Column of mapped with the same gene identifiers used by this functional annotation
-  gene_column <- switch(enriched_result@ontology,
-                        "MF" = "EntrezID",
-                        "BP" = "EntrezID",
-                        "CC" = "EntrezID",
-                        "KEGG" = "Protein.IDs",
-                        "MKEGG" = "Protein.IDs",
-                        "WikiPathways" = "EntrezID",
-                        "Pathway Commons" = "Gene.Names")
-  
+  gene_column <- .ontology_id_column(.res_ontology(enriched_result))
+
   ##################
   # SEARCHING TERMS
   ##################
-  
+
   ids <- unique(trimws(unlist(strsplit(as.character(mapped[[gene_column]]), ";", fixed = TRUE))))
   ids <- ids[!is.na(ids) & nzchar(ids)]
-  
+
   terms <- as.data.frame(enriched_result)
-  
-  in_term <- vapply(strsplit(terms$geneID, "/", fixed = TRUE),
+
+  in_term <- vapply(strsplit(terms[[.res_gene_column(enriched_result)]], "/", fixed = TRUE),
                     function(g) any(ids %in% g),
                     logical(1))
-  
-  return(terms[in_term, c("ID", "Description", "p.adjust")])
+
+  return(terms[in_term, c("ID", "Description", "p.adjust"), drop = FALSE])
+}
+
+
+
+#' PPIs saved in se_track
+#'
+#' It reads the results of the proteins saved in `metadata(se_track)$results` (elements `<comparison>_<GeneName>`) by
+#' [protein_interactors()], and adds the GO terms ([protein_GO_terms()]), the HPP information ([protein_HPP_info()]) and
+#' AlphaFun ([protein_AlphaFun()]) if they were obtained.
+#'
+#' @param se_track SummarizedExperiment where [protein_interactors()] was run.
+#' @param comparison comparison(s) to read (`NULL`, all of them).
+#'
+#' @return Named list (`PPIs_<comparison>_<UniProtID>`) with the result of each protein: `protein`, `gene`, `comparison`,
+#'   `has_PPI`, `no_PPI_reason`, `string_id`, `PPI_criterion`, `interactors_GO`, `interactors_table`, `GO_term`,
+#'   `HPP_portal_info`, `AlphaFun`, `interactions` and `network` (empty list if there are none).
+#'
+#' @export
+
+get_PPIs <- function(se_track, comparison = NULL){
+
+  if (!methods::is(se_track, "SummarizedExperiment")){
+    stop("'se_track' must be a SummarizedExperiment")
+  }
+
+  entries <- .selected_entries(se_track, NULL)
+  if (!is.null(comparison)){
+    entries <- entries[vapply(entries, function(e) as.character(e$comparison) %in% comparison, logical(1))]
+  }
+
+  # Only the proteins whose PPIs were searched
+  entries <- entries[vapply(entries, function(e) "PPIs" %in% names(e), logical(1))]
+
+  out <- list()
+  for (e in entries){
+
+    ppi     <- e$PPIs
+    has_ppi <- is.data.frame(ppi) && nrow(ppi) > 0
+    
+    interactors_table <- NULL
+    if (has_ppi){
+      interactors_table <- ppi
+      for (a in c("string_id", "PPI_criterion", "interactors_GO", "interactions", "network")){
+        attr(interactors_table, a) <- NULL
+      }
+    }
+    
+    accession <- trimws(strsplit(as.character(e$protein), ";", fixed = TRUE)[[1]][1])
+    name      <- paste0("PPIs_", e$comparison, "_", accession)
+
+    out[[name]] <- list(protein = e$protein,
+                        gene = e$gene,
+                        comparison = e$comparison,
+                        has_PPI = has_ppi,
+                        no_PPI_reason = if (has_ppi) NULL else e$no_PPI_reason,
+                        string_id = if (has_ppi) attr(ppi, "string_id") else NA_character_,
+                        PPI_criterion = if (has_ppi) attr(ppi, "PPI_criterion") else NA_character_,
+                        interactors_GO = attr(ppi, "interactors_GO"),
+                        interactors_table = interactors_table,
+                        GO_term = e$GO,
+                        HPP_portal_info = e$HPP$HPP_info,
+                        AlphaFun = e$HPP$AlphaFun,
+                        interactions = attr(ppi, "interactions"),
+                        network = attr(ppi, "network"))
+  }
+
+  out
 }
