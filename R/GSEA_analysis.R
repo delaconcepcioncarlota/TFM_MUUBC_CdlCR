@@ -249,7 +249,6 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
   # SAVING IN SE OBJECT
   #####################
   
-  # FIX ME: the keytype is set before saving, so the copy kept in the se_track has it too
   res <- .set_result_keytype(res, annot)
   
   return(.save_result(se_track, res, annot, comp, annot$onto, 
