@@ -62,11 +62,21 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
   # CHECKS
   #########
 
- if (!is.numeric(n_ppi_proteins) || length(n_ppi_proteins) != 1 || n_ppi_proteins < 1){
+  # FIX ME: comprobar cuales estan en imports y cuales en suggest, deja rlos de suggest
+  needed        <- c("rmarkdown", "knitr", "reactable", "DT", "htmltools", "zip", "enrichplot",
+                     "igraph", "ggplot2", "scales", "svglite", "httr", "jsonlite", "httr2",
+                     "progress", "crayon", "DOSE", "dplyr", "clusterProfiler", "GO.db", "AnnotationDbi",
+                     "SummarizedExperiment", "S4Vectors")
+  not_installed <- needed[!vapply(needed, requireNamespace, logical(1), quietly = TRUE)]
+  if (length(not_installed) > 0){
+    warning("Missing packages: ", paste(not_installed, collapse = ", "), call. = FALSE)
+    return(invisible(NULL))
+  }
+
+  if (!is.numeric(n_ppi_proteins) || length(n_ppi_proteins) != 1 || n_ppi_proteins < 1){
     stop("'n_ppi_proteins' must be a number greater than 0")
   }
   
-  # se_track is taken from the attribute of the ORA / GSEA objects
   if (is.null(ORA_results) && is.null(GSEA_result)){
     stop("'ORA_results' or 'GSEA_result' must be given")
   }
@@ -115,12 +125,12 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
     stop("No enrichResult or gseaResult object was found in the ORA / GSEA results")
   }
 
-  # identical() because 'comparison' can be a vector (c(C1, C2))
+  # identical() because 'comparison' can be a vector (comparison == "ALL" would give a vector in 'if')
   if (identical(comparison, "ALL")){
     comparison <- unique(DEPs_df$Comparison)
   }
 
-  # Index of the results is name, analysis (ORA / GSEA), db, ontology and comparison
+  # Index of the results: name, analysis (ORA / GSEA), db, ontology and comparison
   enr_index <- parse_enrichment_names(names(enrichment_data))
   enr_index <- enr_index[enr_index$comparison %in% comparison, , drop = FALSE]
 
@@ -138,12 +148,11 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
   # TISSUE SPECIFITY
   ###################
 
-  # Wrapped in tryCatch to not stop the zip generation. 
+  # Wrapped in tryCatch so a failure here does not stop the zip. enrichDO() belongs to DOSE and
+  # needs ENTREZ IDs (not symbols), so the EntrezID column is used. The barplot is not saved in pics yet
   tryCatch({
-    # EntrezID column is used (DOSE needs ENTREZ IDs)
     de  <- unique(unlist(strsplit(as.character(DEPs_df$EntrezID[DEPs_df$Change %in% c("Up", "Down")]), ";")))
     de  <- de[!is.na(de) & nzchar(de)]
-    # enrichDO() belongs to DOSE 
     edo <- DOSE::enrichDO(de)
 
     dplyr::mutate(edo, qscore = -log(p.adjust, base = 10)) |>
@@ -156,8 +165,8 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
   # TEMPORARY FOLDER
   ##################
 
-  # Files are built in a temporary folder and only the zip is left in export_dir.
-  # If something fails, the folder is not deleted and the plots already made are not lost -> the path is shown
+  # Everything is built in a temporary folder and only the zip is left in export_dir.
+  # If something fails, the folder is NOT deleted (the path is shown) so the plots already made are not lost
   tmp_dir    <- file.path(tempdir(), paste0("functional_analysis_", format(Sys.time(), "%Y%m%d%H%M%S")))
   pics_dir   <- file.path(tmp_dir, "pics")
   tables_dir <- file.path(tmp_dir, "tables")
@@ -227,14 +236,14 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
       }
     )
 
-    # KEGG plots update se_track. Pathway tables and record of the run. 
+    # The KEGG plots update se_track (pathway tables and record of the run)
     if (!is.null(attr(plots_nm, "se_track"))){
       se <- attr(plots_nm, "se_track")
     }
 
     all_plots[[nm]] <- plots_nm
     
-    # pathways_graphs() saves one svg per pathway (named after its ID) in the folder of the annotation.
+    # pathways_graphs() function saves one svg per pathway (named after its ID) in the folder of the annotation.
     if (is_kegg){
       kegg_res   <- as.data.frame(res)
       kegg_res   <- kegg_res[order(kegg_res$p.adjust), , drop = FALSE]
@@ -253,8 +262,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
     }
   }
 
-  plot_report <- if (length(plot_report) > 0) do.call(rbind, plot_report) 
-                 else NULL
+  plot_report <- if (length(plot_report) > 0) do.call(rbind, plot_report) else NULL
 
   if (!is.null(plot_report)){
     utils::write.table(plot_report, file.path(tables_dir, "plots_report.tsv"),
@@ -265,31 +273,33 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
   # SEARCHING PPIs
   ################
 
-  # One search per comparison. 
-  # The functions receive se and return the updated se, so the results
-  # of all the comparisons are kept in the same object (metadata$significant_proteins)
+  # One search per comparison. The functions receive se and return the updated se, so the results
+  # of all the comparisons are kept in the same object (metadata$results)
   non_annotated <- list()
   ppi_failures  <- character(0)
+
+  # Runs one function of the search; if it fails the analysis goes on and the failure is reported
+  run_step <- function(se_in, label, comp, fun, ...){
+    out <- tryCatch(fun(se_in, comparison = comp, ...),
+                    error = function(e){
+                      ppi_failures <<- c(ppi_failures, paste0(comp, " (", label, "): ", conditionMessage(e)))
+                      warning(label, " of '", comp, "' could not be obtained: ", conditionMessage(e), call. = FALSE)
+                      NULL
+                    })
+    if (is.null(out)) se_in else out
+  }
 
   for (comp in comparison){
 
     message("Searching PPIs of the comparison ", comp)
 
-    se_rel <- tryCatch(
-      relevance_significant_proteins(se, comp, analyses = names(enrichment_data)),
-      error = function(e){
-        ppi_failures <<- c(ppi_failures, paste0(comp, ": ", conditionMessage(e)))
-        warning("Relevance of the proteins of '", comp, "' could not be computed: ",
-                conditionMessage(e), call. = FALSE)
-        NULL
-      })
+    se <- run_step(se, "Relevance of the proteins", comp, relevance_significant_proteins,
+                   analyses = names(enrichment_data))
 
-    if (is.null(se_rel)){
+    rel_df <- S4Vectors::metadata(se)$results[[paste0("relevance_", comp)]]
+    if (is.null(rel_df)){
       next
     }
-    se <- se_rel
-
-    rel_df <- S4Vectors::metadata(se)$significant_proteins[[comp]]$relevance_proteins
     non_annotated[[comp]] <- rel_df
 
     utils::write.table(as.data.frame(rel_df),
@@ -297,24 +307,22 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
                                                     gsub("[^A-Za-z0-9._-]", "_", comp), ".tsv")),
                        sep = "\t", quote = FALSE, row.names = FALSE)
 
-    se_ppi <- tryCatch(
-      protein_interactors(se, comparison = comp,
-                          n_proteins = n_ppi_proteins,
-                          hpp_table = hpp_table),
-      error = function(e){
-        ppi_failures <<- c(ppi_failures, paste0(comp, ": ", conditionMessage(e)))
-        warning("PPIs of '", comp, "' could not be searched: ", conditionMessage(e), call. = FALSE)
-        NULL
-      })
+    # The proteins are the ones that protein_interactors() selects; the other functions work on the same proteins
+    se <- run_step(se, "PPIs", comp, protein_interactors, n_proteins = n_ppi_proteins)
 
-    if (!is.null(se_ppi)){
-      se <- se_ppi
+    selected <- unique(vapply(.selected_entries(se, comp), function(x) as.character(x$protein), character(1)))
+    if (length(selected) == 0){
+      next
     }
+
+    se <- run_step(se, "GO terms", comp, protein_GO_terms, peptide_codes = selected)
+    se <- run_step(se, "HPP information", comp, protein_HPP_info, peptide_codes = selected, hpp_table = hpp_table)
+    se <- run_step(se, "AlphaFun", comp, protein_AlphaFun, peptide_codes = selected, hpp_table = hpp_table)
   }
 
   ppi_results <- get_PPIs(se, comparison)
 
-  # The analysis is not stopped if there are no PPIs.
+  # If there are not PPIs, the code does not stop - the analysis finishes and the report says it.
   if (length(ppi_results) == 0){
     warning("No PPIs were obtained for any comparison",
             if (length(ppi_failures) > 0) paste0(": ", paste(ppi_failures, collapse = " | ")), call. = FALSE)
@@ -324,27 +332,37 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
   # SAVING PPI TABLES
   ####################
 
-  # Interactions downloaded from STRING and the table of each protein are saved as tsv
+  # The interactions downloaded from STRING and the table of each protein are saved as tsv
   for (nm in names(ppi_results)){
-    r    <- ppi_results[[nm]]
-    base <- file.path(tables_dir, "PPIs", gsub("[^A-Za-z0-9._-]", "_", nm))
+    r <- ppi_results[[nm]]
+
+    # One folder for each protein: <comparison>_<gene>_<UniProt id>
+    accession   <- trimws(strsplit(as.character(r$protein), ";", fixed = TRUE)[[1]][1])
+    protein_dir <- file.path(tables_dir, "PPIs",
+                             gsub("[^A-Za-z0-9._-]", "_", paste(r$comparison, r$gene, accession, sep = "_")))
+    dir.create(protein_dir, recursive = TRUE, showWarnings = FALSE)
+
+    save_tsv <- function(x, file){
+      utils::write.table(x, file.path(protein_dir, file), sep = "\t", quote = FALSE, row.names = FALSE)
+    }
 
     # Proteins without PPIs have no interactions (NULL): only their GO terms and HPP information are saved
     if (!is.null(r$interactors_table)){
-      utils::write.table(r$interactions, paste0(base, "_interactions.tsv"),
-                         sep = "\t", quote = FALSE, row.names = FALSE)
-      utils::write.table(r$network, paste0(base, "_network.tsv"),
-                         sep = "\t", quote = FALSE, row.names = FALSE)
-      utils::write.table(r$interactors_table, paste0(base, "_table.tsv"),
-                         sep = "\t", quote = FALSE, row.names = FALSE)
+      save_tsv(r$interactions, "interactions.tsv")
+      save_tsv(r$network, "network.tsv")
+      save_tsv(r$interactors_table, "interactors_table.tsv")
     }
     if (!is.null(r$GO_term)){
-      utils::write.table(r$GO_term, paste0(base, "_GO_terms.tsv"),
-                         sep = "\t", quote = FALSE, row.names = FALSE)
+      save_tsv(r$GO_term, "GO_terms.tsv")
     }
     if (!is.null(r$HPP_portal_info)){
-      utils::write.table(r$HPP_portal_info, paste0(base, "_HPP_portal_info.tsv"),
-                         sep = "\t", quote = FALSE, row.names = FALSE)
+      save_tsv(r$HPP_portal_info, "HPP_portal_info.tsv")
+    }
+    if (!is.null(r$AlphaFun) && identical(r$AlphaFun$status, "AlphaFun")){
+      af <- do.call(rbind, lapply(c("BP", "MF"), function(o) r$AlphaFun[[o]]))
+      if (!is.null(af)){
+        save_tsv(af, "AlphaFun.tsv")
+      }
     }
   }
 
@@ -377,17 +395,19 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
 
   html_file <- file.path(tmp_dir, "functional_analysis.html")
 
+  # The report reads everything it can from se_track: the plot report and the failures of the PPI search are kept in its metadata
+  se_metadata <- S4Vectors::metadata(se)
+  se_metadata["plot_report"]  <- list(plot_report)
+  se_metadata["ppi_failures"] <- list(ppi_failures)
+  S4Vectors::metadata(se) <- se_metadata
+
   rmarkdown::render(tmp_template,
                     output_file = html_file,
                     params = list(se = se,
                                   show_ora = show_ora,
                                   show_gsea = show_gsea,
                                   tracking = include_tracking,
-                                  non_annotated = non_annotated,
-                                  ppi = ppi_results,
                                   ppi_svgs = ppi_svgs,
-                                  plot_report = plot_report,
-                                  ppi_failures = ppi_failures,
                                   comparison = comparison,
                                   kegg_svgs = kegg_svgs,
                                   n_terms = n_terms),
@@ -399,8 +419,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
   # ZIPPING
   ###############
 
-  # zip contains functional_analysis.html, the pics/ folder (one subfolder per annotation and PPIs)
-  # and the tables/ folder
+  # zip contains functional_analysis.html, the pics/ (one subfolder per annotation and PPIs) and the tables/ folders
   dir.create(export_dir, showWarnings = FALSE, recursive = TRUE)
   zip_file <- file.path(normalizePath(export_dir), "functional_analysis.zip")
 
