@@ -1,0 +1,20 @@
+---
+title: "An introduction to PROA"
+author: "Carlota de la Concepción"
+package: PROA
+output:
+  BiocStyle::html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+vignette: >
+  %\VignetteIndexEntry{An introduction to PROA}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", crop = NULL)
+# have_highcharter and prepare_vignette_highchart()
+source("highcharts-setup.R")
+```
