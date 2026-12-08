@@ -6,11 +6,7 @@ params:
   show_ora: FALSE
   show_gsea: FALSE
   tracking: FALSE
-  non_annotated: NULL
-  ppi: NULL
   ppi_svgs: NULL
-  plot_report: NULL
-  ppi_failures: NULL
   comparison: NULL
   kegg_svgs: NULL
   n_terms: 10
@@ -69,7 +65,7 @@ use_ortholog <- length(orth_species) > 0
 # raw_data has one row per protein group and comparison (the same protein appears once for each comparison),
 # so the unique protein groups are counted, not the rows. The column is 'ProteinGroups' in the Spectronaut data
 
-# If another loading function names this column differently, add its name to 'raw_id_cols'
+# FIX ME: If another loading function names this column differently, i have to add te name below
 raw_id_cols <- c("ProteinGroups", "Protein.Group", "Protein.Groups", "Protein.IDs", "Group")
 raw_col     <- intersect(raw_id_cols, names(meta$raw_data))[1]
 n_raw <- if (is.data.frame(meta$raw_data) && !is.na(raw_col)){
@@ -91,6 +87,18 @@ kegg_idx <- enr_index[enr_index$name %in% names(params$kegg_svgs), , drop = FALS
 # Heading of level 'lvl'
 h <- function(txt, lvl) cat("\n\n", strrep("#", lvl), " ", txt, "\n\n", sep = "")
 
+# Collapsible block: the title is always shown and the content (expr) can be folded and unfolded
+fold <- function(title, expr, open = TRUE){
+  cat("\n\n<details", if (open) " open", "><summary><strong>", title, "</strong></summary>\n\n", sep = "")
+  force(expr)
+  cat("\n\n</details>\n\n")
+}
+
+# Small figure (svg / png) embedded in the html
+small_img <- function(file, width = "60%"){
+  cat("\n\n<img src='", knitr::image_uri(file), "' style='max-width:", width, ";'/>\n\n", sep = "")
+}
+
 # Prints the svg of the most significant pathway (or module) of each result of one db, embedded in the html
 kegg_svg_block <- function(db){
   rows <- kegg_idx[kegg_idx$db == db, , drop = FALSE]
@@ -107,8 +115,7 @@ kegg_svg_block <- function(db){
     desc <- res$Description[gsub("[^A-Za-z0-9_.-]", "_", res$ID) == id]
     desc <- if (length(desc) > 0) paste0(" - ", desc[1]) else ""
 
-    cat("\n\n**", rows$comparison[i], ": ", id, desc, "**\n\n", sep = "")
-    cat("<img src='", knitr::image_uri(svg), "' style='max-width:100%;'/>\n\n", sep = "")
+    fold(paste0(rows$comparison[i], ": ", id, desc), small_img(svg, "70%"))
   }
 }
 
@@ -144,11 +151,9 @@ results_table <- function(db){
     long   <- intersect(c("geneID", "core_enrichment", "Description"), names(d))
     cols   <- c(cols, stats::setNames(lapply(long, function(x) reactable::colDef(minWidth = 300)), long))
 
-    cat("\n\n<details open><summary><strong>", db, " report",
-        if (length(analyses) > 1) paste0(" (", a, ")"), "</strong></summary>\n\n", sep = "")
-    print(htmltools::tagList(reactable::reactable(
-      d, filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE, columns = cols)))
-    cat("\n\n</details>\n\n")
+    fold(paste0(db, " report", if (length(analyses) > 1) paste0(" (", a, ")")),
+         print(htmltools::tagList(reactable::reactable(
+           d, filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE, columns = cols))))
   }
 }
 
@@ -173,23 +178,49 @@ go_barplot <- function(n_terms){
         d$significance <- -log10(d$p.adjust)
         d$Description <- factor(d$Description, levels = rev(unique(d$Description)))
 
-        p <- ggplot2::ggplot(d, ggplot2::aes(x = .data$value, y = .data$Description, fill = .data$significance)) +
-          ggplot2::geom_col() +
-          ggplot2::scale_fill_gradient(low = pal[[o]][1], high = pal[[o]][2], name = "-log10(p.adjust)") +
-          ggplot2::scale_y_discrete(labels = function(x) ifelse(nchar(x) > 55, paste0(substr(x, 1, 52), "..."), x)) +
-          ggplot2::labs(x = if ("Count" %in% names(d)) "Count" else "Set size", y = NULL,
-                        title = paste0(names_onto[[o]], " (", o, ")")) +
-          ggplot2::theme_bw()
-        print(p)
+        xlab <- if ("Count" %in% names(d)) "Count" else "Set size"
+        ttl  <- paste0(names_onto[[o]], " (", o, ")")
+
+        if (requireNamespace("highcharter", quietly = TRUE)){
+          # Interactive: the tooltip shows the term, its ID, the count and the adjusted p-value
+          rng <- range(d$significance)
+          pts <- lapply(seq_len(nrow(d)), function(i) list(
+            name = as.character(d$Description[i]), y = d$value[i], colorValue = d$significance[i],
+            id = d$ID[i], padj = signif(d$p.adjust[i], 3), ratio = if ("GeneRatio" %in% names(d)) d$GeneRatio[i] else ""))
+          hc <- highcharter::highchart()
+          hc <- highcharter::hc_chart(hc, type = "bar", height = 26 * nrow(d) + 150)
+          hc <- highcharter::hc_title(hc, text = ttl, style = list(fontSize = "14px"))
+          hc <- highcharter::hc_xAxis(hc, type = "category", labels = list(style = list(fontSize = "11px")))
+          hc <- highcharter::hc_yAxis(hc, title = list(text = xlab))
+          # The colour of each bar is the -log10(p.adjust): the legend is the colour bar of the colour axis
+          hc <- highcharter::hc_colorAxis(hc, min = rng[1], max = max(rng[2], rng[1] + 1e-6),
+                                          minColor = pal[[o]][1], maxColor = pal[[o]][2])
+          hc <- highcharter::hc_legend(hc, enabled = TRUE, layout = "horizontal", align = "center",
+                                       verticalAlign = "bottom", symbolWidth = 260,
+                                       title = list(text = "-log10(p.adjust)"))
+          hc <- highcharter::hc_add_series(hc, data = pts, name = ttl, colorKey = "colorValue", showInLegend = TRUE)
+          hc <- highcharter::hc_tooltip(hc, useHTML = TRUE, headerFormat = "",
+                  pointFormat = paste0("<b>{point.name}</b><br/>ID: {point.id}<br/>", xlab, ": <b>{point.y}</b><br/>",
+                                       "GeneRatio: {point.ratio}<br/>p.adjust: <b>{point.padj}</b>"))
+          print(htmltools::tagList(htmltools::div(style = "max-width:760px;", hc)))
+        } else {
+          p <- ggplot2::ggplot(d, ggplot2::aes(x = .data$value, y = .data$Description, fill = .data$significance)) +
+            ggplot2::geom_col() +
+            ggplot2::scale_fill_gradient(low = pal[[o]][1], high = pal[[o]][2], name = "-log10(p.adjust)") +
+            ggplot2::scale_y_discrete(labels = function(x) ifelse(nchar(x) > 55, paste0(substr(x, 1, 52), "..."), x)) +
+            ggplot2::labs(x = xlab, y = NULL, title = ttl) +
+            ggplot2::theme_bw()
+          print(p)
+        }
       }
     }
   }
 }
 
 # Prints the tables of one db: [analysis] > [ontology if GO] > comparison
-section <- function(db){
+section <- function(db, title = TRUE){
   rows <- enr_index[enr_index$db == db, ]
-  h(paste(db, "Enrichment"), 2)
+  if (title) h(paste(db, "Enrichment"), 2)
 
   for (a in unique(rows$analysis)){
     lvl <- 3
@@ -204,19 +235,74 @@ section <- function(db){
 
       for (i in seq_len(nrow(rr))){
         h(rr$comparison[i], lvl_o)
-        print(htmltools::tagList(
-          PROA::enrichment_widget(get_res(a, rr$name[i]),
-                                  element_id = paste0("tbl_", make.names(rr$name[i])))
-        ))
+        # FIX ME: probar tambien con enrichment_widget
+        fold("Table", print(htmltools::tagList(
+          PROA::enrichment_reactable(get_res(a, rr$name[i]),
+                                     element_id = paste0("tbl_", make.names(rr$name[i])))
+        )))
       }
     }
   }
 }
 ```
 
+```{r widget-dependencies, results='asis'}
+# The tables and charts are printed from loops (results = 'asis'), where knitr does not collect the JavaScript of the
+# widgets. Printing them once here, as the value of a normal chunk, adds their dependencies to the html (hidden)
+deps_widgets <- list(reactable::reactable(data.frame(x = 1)), DT::datatable(data.frame(x = 1)))
+if (requireNamespace("highcharter", quietly = TRUE)){
+  deps_widgets <- c(deps_widgets, list(highcharter::highchart()))
+}
+htmltools::tagList(htmltools::div(style = "display:none;", do.call(htmltools::tagList, deps_widgets)))
+```
+
 # Introduction
 
+There were `r n_raw` unique proteins and `r n_raw - n_DEPs` proteins were discarded.
+
+<!-- FIX ME: sentence added by me, check the wording -->
 Of the `r n_DEPs` proteins analysed, `r n_diff` were differential (Up or Down).
+
+```{r deps-table, results='asis', eval = exists("deps_df")}
+# Interactive table with the DEPs of the comparisons shown
+d <- deps_df
+if (!is.null(params$comparison) && "Comparison" %in% names(d)){
+  d <- d[d$Comparison %in% params$comparison, , drop = FALSE]
+}
+cols <- intersect(c("Protein.IDs", "Gene.Names", "ProteinDescriptions", "Comparison", "logFC", "P.Value",
+                    "adj.P.Val", "Change"), names(d))
+fold("Differentially expressed proteins (DEPs)", print(htmltools::tagList(reactable::reactable(
+  d[, cols, drop = FALSE], filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
+  columns = list(logFC = reactable::colDef(format = reactable::colFormat(digits = 3)),
+                 P.Value = reactable::colDef(format = reactable::colFormat(digits = 4)),
+                 adj.P.Val = reactable::colDef(format = reactable::colFormat(digits = 4)))))), open = FALSE)
+```
+
+```{r volcano, results='asis', eval = exists("deps_df") && requireNamespace("highcharter", quietly = TRUE) && requireNamespace("NADIA", quietly = TRUE)}
+# Interactive volcano plot of NADIA (one per comparison)
+volcano_fun <- tryCatch(utils::getFromNamespace("volcano_highchart_list", "NADIA"), error = function(e) NULL)
+need <- c("logFC", "Comparison", "Protein.IDs", "Gene.Names", "adj.P.Val")
+
+if (is.null(volcano_fun) || !all(need %in% names(deps_df))){
+  cat("<div class='alert alert-warning'>The volcano plot could not be drawn (NADIA::volcano_highchart_list() or the columns ",
+      paste(need, collapse = ", "), " are not available).</div>\n")
+} else {
+  sig       <- deps_df[deps_df$Change %in% c("Up", "Down"), , drop = FALSE]
+  lfc_limit <- if (nrow(sig) > 0) max(min(abs(sig$logFC)) - 1e-9, 0) else 0
+  alpha     <- if (nrow(sig) > 0 && any(sig$adj.P.Val >= 0.05)) max(sig$adj.P.Val) * (1 + 1e-9) else 0.05
+
+  volcanoes <- tryCatch(volcano_fun(deps_df, comparisons = params$comparison, lfc_thr = lfc_limit, alpha = alpha,
+                                    p_col = "adj.P.Val", show_top_genes = 5),
+                        error = function(e){
+                          cat("<div class='alert alert-warning'>The volcano plot could not be drawn: ", conditionMessage(e), "</div>\n")
+                          list()
+                        })
+  for (cmp in names(volcanoes)){
+    fold(paste("Volcano plot:", cmp),
+         print(htmltools::tagList(htmltools::div(style = "max-width:760px;", volcanoes[[cmp]]))))
+  }
+}
+```
 
 ```{r ortholog-callout, results='asis', eval = use_ortholog}
 print(htmltools::div(
@@ -233,11 +319,12 @@ print(htmltools::div(
 cat("\n\n# Enrichment analysis\n\n")
 ```
 
-```{r go-section, results='asis', eval = "GO" %in% enr_index$db, fig.width = 9, fig.height = 4.5}
-section("GO")
-
+```{r go-section, results='asis', eval = "GO" %in% enr_index$db, fig.width = 6.5, fig.height = 3.5, out.width = '70%'}
+h("GO Enrichment", 2)
 h("GO barplot", 3)
 go_barplot(params$n_terms)
+
+section("GO", title = FALSE)
 ```
 
 ```{r kegg-section, results='asis', eval = "KEGG" %in% enr_index$db}
@@ -246,7 +333,7 @@ results_table("KEGG")
 ```
 
 ```{r kegg-svg, results='asis', eval = "KEGG" %in% kegg_idx$db}
-# Only the most significant pathway of each KEGG result is shown.
+# Only the most significant pathway of each KEGG result is shown, although more (n_terms) are saved in pics/
 kegg_svg_block("KEGG")
 
 # FIX ME: relevant grouped proteins (functionally activated/inhibited)
@@ -278,7 +365,7 @@ section("PC")
 # plot_report comes from plot_all_enrichment, one row per plot and annotation.
 # If it cannot be generated because of the nature of the data it will appear as not_applicable
 # If the fail is real, an error will appear or a missing_package message
-rep_df <- params$plot_report
+rep_df <- meta$plot_report
 
 if (is.null(rep_df) || nrow(rep_df) == 0){
   cat("<div class='alert alert-warning'>No information about the plots is available.</div>\n")
@@ -306,7 +393,10 @@ if (is.null(rep_df) || nrow(rep_df) == 0){
 ```{r not-associated, results='asis'}
 # non_annotated is a named list with the significant proteins that are not
 # in any enriched term, ordered by relevance (|logFC| * -log10(adj.P.Val))
-na_list <- params$non_annotated
+# They are read from the results of se_track (relevance_<comparison>)
+na_list <- results[grepl("^relevance_", names(results))]
+names(na_list) <- sub("^relevance_", "", names(na_list))
+if (!is.null(params$comparison)) na_list <- na_list[names(na_list) %in% params$comparison]
 
 if (length(na_list) == 0){
   cat("<div class='alert alert-warning'>There are no significant proteins without enriched terms.</div>\n")
@@ -335,18 +425,20 @@ for (cmp in names(na_list)){
 # ppi is a named list PPIs_<comparison>_<UniProtID>. Each element has:
 #   *interactors_table (NULL if the protein has no PPIs),
 #   *GO_term and 
-#   *HPP_portal_info (PE and FE, only for human)
+#   *HPP_portal_info (PE and FE, only for human) and
+#   *AlphaFun (only for human)
 # ppi_svgs is named vector with the path of the svg of each one with PPIs.
-ppi      <- params$ppi
+ppi      <- PROA::get_PPIs(se, params$comparison)
+ppi_failures <- meta$ppi_failures
 ppi_svgs <- params$ppi_svgs
 
 if (length(ppi) == 0){
   cat("<div class='alert alert-warning'><strong>No PPIs were obtained.</strong> No protein could be analysed",
-      if (length(params$ppi_failures) > 0) " for these reasons:" 
+      if (length(ppi_failures) > 0) " for these reasons:" 
       else ": there are no significant proteins without enriched terms.",
       "</div>\n")
-  if (length(params$ppi_failures) > 0){
-    cat(paste0("<ul>", paste0("<li>", htmltools::htmlEscape(params$ppi_failures), "</li>", collapse = ""), "</ul>\n"))
+  if (length(ppi_failures) > 0){
+    cat(paste0("<ul>", paste0("<li>", htmltools::htmlEscape(ppi_failures), "</li>", collapse = ""), "</ul>\n"))
   }
 } else if (!any(vapply(ppi, function(x) isTRUE(x$has_PPI), logical(1)))){
   cat("<div class='alert alert-warning'><strong>No protein has PPIs</strong> with enriched or significant interactors in the DEPs. ",
@@ -403,7 +495,7 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
       # Network
       svg <- if (nm %in% names(ppi_svgs)) ppi_svgs[[nm]] else NA_character_
       if (!is.na(svg) && file.exists(svg)){
-        cat("\n\n<img src='", knitr::image_uri(svg), "' style='max-width:100%;'/>\n\n", sep = "")
+        small_img(svg, "70%")
       } else {
         cat("<div class='alert alert-warning'>The network of this protein could not be drawn.</div>\n")
       }
@@ -421,6 +513,22 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
     if (!is.null(r$GO_term) && nrow(r$GO_term) > 0){
       cat("\n\n**Least general GO term of each subontology (BP, MF, CC)**\n\n")
       tbl(r$GO_term)
+    }
+
+    # AlphaFun (only if the FE of the HPP Portal says the protein needs it)
+    if (!is.null(r$AlphaFun)){
+      cat("\n\n**AlphaFun**\n\n")
+      if (identical(r$AlphaFun$status, "AlphaFun")){
+        af <- do.call(rbind, lapply(c("BP", "MF"), function(o) r$AlphaFun[[o]]))
+        if (!is.null(af)){
+          tbl(af)
+        } else {
+          cat("<div class='alert alert-info'>The protein is not in the AlphaFun BP or MF tables.</div>\n")
+        }
+        cat("<p>AlphaFun name (CC table): ", if (is.na(r$AlphaFun$CC)) "not listed" else r$AlphaFun$CC, ".</p>\n", sep = "")
+      } else {
+        cat("<div class='alert alert-info'>AlphaFun not computed (", r$AlphaFun$reason, ").</div>\n", sep = "")
+      }
     }
   }
 }
