@@ -1,0 +1,603 @@
+#' plotting_results.R
+#'
+#' plotting all clusterProfiler enrichplot plots
+#'
+#' @param res object from GSEA or ORA analysis
+#' @param logFC named numeric vector use to colour genes
+#' @param n_terms number of terms to show in each plot
+#' @param n_sets number of gene sets for gsea
+#' @param dir directory to save the plots as png (NULL as default, not saved)
+#' @param plots to select some plots (FALSE as default, generates every plot available for the result). 
+#' To choose plots they should be given in a vector(c("dotplot", "cnetplot")).
+#' Plots available:
+#' 
+#' common (plots that work for both ORA and GSEA):
+#' \itemize{
+#'   \item 'dotplot'
+#'   \item 'manhattanplot'
+#'   \item 'upsetplot' (needs ggupset)
+#'   \item 'cnetplot'
+#'   \item 'cnetplot_edges'
+#'   \item 'heatplot'
+#'   \item 'emapplot'
+#'   \item 'emapplot_group'
+#'   \item 'treeplot'
+#'   \item 'ssplot'
+#' }
+#' 
+#' ORA:
+#' \itemize{
+#'   \item 'dotplot_ratio'
+#'   \item 'barplot'
+#'   \item 'volplot'
+#'   \item 'goplot' (only for GO results, ontology BP, MF or CC; needs ggarchery)
+#' }
+#' 
+#' GSEA:
+#' \itemize{
+#'   \item 'ridgeplot' (needs ggridges)
+#'   \item 'gseaplot'
+#'   \item 'gseaplot2'
+#'   \item 'gseaplot2_multi'
+#'   \item 'gsearank'
+#'   \item 'hplot'
+#'   \item 'barplot_nes'
+#' }
+#' 
+#' \itemize{
+#'   \item 'kegg_pathways' (KEGG results only; needs 'se_track' and 'logFC'):
+#'   the 'n_terms' most significant pathways or modules (KEGG IDs like 'hsa04110' or
+#'   'M00002') drawn as networks coloured by logFC, saved
+#'   as SVG in 'dir' (see \code{pathways_graphs()}). It is only generated when it is
+#'   requested in 'plots' or when 'plots' is FALSE and 'se_track' is given.
+#' }
+#' 
+#' To see more details about the plots: \url{https://yulab-smu.top/biomedical-knowledge-mining-book/04-visualization.html}
+#' 
+#' @param palette colour palette applied to all the plots (NULL as default, the enrichplot colours are kept).
+#' It can be a vector of at least two colours (c('#e06663', '#327eba')) or the name of a palette:
+#' a RColorBrewer palette ('Blues', 'RdBu') or a grDevices::hcl.colors palette ('viridis', 'plasma').
+#' In the plots coloured by p.adjust the first colour is for the smallest p.adjust and the last colour for the largest one.
+#' In the plots coloured by logFC or NES the first colour is for the lowest values and the last colour for the highest ones.
+#' In 'gseaplot2' and 'gseaplot2_multi' the colours are used for the running score lines (one colour per gene set).
+#' 'upsetplot', 'gseaplot' and 'gsearank' do not use the palette.
+#' If the palette cannot be applied to a plot, a warning is given and the plot keeps its default colours.
+#' 
+#' @param se_track SummarizedExperiment needed for 'kegg_pathways' (NULL as default). Its
+#' metadata must have 'protein_annotations' (Protein.IDs, Gene.Names, EntrezID...) and may have the
+#' pathway tables stored with kegg_pathway_db(..., se = se_track); the missing ones are downloaded
+#' and stored in the se_track that is returned (see 'return').
+#' 
+#' @param comparison name of the comparison (NULL as default). It names the record of the
+#' 'kegg_pathways' run in se_track (see \code{pathways_graphs()}).
+#' 
+#' @param label name shown in the messages and warnings (e.g. the name of the analysis), to know which
+#' result a plot belongs to (NULL as default).
+#' 
+#' @return named list with the plots that could be generated. If 'kegg_pathways' was generated, the
+#' attribute 'se_track' has the updated se_track (with the pathway tables and the record of the run):
+#' keep it with \code{se_track <- attr(result, "se_track")}. The attribute 'plot_status' is a data.frame
+#' with one row per plot requested ('plot', 'status' and 'reason'). 'status' is "ok", "not_applicable"
+#' (the plot cannot be generated because of the nature of the data), "missing_package" or "error".
+#'
+#' @export
+
+plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
+                                dir = NULL, plots = FALSE, palette = NULL,
+                                se_track = NULL, comparison = NULL, label = NULL){
+  
+  #########
+  # CHECKS
+  #########
+  
+  is_ora  <- methods::is(res, "enrichResult")
+  is_gsea <- methods::is(res, "gseaResult")
+  
+  if (!is_ora && !is_gsea){
+    stop("'res' must be an 'enrichResult' or a 'gseaResult' object, but it is: ",
+         paste(class(res), collapse = ", "))
+  }
+  
+  df <- as.data.frame(res)
+  
+  if (nrow(df) == 0){
+    stop("'res' has no enriched terms: nothing to plot")
+  }
+  
+  if (!is.null(logFC) && (!is.numeric(logFC) || is.null(names(logFC)))){
+    stop("'logFC' must be a named numeric vector")
+  }
+  
+  if (!is.numeric(n_terms) || length(n_terms) != 1 || n_terms < 1){
+    stop("'n_terms' must be a number greater than 0")
+  }
+  
+  if (!is.numeric(n_sets) || length(n_sets) != 1 || n_sets < 1){
+    stop("'n_sets' must be a number greater than 0")
+  }
+  
+  if (!is.null(dir) && !dir.exists(dir)){
+    dir.create(dir, recursive = TRUE)
+  }
+  
+  # Text used to say which result a message belongs to
+  tag <- if (is.null(label)) "" else paste0("[", label, "] ")
+  
+  # Plots available for each type of result
+  available_plots <- if (is_ora){
+    c("dotplot", "dotplot_ratio", "manhattanplot", "upsetplot", "cnetplot",
+      "cnetplot_edges", "emapplot", "emapplot_group", "treeplot", "barplot",
+      "heatplot", "ssplot", "volplot", "goplot", "kegg_pathways")
+  } else {
+    c("dotplot", "manhattanplot", "upsetplot", "cnetplot", "cnetplot_edges",
+      "emapplot", "emapplot_group", "treeplot", "ridgeplot", "gseaplot",
+      "gseaplot2", "gseaplot2_multi", "gsearank", "hplot", "heatplot",
+      "barplot_nes", "ssplot", "kegg_pathways")
+  }
+  
+  # kegg_pathways needs se_track (protein annotations and, if stored, the pathway tables)
+  kegg_inputs <- !is.null(se_track)
+  se_out <- NULL
+  
+  if (isFALSE(plots)){
+    selected <- available_plots
+    if (!kegg_inputs) selected <- setdiff(selected, "kegg_pathways")
+  } else {
+    if (!is.character(plots)){
+      stop("'plots' must be FALSE (all the plots) or a character vector")
+    }
+    unknown <- setdiff(plots, available_plots)
+    if (length(unknown) > 0){
+      stop("Plot(s) not available for this result: ", paste(unknown, collapse = ", "),
+           ". Available: ", paste(available_plots, collapse = ", "))
+    }
+    selected <- plots
+    if ("kegg_pathways" %in% selected && !kegg_inputs){
+      stop("'kegg_pathways' needs 'se_track'")
+    }
+  }
+  
+  old_opts <- options(rlang_interactive = FALSE)
+  on.exit(options(old_opts), add = TRUE)
+  
+  # Packages needed by some plots (checked now, to say it clearly)
+  needed_pkgs  <- c(upsetplot = "ggupset", ridgeplot = "ggridges", goplot = "ggarchery")
+  needed_pkgs  <- needed_pkgs[names(needed_pkgs) %in% selected]
+  missing_pkgs <- needed_pkgs[!vapply(needed_pkgs, requireNamespace, logical(1), quietly = TRUE)]
+  if (length(missing_pkgs) > 0){
+    warning(tag, "Missing package(s) for ", paste(names(missing_pkgs), collapse = ", "), ": ",
+            paste(missing_pkgs, collapse = ", "), ". Install them with BiocManager::install(c(",
+            paste0("\"", missing_pkgs, "\"", collapse = ", "), ")). Those plots will be skipped.",
+            call. = FALSE)
+  }
+  
+  # The colour is lost if the IDs of the result and of logFC do not match
+  if (!is.null(logFC) && is_ora && "geneID" %in% colnames(df)){
+    genes_res <- unique(unlist(strsplit(df$geneID, "/")))
+    overlap   <- mean(genes_res %in% names(logFC))
+    if (overlap < 0.5){
+      warning(tag, "Only ", round(100 * overlap, 1), "% of the genes of 'res' are in ",
+              "names(logFC): check that both use the same IDs", call. = FALSE)
+    }
+  }
+  
+  ##########
+  # PALETTE
+  ##########
+  
+  palette_cols <- NULL
+  
+  if (!is.null(palette)){
+    
+    if (!is.character(palette) || anyNA(palette)){
+      stop("'palette' must be NULL, a palette name or a vector of colours")
+    }
+    
+    if (length(palette) == 1){
+      
+      # A single value must be the name of a palette
+      brewer_info <- NULL
+      if (requireNamespace("RColorBrewer", quietly = TRUE)){
+        brewer_info <- RColorBrewer::brewer.pal.info
+      }
+      hcl_names <- grDevices::hcl.pals()
+      
+      if (!is.null(brewer_info) && palette %in% rownames(brewer_info)){
+        if (brewer_info[palette, "category"] == "qual"){
+          warning("'", palette, "' is a qualitative palette: it is not ideal for ",
+                  "continuous colour scales", call. = FALSE)
+        }
+        palette_cols <- RColorBrewer::brewer.pal(brewer_info[palette, "maxcolors"], palette)
+      } else if (tolower(palette) %in% tolower(hcl_names)){
+        hcl_name     <- hcl_names[tolower(hcl_names) == tolower(palette)][1]
+        palette_cols <- grDevices::hcl.colors(9, hcl_name)
+      } else {
+        stop("'palette' has only one value and it is not the name of a palette (RColorBrewer ",
+             "or grDevices::hcl.pals()): ", palette, ". To give colours use a vector ",
+             "with at least two colours")
+      }
+      
+    } else {
+      
+      valid <- vapply(palette, function(x){
+        !inherits(try(grDevices::col2rgb(x), silent = TRUE), "try-error")
+      }, logical(1))
+      if (!all(valid)){
+        stop("'palette' has invalid colours: ", paste(palette[!valid], collapse = ", "))
+      }
+      palette_cols <- palette
+    }
+    
+    # enrichplot function used to colour the plots
+    if (!("set_enrichplot_color" %in% getNamespaceExports("enrichplot"))){
+      warning("enrichplot::set_enrichplot_color() is not available in this version of ",
+              "enrichplot: 'palette' is ignored", call. = FALSE)
+      palette_cols <- NULL
+    }
+  }
+  
+  ###############
+  # MANAGE PLOTS
+  ###############
+  
+  plot_list <- list()    # plots that worked (the name `plots` is the argument)
+  failed    <- character(0)
+  
+  # Status of every plot requested: ok / not_applicable / missing_package / error
+  plot_status <- data.frame(plot = character(), status = character(), reason = character(),
+                            stringsAsFactors = FALSE)
+  set_status <- function(name, status, reason = ""){
+    plot_status[nrow(plot_status) + 1, ] <<- list(name, status, reason)
+    invisible(NULL)
+  }
+  
+  # FIX ME for 20261209: un plot "no aplicable" es uno que no se puede dibujar por cómo son los datos (por ejemplo, muy pocos términos
+  # enriquecidos, o términos con el mismo nombre), y no por un fallo del código ni por falta de un paquete. Se reconoce
+  # porque el texto del error contiene alguno de estos patrones; si no contiene ninguno, se cuenta como "error".
+  # Los últimos cuatro patrones se han añadido a partir de los fallos de MKEGG (treeplot con 2 términos) y de
+  # Pathway Commons (términos repetidos como "Glycolysis"). Se pueden cambiar sin tocar el código con
+  # options(PROA.not_applicable_patterns = c("...", "...")); para ver los mensajes reales usa collect_plot_failures()
+  # (dev_refine_not_applicable.R)
+  not_applicable_patterns <- getOption("PROA.not_applicable_patterns",
+                                       c("no (enriched )?term", "no gene", "not enough", "at least",
+                                         "only one", "only 1", "too few", "empty", "zero",
+                                         "no (significant|enriched)", "subscript out of bounds",
+                                         "must have .* (two|2) ", "number of (nodes|terms|categories)",
+                                         "no edges", "cannot be (drawn|computed) with",
+                                         "must be between 1 and",
+                                         "non-unique value when setting 'row.names'",
+                                         "row.names. duplicados",
+                                         "Length of new attribute value"))
+  classify_failure <- function(msg){
+    if (length(not_applicable_patterns) > 0 &&
+        any(vapply(not_applicable_patterns, grepl, logical(1), x = msg, ignore.case = TRUE))){
+      "not_applicable"
+    } else {
+      "error"
+    }
+  }
+  
+  # Packages that were not installed: those plots are skipped
+  if (length(missing_pkgs) > 0){
+    for (nm in names(missing_pkgs)){
+      set_status(nm, "missing_package", paste0("install ", missing_pkgs[[nm]]))
+    }
+    selected <- setdiff(selected, names(missing_pkgs))
+  }
+  
+  # Draws the plot in a null device: many errors only appear when drawing
+  draws_ok <- function(p){
+    grDevices::pdf(NULL)
+    on.exit(grDevices::dev.off(), add = TRUE)
+    print(p)
+    TRUE
+  }
+  
+  # Returns a function that adds the palette to a plot as a colour scale
+  # FIX ME for 20261209: type ('color' or 'fill') and reverse of each plot have not been checked
+  # with real results: if a plot does not change its colours, change the type
+  paint_scale <- function(types, reverse = TRUE){
+    function(p){
+      for (tp in types){
+        p <- p + enrichplot::set_enrichplot_color(palette_cols, type = tp,
+                                                  reverse = reverse)
+      }
+      p
+    }
+  }
+  
+  # n colours taken from the palette (one colour for each gene set in gseaplot2)
+  set_cols <- function(n){
+    grDevices::colorRampPalette(palette_cols)(n)
+  }
+  
+  # Runs the expression only if the plot is selected (expr is evaluated lazily, so
+  # a skipped plot costs nothing), keeps the plot if it works and warns if it fails.
+  # paint is a function(p) that returns the plot with the palette: if it fails,
+  # a warning is given and the plot keeps its default colours
+  add_plot <- function(name, expr, group = name, paint = NULL){
+    if (!(group %in% selected)) return(invisible(NULL))
+    p <- tryCatch({
+      p_new   <- expr
+      checked <- FALSE
+      if (!is.null(palette_cols) && !is.null(paint)){
+        p_col <- tryCatch({
+          q <- paint(p_new)
+          draws_ok(q)
+          q
+        }, error = function(e){
+          warning(tag, "Palette could not be applied to plot '", name, "': ",
+                  conditionMessage(e), call. = FALSE)
+          NULL
+        })
+        if (!is.null(p_col)){
+          p_new   <- p_col
+          checked <- TRUE
+        }
+      }
+      if (!checked) draws_ok(p_new)
+      p_new
+    }, error = function(e){
+      msg    <- conditionMessage(e)
+      status <- classify_failure(msg)
+      if (status == "error"){
+        warning(tag, "Plot '", name, "' failed (error): ", msg, call. = FALSE)
+      } else {
+        message(tag, "Plot '", name, "' cannot be generated because of the nature of the data: ", msg)
+      }
+      set_status(name, status, msg)
+      NULL
+    })
+    if (is.null(p)){
+      failed <<- c(failed, name)
+    } else {
+      plot_list[[name]] <<- p
+      set_status(name, "ok")
+    }
+    invisible(NULL)
+  }
+  
+  #################
+  # NEEDED OBJECTS
+  #################
+  
+  # Number of terms and sets actually available
+  n_total <- nrow(df)
+  n_cat   <- min(n_terms, n_total)
+  n_sets  <- min(n_sets, n_total)
+  
+  # foldChange: in GSEA, enrichplot uses the ranked list stored in the object
+  fc <- if (is_ora) logFC else NULL
+  
+  # heatplot: in GSEA the ranked list stored in the object is used, so the IDs always match
+  fc_heat <- if (is_ora) logFC else res@geneList
+  
+  # NES barplot for GSEA: the n terms with the highest |NES|, filled by p.adjust
+  
+  gsea_barplot <- function(df, n, cols = NULL){
+    d <- df[order(abs(df$NES), decreasing = TRUE), , drop = FALSE]
+    d <- d[seq_len(min(n, nrow(d))), , drop = FALSE]
+    d$Description <- factor(d$Description, levels = d$Description[order(d$NES)])
+    ggplot2::ggplot(d, ggplot2::aes(x = .data[["NES"]], y = .data[["Description"]],
+                                    fill = .data[["p.adjust"]])) +
+      ggplot2::geom_col() +
+      (if (is.null(cols)){
+        ggplot2::scale_fill_gradient(low = "#e06663", high = "#327eba", name = "p.adjust")
+      } else {
+        ggplot2::scale_fill_gradientn(colours = cols, name = "p.adjust")
+      }) +
+      ggplot2::ylab(NULL) +
+      ggplot2::theme_bw()
+  }
+  
+  # Similarity matrix needed by emapplot, treeplot and ssplot (only if selected)
+  res_sim <- NULL
+  if (any(c("emapplot", "emapplot_group", "treeplot", "ssplot") %in% selected)){
+    res_sim <- tryCatch(enrichplot::pairwise_termsim(res), error = function(e){
+      msg    <- conditionMessage(e)
+      status <- classify_failure(msg)
+      if (status == "error"){
+        warning(tag, "pairwise_termsim() failed (error): ", msg, call. = FALSE)
+      } else {
+        message(tag, "pairwise_termsim() cannot be computed because of the nature of the data: ", msg)
+      }
+      for (nm in intersect(c("emapplot", "emapplot_group", "treeplot", "ssplot"), selected)){
+        set_status(nm, status, paste0("pairwise_termsim(): ", msg))
+      }
+      NULL
+    })
+  }
+  
+  ###############
+  # COMMON PLOTS
+  ###############
+  
+  add_plot("dotplot", enrichplot::dotplot(res, showCategory = n_cat),
+           paint = paint_scale("color"))
+  add_plot("manhattanplot", enrichplot::manhattanplot(res, showCategory = n_cat),
+           paint = paint_scale(c("color", "fill")))
+  add_plot("upsetplot", enrichplot::upsetplot(res, n = n_cat))
+  add_plot("cnetplot", enrichplot::cnetplot(res, showCategory = n_cat, foldChange = fc),
+           paint = if (!is.null(fc)) paint_scale("color", reverse = FALSE))
+  add_plot("cnetplot_edges", enrichplot::cnetplot(res, showCategory = n_cat,
+                                                  foldChange = fc,
+                                                  node_label = "category",
+                                                  color_edge = "category"),
+           paint = if (!is.null(fc)) paint_scale("color", reverse = FALSE))
+  add_plot("heatplot", enrichplot::heatplot(res, showCategory = n_cat,
+                                            foldChange = fc_heat),
+           paint = if (!is.null(fc_heat)) paint_scale("fill", reverse = FALSE))
+  
+  if (!is.null(res_sim)){
+    add_plot("emapplot", enrichplot::emapplot(res_sim, showCategory = n_cat),
+             paint = paint_scale(c("color", "fill")))
+    add_plot("emapplot_group", enrichplot::emapplot(res_sim, showCategory = n_cat,
+                                                    node_label = "group"),
+             paint = paint_scale(c("color", "fill")))
+    add_plot("treeplot", enrichplot::treeplot(res_sim, showCategory = n_cat),
+             paint = paint_scale(c("color", "fill")))
+    add_plot("ssplot", enrichplot::ssplot(res_sim, showCategory = n_cat),
+             paint = paint_scale(c("color", "fill")))
+  }
+  
+  ####################
+  # KEGG PATHWAY PLOTS
+  ####################
+  
+  if ("kegg_pathways" %in% selected){
+    if (is.null(logFC)){
+      warning(tag, "'kegg_pathways' needs 'logFC': skipped", call. = FALSE)
+      set_status("kegg_pathways", "error", "'logFC' not given")
+    } else {
+      # they are saved as svg in 'dir' by pathways_graphs()
+      kegg_plots <- tryCatch(
+        pathways_graphs(res, logFC, se_track, n_terms = n_terms,
+                        palette = palette_cols, output_dir = dir),
+        error = function(e){
+          warning(tag, "Plot 'kegg_pathways' failed (error): ", conditionMessage(e),
+                  call. = FALSE)
+          set_status("kegg_pathways", "error", conditionMessage(e))
+          NULL
+        })
+      for (nm in names(kegg_plots)){
+        plot_list[[paste0("kegg_", nm)]] <- kegg_plots[[nm]]
+      }
+      se_out <- attr(kegg_plots, "se_track")
+      if (length(kegg_plots) == 0){
+        failed <- c(failed, "kegg_pathways")
+        if (!("kegg_pathways" %in% plot_status$plot)){
+          set_status("kegg_pathways", "error", "no pathway could be drawn")
+        }
+      } else {
+        set_status("kegg_pathways", "ok")
+      }
+    }
+  }
+  
+  ###############
+  # ORA PLOTS
+  ###############
+  
+  if (is_ora){
+    
+    add_plot("dotplot_ratio", enrichplot::dotplot(res, x = ~GeneRatio/BgRatio,
+                                                  showCategory = n_cat),
+             paint = paint_scale("color"))
+    # barplot only has a method for enrichResult (not for GSEA)
+    add_plot("barplot", graphics::barplot(res, showCategory = n_cat),
+             paint = paint_scale("fill"))
+    add_plot("volplot", enrichplot::volplot(res),
+             paint = paint_scale(c("color", "fill"), reverse = FALSE))
+    
+    # goplot only makes sense for GO results
+    ont <- tryCatch(res@ontology, error = function(e) NA_character_)
+    if (isTRUE(ont %in% c("BP", "MF", "CC"))){
+      add_plot("goplot", enrichplot::goplot(res),
+               paint = paint_scale(c("color", "fill")))
+    }
+  }
+  
+  ###############
+  # GSEA PLOTS
+  ###############
+  
+  if (is_gsea){
+    
+    add_plot("ridgeplot", enrichplot::ridgeplot(res, showCategory = n_cat),
+             paint = paint_scale("fill"))
+    add_plot("gseaplot", enrichplot::gseaplot(res, geneSetID = 1,
+                                              title = df$Description[1]))
+    # gseaplot2: the colour of the running score line is an argument of the function
+    add_plot("gseaplot2", enrichplot::gseaplot2(res, geneSetID = 1,
+                                                title = df$Description[1]),
+             paint = function(p){
+               enrichplot::gseaplot2(res, geneSetID = 1, title = df$Description[1],
+                                     color = set_cols(1))
+             })
+    
+    if (n_sets > 1){
+      # FIX ME on 20261209: check that gseaplot2() accepts one colour per gene set in 'color'
+      add_plot("gseaplot2_multi", enrichplot::gseaplot2(res, geneSetID = seq_len(n_sets),
+                                                        pvalue_table = TRUE),
+               paint = function(p){
+                 enrichplot::gseaplot2(res, geneSetID = seq_len(n_sets),
+                                       pvalue_table = TRUE, color = set_cols(n_sets))
+               })
+    }
+    
+    # One gsearank per gene set (all of them are selected with "gsearank")
+    for (i in seq_len(n_sets)){
+      add_plot(paste0("gsearank_", i),
+               enrichplot::gsearank(res, i, title = df$Description[i]),
+               group = "gsearank")
+    }
+    
+    # Top NES positive and negative sets for hplot
+    pos  <- head(df$ID[order(-df$NES)][df$NES[order(-df$NES)] > 0], 10)
+    neg  <- head(df$ID[order(df$NES)][df$NES[order(df$NES)] < 0], 10)
+    sets <- c(pos, neg)
+    if (length(sets) > 0){
+      add_plot("hplot", enrichplot::hplot(res, geneSetID = sets),
+               paint = paint_scale("fill", reverse = FALSE))
+    }
+    
+    # Barplot of NES (enrichplot has no barplot for gseaResult)
+    add_plot("barplot_nes", gsea_barplot(df, n_cat, cols = palette_cols))
+  }
+  
+  ###############
+  # SAVING PLOTS
+  ###############
+  
+  if (length(plot_list) == 0){
+    warning(tag, "No plot could be generated", call. = FALSE)
+  }
+  
+  if (!is.null(dir)){
+    # the KEGG pathway plots are already saved as svg
+    png_plots <- names(plot_list)[!startsWith(names(plot_list), "kegg_")]
+    for (nm in png_plots){
+      file <- file.path(dir, paste0(gsub("[^A-Za-z0-9._-]", "_", nm), ".png"))
+      
+      # ggsave first. If the object is not supported, draw it in a png device
+      tryCatch(
+        ggplot2::ggsave(file, plot_list[[nm]], width = 10, height = 8, dpi = 300),
+        error = function(e){
+          tryCatch({
+            grDevices::png(file, width = 10, height = 8, units = "in", res = 300)
+            on.exit(grDevices::dev.off(), add = TRUE)
+            print(plot_list[[nm]])
+          }, error = function(e2){
+            warning(tag, "Plot '", nm, "' could not be saved: ", conditionMessage(e2),
+                    call. = FALSE)
+            set_status(nm, "error", paste0("could not be saved: ", conditionMessage(e2)))
+          })
+        }
+      )
+    }
+  }
+  
+  #########
+  # RETURN
+  #########
+  
+  # Summary in the console: every plot not generated in its own line (the name of the result is already in the header
+  # printed by functional_analysis())
+  lines_of <- function(v) paste0("\n  - ", v, collapse = "")
+  
+  plots_ok  <- names(plot_list)
+  plots_na  <- plot_status$plot[plot_status$status == "not_applicable"]
+  plots_bad <- plot_status$plot[plot_status$status %in% c("error", "missing_package")]
+  
+  # The plots generated are only counted; the ones not applicable and the ones that failed are listed
+  message(length(plots_ok), " plots generated",
+          if (length(plots_na) > 0) paste0("\n", length(plots_na), " not applicable to these data:", lines_of(plots_na)),
+          if (length(plots_bad) > 0) paste0("\n", length(plots_bad), " failed:", lines_of(plots_bad)))
+  
+  attr(plot_list, "plot_status") <- plot_status
+  
+  # the updated se_track (tables and record of the KEGG plots), if there is one
+  if (!is.null(se_out)) attr(plot_list, "se_track") <- se_out
+  
+  return(plot_list)
+}
