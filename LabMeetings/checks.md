@@ -418,3 +418,16 @@ res <- functional_analysis(ORA_results = ora_all, comparison = "ALL",
                            export_dir = getwd(), include_tracking = TRUE,
                            n_terms = 10, n_ppi_proteins = 5)
 ```
+
+## To see vignettes
+
+`r browseVignettes("yourpkg")`
+
+## To create it
+
+`r usethis::use_vignette("nombre")`:creates the folder, description fields and a backbone file 
+
+No tienes que escribir el archivo a mano. ` r usethis::use_build_ignore("data-raw")` añade una línea anclada y con los caracteres escapados, y `r usethis::use_data_raw()` crea data-raw/ y lo ignora automáticamente.
+
+
+MTA paper [data](https://repository.jpostdb.org/entry/JPST004847)
