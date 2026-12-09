@@ -575,9 +575,29 @@ pathways_graphs <- function(pathway,
     to = as.integer(col(edges, "to")),
     subtype_name = as.character(col(edges, "subtype_name")),
     subtype_value = as.character(col(edges, "subtype_value")),
+    type = as.character(col(edges, "type")),
     stringsAsFactors = FALSE
   )
-  list(nodes = nodes_out, edges = edges_out)
+
+  ###################################
+  # EXTRACTING THE COMPLEXES (GROUPS)
+  ###################################
+  # FIX ME: in the KGML a protein complex is an entry of type "group" whose components are other entries.
+  # ggkegg joins every group to its components with edges of type "in_group" (the direction is not documented, so
+  # the group is the end of the edge whose node has type "group"). The table 'groups' keeps these pairs and the edges
+  # in_group are removed from the interactions. Relations that point to a group (e.g. collagen -> integrin alpha1/beta1)
+  # are kept: .resolve_pathway() draws them towards the frame of the complex
+  in_group <- edges_out$type %in% "in_group"
+  from_is_group <- nodes_out$type[match(edges_out$from, nodes_out$node_id)] %in% "group"
+  groups <- data.frame(group = ifelse(from_is_group, edges_out$from, edges_out$to)[in_group],
+                       member = ifelse(from_is_group, edges_out$to, edges_out$from)[in_group],
+                       stringsAsFactors = FALSE)
+  groups <- unique(groups[!is.na(groups$group) & !is.na(groups$member), , drop = FALSE])
+  rownames(groups) <- NULL
+  edges_out <- edges_out[!in_group, , drop = FALSE]
+  rownames(edges_out) <- NULL
+
+  list(nodes = nodes_out, edges = edges_out, groups = groups)
 }
 
 .stored_tables <- function(se, term) {
@@ -586,7 +606,11 @@ pathways_graphs <- function(pathway,
   #######################
   entry <- S4Vectors::metadata(se)$plots[[paste0(.PLOT_STEP, "_", term)]]
   if (is.null(entry) || is.null(entry$result$nodes)) return(NULL)
-  list(nodes = entry$result$nodes, edges = entry$result$edges, name = entry$result$name, kind = entry$result$kind)
+  # Tables stored by an older version have no 'groups' (complexes): they are treated as not stored, so they are
+  # downloaded again. The tables of the modules never have groups
+  if (is.null(entry$result$groups) && !identical(entry$result$kind, "module")) return(NULL)
+  list(nodes = entry$result$nodes, edges = entry$result$edges, groups = entry$result$groups,
+       name = entry$result$name, kind = entry$result$kind)
 }
 
 .get_tables <- function(term, se_track, use_cache, organism = "hsa") {
@@ -775,7 +799,9 @@ pathways_graphs <- function(pathway,
   gene_tbl
 }
 
-.resolve_pathway <- function(tables, gene_tbl) {
+.resolve_pathway <- function(tables, gene_tbl, max_per_row = 3L) {
+  is_module <- identical(tables$kind, "module")
+  
   #######################################
   # SELECTING GENE NODES WITH COORDINATES
   #######################################
@@ -785,9 +811,17 @@ pathways_graphs <- function(pathway,
   if (nrow(nodes) == 0L) {
     return(NULL)
   }
+  
+  ####################################################
+  # SELECTING THE INTERACTIONS (GENES AND COMPLEXES)
+  ####################################################
+  # A relation can end in a complex (group of the KGML): it is kept if the complex has components drawn
+  groups <- tables$groups
+  if (is.null(groups) || is_module) groups <- data.frame(group = integer(0), member = integer(0))
+  groups <- groups[groups$member %in% nodes$node_id, , drop = FALSE]
   edges <- tables$edges
-  edges <- edges[edges$from %in% nodes$node_id & edges$to %in% nodes$node_id &
-                   edges$from != edges$to, , drop = FALSE]
+  valid <- c(nodes$node_id, unique(groups$group))
+  edges <- edges[edges$from %in% valid & edges$to %in% valid & edges$from != edges$to, , drop = FALSE]
   
   ########################
   # MATCHING NODES TO DATA
@@ -798,8 +832,89 @@ pathways_graphs <- function(pathway,
                           gene = as.character(unlist(ids_list)), stringsAsFactors = FALSE)
   m <- merge(node_long, gene_tbl, by = "gene")
   m <- m[order(m$node_id, -abs(m$logFC)), , drop = FALSE]
-  best <- m[!duplicated(m$node_id), c("node_id", "logFC", "symbol")]
-  nodes <- merge(nodes, best, by = "node_id", all.x = TRUE, sort = FALSE)
+  
+  frames <- data.frame(node_id = integer(0), x = numeric(0), y = numeric(0), width = numeric(0),
+                       height = numeric(0), draw = logical(0))
+  kids <- list()       # boxes of every frame (names = id of the frame)
+  redirect <- integer(0)
+  
+  if (is_module) {
+    # modules: one box per KO, coloured with the gene of largest |logFC|
+    best <- m[!duplicated(m$node_id), c("node_id", "logFC", "symbol")]
+    nodes <- merge(nodes, best, by = "node_id", all.x = TRUE, sort = FALSE)
+    nodes$orig_id <- nodes$node_id
+  } else {
+    ##################################################
+    # ONE BOX PER GENE OF THE NODE THAT IS IN THE DATA
+    ##################################################
+    # FIX ME: a KEGG node can be a family of genes (e.g. "Collagen"). All the genes of the node that are in the data
+    # are drawn, one box each, touching each other (max_per_row per row) and centred on the original node. A node
+    # without genes in the data stays as one dashed box. The relations of the node end in the block of boxes
+    nodes$orig_id <- nodes$node_id
+    nodes$logFC   <- NA_real_
+    nodes$symbol  <- NA_character_
+    next_id <- max(c(tables$nodes$node_id, 0L)) + 1L
+    rows <- vector("list", nrow(nodes))
+    for (k in seq_len(nrow(nodes))) {
+      nd <- nodes[k, , drop = FALSE]
+      mk <- m[m$node_id == nd$node_id, , drop = FALSE]
+      mk <- mk[!duplicated(mk$gene), , drop = FALSE]
+      n  <- nrow(mk)
+      if (n <= 1L) {
+        if (n == 1L) {
+          nd$logFC  <- mk$logFC
+          nd$symbol <- mk$symbol
+        }
+        rows[[k]] <- nd
+        next
+      }
+      mk$symbol <- ifelse(is.na(mk$symbol) | !nzchar(mk$symbol), mk$gene, mk$symbol)
+      n_col <- min(n, max_per_row)
+      n_row <- ceiling(n / n_col)
+      i     <- seq_len(n) - 1L
+      box   <- nd[rep(1L, n), , drop = FALSE]
+      box$node_id <- next_id + i
+      box$x       <- nd$x - n_col * nd$width / 2 + (i %% n_col + 0.5) * nd$width
+      box$y       <- nd$y + n_row * nd$height / 2 - (i %/% n_col + 0.5) * nd$height
+      box$logFC   <- mk$logFC
+      box$symbol  <- mk$symbol
+      next_id     <- next_id + n
+      rows[[k]]   <- box
+      frames <- rbind(frames, data.frame(node_id = nd$node_id, x = nd$x, y = nd$y,
+                                         width = n_col * nd$width, height = n_row * nd$height, draw = FALSE))
+      kids[[as.character(nd$node_id)]] <- box$node_id
+    }
+    nodes <- do.call(rbind, rows)
+    
+    ###################################
+    # FRAMES AROUND THE COMPLEXES
+    ###################################
+    for (g in unique(groups$group)) {
+      b <- nodes[nodes$orig_id %in% groups$member[groups$group == g], , drop = FALSE]
+      if (nrow(b) == 0L) next
+      if (nrow(b) == 1L) {
+        # a complex with a single box: its relations go to that box
+        redirect[as.character(g)] <- b$node_id[1L]
+        next
+      }
+      x0 <- min(b$x - b$width / 2) - .FRAME_PAD
+      x1 <- max(b$x + b$width / 2) + .FRAME_PAD
+      y0 <- min(b$y - b$height / 2) - .FRAME_PAD
+      y1 <- max(b$y + b$height / 2) + .FRAME_PAD
+      frames <- rbind(frames, data.frame(node_id = g, x = (x0 + x1) / 2, y = (y0 + y1) / 2,
+                                         width = x1 - x0, height = y1 - y0, draw = TRUE))
+      kids[[as.character(g)]] <- b$node_id
+    }
+    if (length(redirect) > 0L) {
+      fix <- function(v) {
+        r <- unname(redirect[as.character(v)])
+        ifelse(is.na(r), v, r)
+      }
+      edges$from <- fix(edges$from)
+      edges$to   <- fix(edges$to)
+      edges <- edges[edges$from != edges$to, , drop = FALSE]
+    }
+  }
   nodes$status <- ifelse(is.na(nodes$logFC), "not_in_data", "in_data")
   nodes$label <- ifelse(!is.na(nodes$symbol) & nzchar(nodes$symbol), nodes$symbol, as.character(nodes$label))
   
@@ -825,7 +940,11 @@ pathways_graphs <- function(pathway,
   #######################################
   # COMPUTING DIRECT INTERACTION FRACTION
   #######################################
-  present <- nodes$node_id[nodes$status == "in_data"]
+  # a frame is "present" if any of its boxes is in the data
+  frame_in_data <- vapply(as.character(frames$node_id), function(f) {
+    any(nodes$status[nodes$node_id %in% kids[[f]]] == "in_data")
+  }, logical(1))
+  present <- c(nodes$node_id[nodes$status == "in_data"], frames$node_id[frame_in_data])
   fraction_direct <- if (nrow(edges) > 0L) {
     sum(edges$direct & edges$from %in% present & edges$to %in% present) / nrow(edges)
   } else {
@@ -835,10 +954,14 @@ pathways_graphs <- function(pathway,
   #########################################
   # REMOVING ISOLATED NODES NOT IN THE DATA
   #########################################
-  connected <- nodes$node_id %in% c(edges$from, edges$to)
+  ends <- c(edges$from, edges$to)
+  in_framed_end <- unlist(kids[as.character(intersect(frames$node_id, ends))])
+  connected <- nodes$node_id %in% c(ends, in_framed_end) | nodes$orig_id %in% ends
   nodes <- nodes[connected | nodes$status == "in_data", , drop = FALSE]
+  frames <- frames[vapply(as.character(frames$node_id), function(f) any(kids[[f]] %in% nodes$node_id), logical(1)), ,
+                   drop = FALSE]
   
-  list(nodes = nodes, edges = edges, fraction_direct = fraction_direct,
+  list(nodes = nodes, edges = edges, frames = frames, fraction_direct = fraction_direct,
        n_genes = length(genes), n_in_data = length(intersect(genes, gene_tbl$gene)),
        kind = if (is.null(tables$kind)) "pathway" else tables$kind, name = tables$name)
 }
@@ -995,7 +1118,13 @@ pathways_graphs <- function(pathway,
   # BUILDING EDGE LAYERS
   ######################
   p <- ggplot2::ggplot()
-  geo <- if (!is_module && nrow(res$edges) > 0L) .edge_geometry(res$edges, nodes) else NULL
+  # The relations end in a box or in a frame (family of genes or complex): both are anchors of the arrows
+  frames  <- res$frames
+  anchors <- nodes[, c("node_id", "x", "y", "width", "height")]
+  if (!is.null(frames) && nrow(frames) > 0L) {
+    anchors <- rbind(anchors, frames[, c("node_id", "x", "y", "width", "height")])
+  }
+  geo <- if (!is_module && nrow(res$edges) > 0L) .edge_geometry(res$edges, anchors) else NULL
   edge_col <- "#5F5E5A"
   act <- if (is.null(geo)) NULL else geo[!geo$inhibition, , drop = FALSE]
   inh <- if (is.null(geo)) NULL else geo[geo$inhibition, , drop = FALSE]
@@ -1022,7 +1151,23 @@ pathways_graphs <- function(pathway,
   # ADDING MODULE FRAMES AND CONNECTING LINES
   ###########################################
   if (is_module) p <- p + .module_layers(res$edges, nodes, edge_col)
-  
+
+  ##############################################
+  # ADDING THE FRAMES OF THE COMPLEXES (PATHWAYS)
+  ##############################################
+  # Only the complexes (groups of the KGML) get a frame; the boxes of a family of genes just touch each other
+  drawn_frames <- if (!is_module && !is.null(frames) && nrow(frames) > 0L) frames[frames$draw, , drop = FALSE] else NULL
+  if (!is.null(drawn_frames) && nrow(drawn_frames) > 0L) {
+    frame_polys <- do.call(rbind, lapply(seq_len(nrow(drawn_frames)), function(k) {
+      q <- .rounded_rect(drawn_frames$x[k], drawn_frames$y[k], drawn_frames$width[k], drawn_frames$height[k],
+                         r = 0.35 * min(nodes$width, nodes$height))
+      q$frame <- drawn_frames$node_id[k]
+      q
+    }))
+    p <- p + ggplot2::geom_polygon(data = frame_polys, ggplot2::aes(x = .data$x, y = .data$y, group = .data$frame),
+                                   fill = NA, colour = "#B8B7B1", linewidth = 0.4)
+  }
+
   #########################
   # ADDING NODES AND LABELS
   #########################
