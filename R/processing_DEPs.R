@@ -32,7 +32,7 @@ processing_DEPs <- function (loaded_data,
   #####################
   
   # Check that data type is given and is correct
-  if (is.null(data_type) || !data_type %in% c("NADIA", "spectronaut")) {
+  if (is.null(data_type) || !tolower(data_type) %in% c("nadia", "spectronaut")) {
     stop("Data type must be indicated: 'NADIA' or 'spectronaut'")
   }
   
