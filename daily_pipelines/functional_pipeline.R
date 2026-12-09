@@ -19,7 +19,7 @@ spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv",
 spectronaut_DEPs <- processing_DEPs(spect_raw, data_type = "spectronaut")
 
 comp <- "C.48H.50MTA-48H.0MTA"
-
+nadia_comp <- "h24_10MTA - h24_0MTA"
 ora_all <- ORA_analysis(data          = spectronaut_DEPs,
                         comparison    = comp,
                         ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
