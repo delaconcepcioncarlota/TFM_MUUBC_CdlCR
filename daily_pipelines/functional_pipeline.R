@@ -4,7 +4,9 @@
 if (!requireNamespace("readxl", quietly = TRUE)) install.packages("readxl")
 
 # 3. Regenerar documentación y cargar el paquete
-setwd("C:/Users/Administrador/Desktop/Master/UAM_MUBBC/CNB/Practicas/tfm_cdlcr/TFM_MUUBC_CdlCR")
+
+setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
+#setwd("C:/Users/Administrador/Desktop/Master/UAM_MUBBC/CNB/Practicas/tfm_cdlcr/TFM_MUUBC_CdlCR")
 devtools::document()
 devtools::load_all()
 
