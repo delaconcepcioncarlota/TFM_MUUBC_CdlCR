@@ -431,3 +431,108 @@ No tienes que escribir el archivo a mano. ` r usethis::use_build_ignore("data-ra
 
 
 MTA paper [data](https://repository.jpostdb.org/entry/JPST004847)
+
+
+# Checking differences between NADIA and Spectronaut statistical analysis
+
+if (!requireNamespace("plotly", quietly = TRUE)) {
+  warning("Package 'plotly' is needed and it is not installed. Install it with: install.packages(\"plotly\")", call. = FALSE)
+}
+
+#########
+# PARAMS
+#########
+# Pon el nombre exacto de la comparación en cada objeto, o NULL para usar todas las filas.
+# Si el objeto solo tiene una comparación se usa esa aunque no la escribas.
+comp_spectronaut <- "C.48H.50MTA-48H.0MTA"
+comp_nadia       <- NULL
+split_groups     <- FALSE                       # TRUE: separa los grupos "P1;P2" en UniProt individuales
+labels           <- c("Spectronaut", "NADIA")
+max_names        <- 25                          # nombres que se enseñan en el hover de cada región
+
+# Comparaciones que hay en cada objeto (mira aquí cuál es el nombre de NADIA)
+print(unique(spectronaut_DEPs$Comparison))
+print(unique(nadia_DEPs$Comparison))
+
+##########################
+# PROTEIN NAMES OF EACH DEPs
+##########################
+get_names <- list()
+for (obj in c("spectronaut", "nadia")) {
+  d        <- as.data.frame(if (obj == "spectronaut") spectronaut_DEPs else nadia_DEPs)
+  comp_obj <- if (obj == "spectronaut") comp_spectronaut else comp_nadia
+  present  <- unique(as.character(d$Comparison))
+
+  if (!is.null(comp_obj) && length(present) > 1L) {
+    if (!any(present %in% comp_obj)) {
+      stop("'", obj, "': la comparación '", paste(comp_obj, collapse = ", "), "' no existe. Las que hay son: ",
+           paste(present, collapse = " | "), call. = FALSE)
+    }
+    d <- d[d$Comparison %in% comp_obj, , drop = FALSE]
+  }
+
+  ids_all  <- as.character(d$Protein.IDs)                                    # sin tener en cuenta Change
+  ids_diff <- as.character(d$Protein.IDs[d$Change %in% c("Up", "Down")])     # solo Up o Down
+  if (split_groups) {
+    ids_all  <- unlist(strsplit(ids_all,  ";", fixed = TRUE))
+    ids_diff <- unlist(strsplit(ids_diff, ";", fixed = TRUE))
+  }
+  clean <- function(x) { x <- trimws(x); unique(x[!is.na(x) & nzchar(x)]) }
+  get_names[[obj]] <- list(all = clean(ids_all), diff = clean(ids_diff))
+}
+lengths(get_names$spectronaut); lengths(get_names$nadia)   # ninguno debe ser 0
+
+#############################
+# INTERACTIVE VENN (ALL / DIFF)
+#############################
+titles  <- c(all = "All proteins", diff = "Differential proteins (Up or Down)")
+venns   <- list()
+regions <- list()
+
+for (k in c("all", "diff")) {
+  a <- get_names$spectronaut[[k]]
+  b <- get_names$nadia[[k]]
+
+  regions[[k]] <- list(only_a = setdiff(a, b), both = intersect(a, b), only_b = setdiff(b, a))
+  r <- regions[[k]]
+
+  # texto del hover de cada región: recuento y nombres
+  hov <- vapply(names(r), function(n) {
+    v   <- r[[n]]
+    nom <- c(only_a = paste("Only", labels[1]), both = "Both", only_b = paste("Only", labels[2]))[[n]]
+    txt <- paste0("<b>", nom, "</b>: ", length(v), " proteins")
+    if (length(v) > 0)         txt <- paste0(txt, "<br>", paste(head(sort(v), max_names), collapse = "<br>"))
+    if (length(v) > max_names) txt <- paste0(txt, "<br>... and ", length(v) - max_names, " more")
+    txt
+  }, character(1))
+
+  th <- seq(0, 2 * pi, length.out = 200)
+  ca <- data.frame(x = -0.6 + cos(th), y = sin(th))
+  cb <- data.frame(x =  0.6 + cos(th), y = sin(th))
+
+  venns[[k]] <- plotly::plot_ly() |>
+    plotly::add_trace(x = ca$x, y = ca$y, type = "scatter", mode = "lines", fill = "toself",
+                      fillcolor = "rgba(33,102,172,0.35)", line = list(color = "#2166AC"),
+                      hoverinfo = "skip", showlegend = FALSE) |>
+    plotly::add_trace(x = cb$x, y = cb$y, type = "scatter", mode = "lines", fill = "toself",
+                      fillcolor = "rgba(230,126,34,0.35)", line = list(color = "#E67E22"),
+                      hoverinfo = "skip", showlegend = FALSE) |>
+    # puntos invisibles sobre cada región: llevan el texto del hover
+    plotly::add_trace(x = c(-1.15, 0, 1.15), y = c(0, 0, 0), type = "scatter", mode = "markers",
+                      marker = list(size = 90, opacity = 0), text = unname(hov),
+                      hoverinfo = "text", showlegend = FALSE) |>
+    plotly::layout(
+      title = list(text = titles[[k]]),
+      xaxis = list(visible = FALSE, range = c(-2.2, 2.2)),
+      yaxis = list(visible = FALSE, range = c(-1.5, 1.5), scaleanchor = "x"),
+      annotations = list(
+        list(x = -1.15, y = 0, text = length(r$only_a), showarrow = FALSE, font = list(size = 20)),
+        list(x = 0,     y = 0, text = length(r$both),   showarrow = FALSE, font = list(size = 20)),
+        list(x = 1.15,  y = 0, text = length(r$only_b), showarrow = FALSE, font = list(size = 20)),
+        list(x = -0.6, y = 1.2, text = paste0("<b>", labels[1], "</b> (", length(a), ")"), showarrow = FALSE),
+        list(x =  0.6, y = 1.2, text = paste0("<b>", labels[2], "</b> (", length(b), ")"), showarrow = FALSE)))
+}
+
+venns$all     # todas las proteínas, Spectronaut vs NADIA
+venns$diff    # solo las diferenciales (Up o Down)
+
