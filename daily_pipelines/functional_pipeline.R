@@ -1,9 +1,10 @@
 # 1. Reiniciar R antes de empezar (Session > Restart R)
 
-# 2. Dependencias nuevas (solo la primera vez; readxl es nueva en Imports)
-if (!requireNamespace("readxl", quietly = TRUE)) install.packages("readxl")
+# 2. Dependencias NADIA
+
 options(repos = BiocManager::repositories())   # CRAN + Bioconductor para esta sesión
 BiocManager::install("NADIA")
+
 # 3. Regenerar documentación y cargar el paquete
 
 setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
