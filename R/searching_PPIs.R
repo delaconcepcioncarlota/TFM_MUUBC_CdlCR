@@ -1,5 +1,7 @@
 # searching_PPIs.R
 #
+# FIX ME AND RETURN THE MAIN TABLE and sE_track AS ATTRIBUTE
+#
 #' Search the relevant proteins that are not associated to any enriched term
 #'
 #' The DEPs and the ORA / GSEA results of a given comparision are used to find the
@@ -10,7 +12,6 @@
 #' @param se_track SummarizedExperiment with the assay "DEPs" and the enrichment results in its metadata.
 #' @param comparison name of the comparison to analyse.
 #' @param analyses names of the results of `metadata(se_track)$results` to use (`NULL`, all of them).
-#' # FIX ME AND RETURN THE MAIN TABLE and sE_track AS ATTRIBUTE
 #' @return The updated `se_track`. The table of the relevant proteins is saved in `metadata(se_track)$results[["relevance_<comparison>"]]` (data.frame with the significant proteins that are not annotated
 #'   in any analysis, ordered from the highest to the lowest relevance). The lists of annotated and non annotated proteins of
 #'   each analysis are its attributes `annotated_proteins` and `non_annotated_proteins`, and its attribute `se_track` is the
@@ -18,7 +19,6 @@
 #'   `computing_relevance_<comparison>` records the analyses and the proteins used.
 #'
 #' @export
-
 relevance_significant_proteins <- function(se_track, comparison, analyses = NULL){
 
   ###############
