@@ -472,8 +472,8 @@ pathways_graphs <- function(pathway,
 # Display settings
 .FONT_PT <- 8            # label size when it fits
 .MIN_FONT_PT <- 6        # below this the figure is not printed on screen
-.KEY_PT <- 7             # size of the text of the visual key
-.SCREEN_WIDTH_IN <- 12   # canvas width used for printing
+.KEY_PT <- 11            # size of the text of the visual key
+.SCREEN_WIDTH_IN <- 9    # canvas width used for printing
 .MAX_WIDTH_IN <- 30      # largest canvas when exporting
 .UP_COLOUR <- "#B2182B"
 .DOWN_COLOUR <- "#2166AC"
@@ -1054,8 +1054,8 @@ pathways_graphs <- function(pathway,
       oob = scales::squish, na.value = "#FFFFFF", name = "logFC",
       guide = ggplot2::guide_colourbar(
         theme = ggplot2::theme(
-          legend.key.width = grid::unit(3.5, "cm"),
-          legend.key.height = grid::unit(0.25, "cm"),
+          legend.key.width = grid::unit(7, "cm"),
+          legend.key.height = grid::unit(0.5, "cm"),
           legend.frame = ggplot2::element_rect(colour = "black", linewidth = 0.5),
           legend.ticks = ggplot2::element_line(colour = "black", linewidth = 0.3)))) +
     ggplot2::scale_colour_identity() +
@@ -1064,19 +1064,20 @@ pathways_graphs <- function(pathway,
     ggplot2::scale_x_continuous(expand = ggplot2::expansion(add = 15)) +
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(add = 15)) +
     ggplot2::coord_fixed() +
-    ggplot2::labs(title = term_name, subtitle = subtitle) +
+    ggplot2::labs(title = paste(strwrap(term_name, width = 50), collapse = "\n"), subtitle = subtitle) +
     ggplot2::theme_void(base_size = 11, base_family = font) +
     ggplot2::theme(
       legend.position = "bottom",
       legend.direction = "horizontal",
       legend.title.position = "top",
-      legend.title = ggplot2::element_text(face = "bold", size = 8, hjust = 0.5),
-      legend.text = ggplot2::element_text(size = 7),
+      legend.title = ggplot2::element_text(face = "bold", size = 12, hjust = 0.5),
+      legend.text = ggplot2::element_text(size = 11),
       legend.background = ggplot2::element_blank(),
       legend.margin = ggplot2::margin(0, 0, 0, 0),
       legend.box.margin = ggplot2::margin(6, 0, 0, 0),
-      plot.title = ggplot2::element_text(face = "bold", size = 14, hjust = 0),
-      plot.subtitle = ggplot2::element_text(colour = "#5F5E5A", hjust = 0),
+      plot.title = ggplot2::element_text(face = "bold", size = 20, hjust = 0, lineheight = 1.05),
+      plot.title.position = "plot",
+      plot.subtitle = ggplot2::element_text(colour = "#5F5E5A", size = 13, hjust = 0),
       plot.margin = ggplot2::margin(10, 10, 10, 10),
       plot.background = ggplot2::element_rect(fill = "white", colour = NA))
   attr(p, "size_in") <- c(canvas$width_in, canvas$height_in)
