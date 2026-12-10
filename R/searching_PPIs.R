@@ -540,15 +540,17 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
 
   with_ppi    <- list()       # proteins with PPIs (some interactor in an enriched GO term)
   without_ppi <- list()       # proteins without PPIs: protein id -> reason
-  tick <- .ppi_bar(length(proteins_to_search), verbose)
+  # FIX ME: the bar counts the proteins with PPIs found (target: n_proteins), not the candidates: the search stops when
+  # the target is reached. The number of proteins searched so far is shown next to the bar
+  tick <- .ppi_bar(if (fill_up) n_proteins else length(proteins_to_search), verbose)
 
   for (prot in proteins_to_search){
-
-    tick(prot)
 
     if (fill_up && length(with_ppi) >= n_proteins){
       break
     }
+
+    tick(prot, advance = !fill_up)
 
     # A protein group could have several accessions (P1;P2): the first one is searched
     accession <- trimws(strsplit(prot, ";", fixed = TRUE)[[1]][1])
@@ -607,6 +609,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
                              interactors_GO = NULL,
                              PPI_criterion = "enriched_GO",
                              interactors_table = ppi_table)
+    if (fill_up) tick(advance = TRUE)
   }
 
   ###############################################
@@ -707,22 +710,30 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
 .ppi_bar <- function(total, verbose){
 
   if (!verbose){
-    return(function(protein) invisible(NULL))
+    return(function(protein = NULL, advance = FALSE) invisible(NULL))
   }
 
   if (!requireNamespace("progress", quietly = TRUE) || !requireNamespace("crayon", quietly = TRUE)){
     warning("Packages 'progress' and 'crayon' are needed to show the progress bar. ",
             "Install them with: install.packages(c('progress', 'crayon'))", call. = FALSE)
-    return(function(protein) invisible(NULL))
+    return(function(protein = NULL, advance = FALSE) invisible(NULL))
   }
 
+  # FIX ME: the bar advances only when 'advance' is TRUE; every call with a protein counts it as searched
   pb <- progress::progress_bar$new(
     format = paste0(crayon::cyan("STRING PPIs"), " [:bar] ", crayon::bold(":current/:total"), " ",
-                    crayon::silver(":protein")),
+                    crayon::silver("(:searched searched) :protein")),
     total = max(total, 1), width = 70, clear = FALSE)
 
-  function(protein){
-    if (!pb$finished) pb$tick(tokens = list(protein = protein))
+  searched <- 0
+  last     <- ""
+
+  function(protein = NULL, advance = FALSE){
+    if (!is.null(protein)){
+      searched <<- searched + 1
+      last     <<- protein
+    }
+    if (!pb$finished) pb$tick(len = as.numeric(advance), tokens = list(searched = searched, protein = last))
     invisible(NULL)
   }
 }

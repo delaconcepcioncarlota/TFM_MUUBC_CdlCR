@@ -27,7 +27,7 @@ nadia_raw <- loading_nadia("../pattern_profiler_MTA.nadia",
                                  adj.Pvalue = 0.05)
 nadia_DEPs <- processing_DEPs(nadia_raw, data_type = "NADIA")
 spect_comp <- "C.48H.50MTA-48H.0MTA"
-nadia_comp <- "h24_10MTA - h24_0MTA"
+nadia_comp <- "h48_50MTA - h48_0MTA"
 
 ora_spectronaut <- ORA_analysis(data  = spectronaut_DEPs,
                         comparison    = spect_comp,
@@ -75,7 +75,7 @@ funct_gsea_spectronaut <- functional_analysis(GSEA_results = gsea_spectronaut, c
                                               file_name = "res_ora_spectronaut")
 funct_gsea_nadia <- functional_analysis(GSEA_results = gsea_nadia, comparison = nadia_comp,
                                         export_dir = "C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR/results", 
-                                        file_name = "res_gsea_spectronaut")
+                                        file_name = "res_gsea_nadia")
 ```
 
 El cabecero del archivo qmd debe ser 
