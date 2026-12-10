@@ -2,7 +2,7 @@
 #
 # Independent functions that add information about single proteins to `se_track`:
 # protein_GO_terms(), protein_HPP_info() and protein_AlphaFun(). Every protein has one element in
-# `metadata(se_track)$results` called `<comparison>_<GeneName>`.
+# `metadata(se_track)$results` called `<comparison>_<GeneName>` (the same used by protein_interactors()).
 
 #' Species of the se_track
 #'
@@ -15,11 +15,12 @@
 
 .species_of <- function(se_track, specie = NULL){
 
+  # unname() to avoid the FALSE returned by identical caused by the named list returned by unlist()
   if (!is.null(specie)){
-    return(specie)
+    return(unname(as.character(specie)[1]))
   }
   sp <- unlist(lapply(S4Vectors::metadata(se_track)$steps, function(s) s$params$species_used))
-  if (length(sp) > 0) sp[1] else NULL
+  if (length(sp) > 0) unname(as.character(sp[1])) else NULL
 }
 
 
