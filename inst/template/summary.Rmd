@@ -321,9 +321,17 @@ section <- function(db, title = TRUE){
 
       for (i in seq_len(nrow(rr))){
         h(rr$comparison[i], lvl_o)
+
+        # A result without enriched terms is shown as a message (enrichment_reactable() stops if it is empty)
+        res_i <- get_res(a, rr$name[i])
+        if (nrow(as.data.frame(res_i)) == 0){
+          cat("<div class='alert alert-info'>No enriched terms in this result.</div>\n")
+          next
+        }
+
         # FIX ME: probar tambien con enrichment_widget
         fold("Table", print(htmltools::tagList(
-          PROA::enrichment_reactable(get_res(a, rr$name[i]),
+          PROA::enrichment_reactable(res_i,
                                      element_id = paste0("tbl_", make.names(rr$name[i])))
         )))
       }
