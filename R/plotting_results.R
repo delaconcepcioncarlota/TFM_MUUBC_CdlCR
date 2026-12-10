@@ -285,11 +285,20 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
     selected <- setdiff(selected, names(missing_pkgs))
   }
   
+  # Muffling the message of geom_line() ("Each group consists of only one observation...") 
+  quiet_ggplot <- function(expr){
+    withCallingHandlers(expr, message = function(m){
+      if (grepl("Each group consists of only one observation|group aesthetic", conditionMessage(m))){
+        invokeRestart("muffleMessage")
+      }
+    })
+  }
+  
   # Draws the plot in a null device: many errors only appear when drawing
   draws_ok <- function(p){
     grDevices::pdf(NULL)
     on.exit(grDevices::dev.off(), add = TRUE)
-    print(p)
+    quiet_ggplot(print(p))
     TRUE
   }
   
@@ -561,12 +570,12 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
       
       # ggsave first. If the object is not supported, draw it in a png device
       tryCatch(
-        ggplot2::ggsave(file, plot_list[[nm]], width = 10, height = 8, dpi = 300),
+        quiet_ggplot(ggplot2::ggsave(file, plot_list[[nm]], width = 10, height = 8, dpi = 300)), 
         error = function(e){
           tryCatch({
             grDevices::png(file, width = 10, height = 8, units = "in", res = 300)
             on.exit(grDevices::dev.off(), add = TRUE)
-            print(plot_list[[nm]])
+            quiet_ggplot(print(plot_list[[nm]])) 
           }, error = function(e2){
             warning(tag, "Plot '", nm, "' could not be saved: ", conditionMessage(e2),
                     call. = FALSE)
