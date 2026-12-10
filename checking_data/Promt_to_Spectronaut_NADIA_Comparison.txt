@@ -1,0 +1,94 @@
+Quiero crear un archivo qmd en el que se comparen las proteinas diferenciales obtenidas con el mismo log2FC (0.26) y el mismo adjustedpvalue (0.05) para los dos tipos de análisis estadístico (Spectronaut vs NADIA) con los diferentes métodos de enriquecimiento (ORA and GSEA) y las diferentes anotaciones funcionales. Quiero que, se comparen para GO (todas las subontologías juntas), KEGG y las proteinas no asociadas a ningun término enriquecido. Además, para GO quiero que tambien se comparen, además de las proteinas asociadas a los términos enriquecidos en cada caso, los términos en si. Esto mismo quiero que se haga para KEGG; además de comparar las proteinas asociadas a rutas enriquecidas, quiero que se comparen las rutas en si (p ej hsa 012500
+
+Ten en cuenta que el flujo principal es:
+
+```
+# 1. Reiniciar R antes de empezar (Session > Restart R)
+
+# 2. Dependencias NADIA
+
+options(repos = BiocManager::repositories())   # CRAN + Bioconductor para esta sesión
+BiocManager::install("NADIA")
+
+# 3. Regenerar documentación y cargar el paquete
+
+setwd("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR")
+#setwd("C:/Users/Administrador/Desktop/Master/UAM_MUBBC/CNB/Practicas/tfm_cdlcr/TFM_MUUBC_CdlCR")
+devtools::document()
+devtools::load_all()
+
+# 4. Análisis
+spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv",
+                                 logFC = 0.26, # as in https://doi.org/10.3390/cells15191720
+                                 adj.Pvalue = 0.05)
+spectronaut_DEPs <- processing_DEPs(spect_raw, data_type = "spectronaut")
+nadia_raw <- loading_nadia("../pattern_profiler_MTA.nadia",
+                                 logFC = 0.26, # as in https://doi.org/10.3390/cells15191720
+                                 adj.Pvalue = 0.05)
+nadia_DEPs <- processing_DEPs(nadia_raw, data_type = "NADIA")
+spect_comp <- "C.48H.50MTA-48H.0MTA"
+nadia_comp <- "h24_10MTA - h24_0MTA"
+
+ora_spectronaut <- ORA_analysis(data  = spectronaut_DEPs,
+                        comparison    = spect_comp,
+                        ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
+                        subontology   = c("BP", "MF", "CC"),       # used only for GO
+                        specie        = "Homo sapiens",
+                        PvalCutOff    = 0.05,
+                        adjPvalMethod = "BH",
+                        qvalCutOff    = 0.2)
+
+ora_nadia <- ORA_analysis(data          = nadia_DEPs,
+                        comparison    = nadia_comp,
+                        ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
+                        subontology   = c("BP", "MF", "CC"),       # used only for GO
+                        specie        = "Homo sapiens",
+                        PvalCutOff    = 0.05,
+                        adjPvalMethod = "BH",
+                        qvalCutOff    = 0.2)
+
+gsea_spectronaut <- GSEA_analysis(data  = spectronaut_DEPs,
+                        comparison    = spect_comp,
+                        ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
+                        subontology   = c("BP", "MF", "CC"),       # used only for GO
+                        specie        = "Homo sapiens",
+                        PvalCutOff    = 0.05,
+                        adjPvalMethod = "BH")
+
+gsea_nadia <- GSEA_analysis(data      = nadia_DEPs,
+                        comparison    = nadia_comp,
+                        ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
+                        subontology   = c("BP", "MF", "CC"),       # used only for GO
+                        specie        = "Homo sapiens",
+                        PvalCutOff    = 0.05,
+                        adjPvalMethod = "BH")
+
+
+funct_ora_spectronaut <- functional_analysis(ORA_results = ora_spectronaut, comparison = spect_comp, 
+                                              export_dir = "C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR/results", 
+                                              file_name = "res_ora_spectronaut")
+funct_ora_nadia <- functional_analysis(ORA_results = ora_nadia, comparison = nadia_comp,
+                                        export_dir = "C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR/results", 
+                                        file_name = "res_ora_nadia")
+funct_gsea_spectronaut <- functional_analysis(GSEA_results = gsea_spectronaut, comparison = spect_comp,
+                                              export_dir = "C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR/results", 
+                                              file_name = "res_ora_spectronaut")
+funct_gsea_nadia <- functional_analysis(GSEA_results = gsea_nadia, comparison = nadia_comp,
+                                        export_dir = "C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR/results", 
+                                        file_name = "res_gsea_spectronaut")
+```
+
+El cabecero del archivo qmd debe ser 
+---
+title: "Spectronaut vs NADIA statistical analyses"
+author: "Carlota de la Concepción"
+output:
+  BiocStyle::html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+---
+
+Pero el output no debe ser BiocStyle, tiene que tener las tbalas de contenidos tando indexadas como en el float pero no tiene porque ser ese estilo.
+Ahora, dame el codigo que obtenga los valores solicitados (proteinas y terminos enriquecidos para cada caso) y me permita obtener un diagrama de venn para cada caso. 
+Quiero obtenerlo tanto pra las proteinas totales, como para las DEPs tambien
