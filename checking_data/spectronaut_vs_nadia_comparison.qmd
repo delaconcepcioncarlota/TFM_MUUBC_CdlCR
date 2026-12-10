@@ -21,7 +21,6 @@ params:
   logFC: 0.26
   adj_pvalue: 0.05
   id_level: "protein"            # "protein" (UniProt accession) or "gene" (gene symbol)
-  org_db: "org.Hs.eg.db"
   out_dir: "comparison_results"
   recompute: false               # true to run ORA and GSEA again
 ---
@@ -30,7 +29,7 @@ params:
 #| label: setup
 #| include: false
 
-needed <- c("devtools", "SummarizedExperiment", "S4Vectors", "AnnotationDbi", "org.Hs.eg.db",
+needed <- c("devtools", "SummarizedExperiment",
             "ggplot2", "ggVennDiagram", "reactable", "htmltools", "knitr")
 
 missing_pkgs <- needed[!vapply(needed, requireNamespace, logical(1), quietly = TRUE)]
@@ -67,9 +66,13 @@ nadia_DEPs <- processing_DEPs(nadia_raw, data_type = "NADIA")
 # The results are saved so the KEGG API is not called again each time the report is rendered.
 # saveRDS keeps the whole object, including se_track
 # FIX ME: si cambias los datos o los parámetros de corte, renderiza con recompute: true
-run_cached <- function(file, expr){
+run_cached <- function(file, comparison, expr){
   path <- file.path(params$out_dir, file)
-  if (file.exists(path) && !isTRUE(params$recompute)) return(readRDS(path))
+  if (file.exists(path) && !isTRUE(params$recompute)){
+    res <- readRDS(path)
+    # The saved results are only used if they belong to the same comparison
+    if (all(endsWith(names(res), comparison))) return(res)
+  }
   res <- expr
   saveRDS(res, path)
   res
@@ -97,10 +100,10 @@ run_gsea <- function(data, comparison){
                 adjPvalMethod = "BH")
 }
 
-ora_spectronaut  <- run_cached("ora_spectronaut.rds",  run_ora(spectronaut_DEPs, params$spect_comp))
-ora_nadia        <- run_cached("ora_nadia.rds",        run_ora(nadia_DEPs, params$nadia_comp))
-gsea_spectronaut <- run_cached("gsea_spectronaut.rds", run_gsea(spectronaut_DEPs, params$spect_comp))
-gsea_nadia       <- run_cached("gsea_nadia.rds",       run_gsea(nadia_DEPs, params$nadia_comp))
+ora_spectronaut  <- run_cached("ora_spectronaut.rds", params$spect_comp,  run_ora(spectronaut_DEPs, params$spect_comp))
+ora_nadia        <- run_cached("ora_nadia.rds", params$nadia_comp,        run_ora(nadia_DEPs, params$nadia_comp))
+gsea_spectronaut <- run_cached("gsea_spectronaut.rds", params$spect_comp, run_gsea(spectronaut_DEPs, params$spect_comp))
+gsea_nadia       <- run_cached("gsea_nadia.rds", params$nadia_comp,       run_gsea(nadia_DEPs, params$nadia_comp))
 ```
 
 ```{r}
@@ -109,7 +112,7 @@ gsea_nadia       <- run_cached("gsea_nadia.rds",       run_gsea(nadia_DEPs, para
 ################################################
 # BUILDING THE PROTEIN TABLE OF ONE DEPs OBJECT
 ################################################
-# One row per accession - gene symbol, with DE = TRUE if the protein is Up or Down
+# One row per accession - gene symbol - EntrezID, with DE = TRUE if the protein is Up or Down
 protein_table <- function(deps, comparison){
 
   ################
@@ -126,7 +129,7 @@ protein_table <- function(deps, comparison){
     d <- as.data.frame(SummarizedExperiment::assays(deps)[["DEPs"]])
   }
 
-  needed_cols <- c("Protein.IDs", "Gene.Names", "Change")
+  needed_cols <- c("Protein.IDs", "Gene.Names", "EntrezID", "Change")
   if (!all(needed_cols %in% names(d))){
     stop("Columns not found: ", paste(setdiff(needed_cols, names(d)), collapse = ", "),
          ". Available columns: ", paste(names(d), collapse = ", "))
@@ -149,17 +152,18 @@ protein_table <- function(deps, comparison){
 
   # Both softwares can group proteins differently, so every accession of a group is compared on its own
   split_ids <- function(x){
-    x <- trimws(unlist(strsplit(as.character(x), ";", fixed = TRUE)))
+    x <- trimws(unlist(strsplit(as.character(x), "[;,/]")))
     x[!is.na(x) & nzchar(x)]
   }
 
   tab <- do.call(rbind, lapply(seq_len(nrow(d)), function(i){
     acc  <- unique(sub("-[0-9]+$", "", split_ids(d$Protein.IDs[i])))
     gene <- split_ids(d$Gene.Names[i])
+    ent  <- split_ids(d$EntrezID[i])
     if (length(acc) == 0) return(NULL)
     if (length(gene) == 0) gene <- NA_character_
-    expand.grid(accession = acc, gene = gene, 
-                DE = d$Change[i] %in% c("Up", "Down"),
+    if (length(ent) == 0) ent <- NA_character_
+    expand.grid(accession = acc, gene = gene, entrez = ent, DE = d$Change[i] %in% c("Up", "Down"),
                 stringsAsFactors = FALSE)
   }))
 
@@ -167,42 +171,20 @@ protein_table <- function(deps, comparison){
 }
 
 ###########################################
-# TRANSLATING ENRICHMENT IDs TO ACCESSIONS
+# MATCHING ENRICHMENT IDs WITH THE PROTEINS
 ###########################################
-# The gene IDs of a result can be accessions, gene symbols or Entrez IDs depending on the database
-ids_to_accessions <- function(ids, ptab){
+# Nothing is translated: the IDs of each term are searched in the columns of the DEPs data (EntrezID,
+# Protein.IDs or Gene.Names), so the correspondence is the one made by the package
+match_ids <- function(ids, ptab){
 
   ids <- unique(sub("^[a-z]{2,4}:", "", ids))
   ids <- ids[!is.na(ids) & nzchar(ids)]
 
-  acc_of <- function(x){
-    unique(c(ptab$accession[ptab$accession %in% sub("-[0-9]+$", "", x)],
-             ptab$accession[toupper(ptab$gene) %in% toupper(x)]))
-  }
+  acc_ids <- sub("-[0-9]+$", "", ids)
+  hit     <- ptab$entrez %in% ids | ptab$accession %in% acc_ids | toupper(ptab$gene) %in% toupper(ids)
+  matched <- ids %in% ptab$entrez | acc_ids %in% ptab$accession | toupper(ids) %in% toupper(ptab$gene)
 
-  is_entrez <- grepl("^[0-9]+$", ids)
-  found     <- acc_of(ids[!is_entrez])
-  matched   <- !is_entrez & (sub("-[0-9]+$", "", ids) %in% ptab$accession | toupper(ids) %in% toupper(ptab$gene))
-  unmapped  <- ids[!is_entrez & !matched]
-
-  if (any(is_entrez)){
-    db    <- getExportedValue(params$org_db, params$org_db)
-    valid <- intersect(ids[is_entrez], AnnotationDbi::keys(db, keytype = "ENTREZID"))
-    unmapped <- c(unmapped, setdiff(ids[is_entrez], valid))
-
-    if (length(valid) > 0){
-      map <- suppressMessages(AnnotationDbi::select(db, keys = valid, keytype = "ENTREZID",
-                                                    columns = c("SYMBOL", "UNIPROT")))
-      for (e in valid){
-        m   <- map[map$ENTREZID == e, ]
-        acc <- acc_of(c(m$UNIPROT, m$SYMBOL))
-        if (length(acc) == 0) unmapped <- c(unmapped, e)
-        found <- c(found, acc)
-      }
-    }
-  }
-
-  list(accessions = unique(found), unmapped = unmapped)
+  list(accessions = unique(ptab$accession[hit]), unmapped = ids[!matched])
 }
 
 ######################################
@@ -270,7 +252,7 @@ build_sets <- function(analysis, obj_s, obj_n, ptab_s, ptab_n, dbs_unannotated){
     dbs <- unique(c("GO", "KEGG", dbs_unannotated))
 
     terms    <- stats::setNames(lapply(dbs, function(db) enriched_terms(obj, analysis, db)), dbs)
-    mapped   <- lapply(terms, function(t) ids_to_accessions(unlist(strsplit(t$genes, "/", fixed = TRUE)), ptab))
+    mapped   <- lapply(terms, function(t) match_ids(unlist(strsplit(t$genes, "/", fixed = TRUE)), ptab))
     proteins <- lapply(mapped, function(m) to_level(m$accessions, ptab))
 
     total <- to_level(ptab$accession, ptab)
