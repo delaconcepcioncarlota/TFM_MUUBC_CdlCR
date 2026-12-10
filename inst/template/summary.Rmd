@@ -248,7 +248,8 @@ results_table <- function(db){
 # The terms are stacked in the same axis (one term has only one ontology), so a hidden ontology leaves its rows empty
 go_barplot_combined <- function(rr, a, n_terms, names_onto){
   if (!requireNamespace("highcharter", quietly = TRUE)) return(invisible(NULL))
-  cols <- c(BP = "#0B6E6B", MF = "#2BB5AA", CC = "#1F5F8B")
+  # FIX ME: colours more different between them (teal, orange and blue)
+  cols <- c(BP = "#12908E", MF = "#F28E2B", CC = "#2F5D9E")
 
   ds <- list()
   for (o in intersect(names(cols), rr$ontology)){
@@ -267,13 +268,17 @@ go_barplot_combined <- function(rr, a, n_terms, names_onto){
   cats  <- make.unique(as.character(all_d$Description))
 
   hc <- highcharter::highchart()
-  hc <- highcharter::hc_chart(hc, type = "bar", height = 26 * nrow(all_d) + 150)
+  # FIX ME: the height is also given to the widget (hc_size): with only the height of the chart, the widget keeps the size of the
+  # figure of the chunk and the lower part (the legend with the buttons) was cut. The legend is also at the top
+  h_px <- 26 * nrow(all_d) + 150
+  hc <- highcharter::hc_size(hc, height = h_px)
+  hc <- highcharter::hc_chart(hc, type = "bar", height = h_px)
   hc <- highcharter::hc_title(hc, text = "Biological Process, Molecular Function and Cellular Component",
                               style = list(fontSize = "14px"))
   hc <- highcharter::hc_xAxis(hc, type = "category", labels = list(style = list(fontSize = "11px")))
   hc <- highcharter::hc_yAxis(hc, title = list(text = xlab))
   hc <- highcharter::hc_plotOptions(hc, series = list(stacking = "normal", borderWidth = 0))
-  hc <- highcharter::hc_legend(hc, enabled = TRUE, align = "center", verticalAlign = "bottom")
+  hc <- highcharter::hc_legend(hc, enabled = TRUE, align = "center", verticalAlign = "top")
 
   for (o in names(ds)){
     idx <- which(all_d$onto == o)
