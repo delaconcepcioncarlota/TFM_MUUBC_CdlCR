@@ -328,7 +328,8 @@
 #'
 #' Shared by `GSEA_analysis()` and `ORA_analysis()`. `clusterProfiler::GSEA()` and `enricher()` leave the
 #' slot `keytype` as `"UNKNOWN"` when the annotation is given as TERM2GENE or GSON, and some functions
-#' (for example `setReadable(keyType = "auto")`) read it. The type is taken from the annotation.
+#' (for example `setReadable(keyType = "auto")`) read it. For GO (`enrichGO()` / `gseGO()`) the slot is already set
+#' by clusterProfiler, so it is respected. For the other annotations the type is taken from the annotation.
 #'
 #' @param res Result of `GSEA` or of an ORA function (`gseaResult` or `enrichResult`).
 #' @param annot Annotation, as returned by `get_annotation()`.
@@ -337,39 +338,59 @@
 #' @keywords internal
 #' @noRd
 .set_result_keytype <- function(res, annot) {
-  
+
   ###############
   # CHECKING ARGS
   ###############
-  
+
   if (!methods::.hasSlot(res, "keytype")) {
     warning("The result has no 'keytype' slot (class: ", paste(class(res), collapse = ", "),
             "): it was not set.", call. = FALSE)
     return(res)
   }
-  
+
   ###################
   # SELECTING KEYTYPE
   ###################
-  
-  keytype <- switch(annot$onto,
-                    WP = "ENTREZID",
-                    PC = "SYMBOL",
-                    toupper(as.character(annot$id_type)[1]))
-  
+
+  # FIX ME: for GO the keytype is already in the slot @keytype of the result (enrichGO / gseGO set it), so it is not
+  # taken from annot$id_type any more (it is 'ENTREZ', not 'ENTREZID', and that gave the warning)
+  if (annot$onto == "GO") {
+    current <- as.character(res@keytype)
+
+    if (length(current) == 1 && !is.na(current) && nzchar(current) && toupper(current) != "UNKNOWN") {
+      return(res)
+    }
+
+    # Only if the slot is empty: the keytype that was used in enrichGO() / gseGO()
+    keytype <- as.character(annot$keyType)[1]
+  } else {
+    keytype <- switch(annot$onto,
+                      WP = "ENTREZID",
+                      PC = "SYMBOL",
+                      as.character(annot$id_type)[1])
+  }
+
   # The names of keytype of AnnotationDbi are used (the same in the whole package)
+  keytype <- toupper(keytype)
+
+  # FIX ME: 'ENTREZ' (id_type of the annotation) is the same as 'ENTREZID'
+  if (length(keytype) == 1 && !is.na(keytype) && keytype == "ENTREZ") {
+    keytype <- "ENTREZID"
+  }
+
   if (length(keytype) != 1 || is.na(keytype) || !(keytype %in% c("ENTREZID", "SYMBOL", "UNIPROT"))) {
     warning("The keytype of ", annot$onto, " could not be decided ('", paste(keytype, collapse = ", "),
             "'): it was not set.", call. = FALSE)
     return(res)
   }
-  
+
   ###############
   # SETTING IT
   ###############
-  
+
   res@keytype <- keytype
   methods::validObject(res)
-  
+
   return(res)
 }
