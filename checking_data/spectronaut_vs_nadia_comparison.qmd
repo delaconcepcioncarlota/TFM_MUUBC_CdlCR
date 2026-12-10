@@ -297,7 +297,7 @@ venn_plot <- function(sets, title){
   }
 
   ggVennDiagram::ggVennDiagram(sets, label = "count", label_alpha = 0, set_color = "black") +
-    ggplot2::scale_fill_gradient(low = "#7cbb9d", high = "#7da0ec", name = "Count") +
+    ggplot2::scale_fill_gradient(low = "#ffffff", high = "#29523c", name = "Count") +
     ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.2)) +
     ggplot2::labs(title = title)
 }
@@ -349,6 +349,15 @@ gsea_sets <- build_sets("GSEA", gsea_spectronaut, gsea_nadia, ptab_spect, ptab_n
 
 deps_sets <- list(Spectronaut = to_level(ptab_spect$accession[ptab_spect$DE], ptab_spect),
                   NADIA       = to_level(ptab_nadia$accession[ptab_nadia$DE], ptab_nadia))
+```
+
+# All analysed proteins
+
+```{r}
+total_sets <- list(Spectronaut = to_level(ptab_spect$accession, ptab_spect),
+                   NADIA       = to_level(ptab_nadia$accession, ptab_nadia))
+venn_plot(total_sets, "All analysed proteins")
+venn_table(total_sets, "proteins_total")
 ```
 
 # Differential proteins (DEPs)
