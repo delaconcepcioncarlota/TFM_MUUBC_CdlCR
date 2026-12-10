@@ -1,24 +1,26 @@
 # searching_PPIs.R
 #
-# FIX ME AND RETURN THE MAIN TABLE and sE_track AS ATTRIBUTE
-#
 #' Search the relevant proteins that are not associated to any enriched term
 #'
-#' The DEPs and the ORA / GSEA results of a given comparision are used to find the
-#' significant proteins (Up or Down) that are not in any enriched term, ordered by relevance.
+#' The DEPs (assay "DEPs") and the ORA / GSEA results (`metadata(se_track)$results`) of `comparison` are used to find the
+#' significant proteins (Up or Down) that are not in any enriched term, ordered by relevance (see below). It does not need
+#' any other function of the package to be run before.
 #'
 #' The relevance of a protein is `|logFC| * -log10(adj.P.Val)` (https://doi.org/10.1093/bioinformatics/btr671).
 #'
 #' @param se_track SummarizedExperiment with the assay "DEPs" and the enrichment results in its metadata.
 #' @param comparison name of the comparison to analyse.
 #' @param analyses names of the results of `metadata(se_track)$results` to use (`NULL`, all of them).
-#' @return The updated `se_track`. The table of the relevant proteins is saved in `metadata(se_track)$results[["relevance_<comparison>"]]` (data.frame with the significant proteins that are not annotated
+#'
+#' @return The updated `se_track`. The table of the relevant proteins is saved in
+#'   `metadata(se_track)$results[["relevance_<comparison>"]]` (data.frame with the significant proteins that are not annotated
 #'   in any analysis, ordered from the highest to the lowest relevance). The lists of annotated and non annotated proteins of
 #'   each analysis are its attributes `annotated_proteins` and `non_annotated_proteins`, and its attribute `se_track` is the
 #'   `se_track` of the ORA / GSEA analysis where it comes from. The step
 #'   `computing_relevance_<comparison>` records the analyses and the proteins used.
 #'
 #' @export
+
 relevance_significant_proteins <- function(se_track, comparison, analyses = NULL){
 
   ###############
@@ -385,24 +387,32 @@ relevance_significant_proteins <- function(se_track, comparison, analyses = NULL
 
 #' Search protein-protein interactions of the most relevant proteins
 #'
-#' Looks for the STRING interactors of the proteins that are not in any enriched term, starting with the most relevant ones,
-#' until `n_proteins` of them have PPIs. It only needs `se_track`. If `peptide_codes` is not given, the proteins are taken from
-#' `results[["relevance_<comparison>"]]` (it is computed if it does not exist, see [relevance_significant_proteins()]).
+#' It only needs `se_track` (the DEPs, the enrichment results of the comparison and `protein_annotations`). The candidate
+#' proteins are the `peptide_codes` given or, if they are not given, the proteins of the table
+#' `metadata(se_track)$results[["relevance_<comparison>"]]` ([relevance_significant_proteins()]; if the table does not exist
+#' it is computed).
 #'
-#' A protein has PPIs if some of its interactors is in an enriched GO term of the comparison or, if none is, if some
-#' interactor is significant (Up or Down). In that case the most specific GO terms of those interactors are searched
-#' (`interactors_GO`). If fewer than `n_proteins` have PPIs, the list is completed with the most relevant ones
-#' without PPIs. With `peptide_codes`, only those proteins are searched and all of them are returned.
+#' The candidates are searched in STRING one by one, following their relevance (from the highest to the lowest), until `n_proteins`
+#' of them have PPIs (at most `max_candidates` proteins are searched; the next protein is only searched if it is needed). A protein
+#' has PPIs when some of its interactors belongs to an enriched GO term (any GO analysis of the comparison). If the protein has no
+#' interactors, or none of them is in an enriched GO term, it has no PPIs (`PPIs` is `NULL` and the reason is in `no_PPI_reason`).
+#' The proteins without PPIs are kept in order of relevance. If there are less than `n_proteins`
+#' proteins with PPIs, the result has the proteins with PPIs and, until `n_proteins`, the most relevant proteins without PPIs.
+#' If `peptide_codes` is given, only those proteins are searched and all of them are returned.
 #'
-#' The result of each protein is saved in `results[["<comparison>_<GeneName>"]]`. Its element `PPIs` is the table of interactors
-#' (`NULL` if there are none, the reason is in `no_PPI_reason`), and its attributes keep the rest of the STRING information
-#' (`string_id`, `PPI_criterion`, `interactors_GO`, `interactions` and `network`). GO terms, HPP information and AlphaFun
-#' are added to the same element by [protein_GO_terms()], [protein_HPP_info()] and [protein_AlphaFun()]. A step
-#' `PPIs_<comparison>_<GeneName>` records the protein, the comparison, the analyses and the parameters used.
+#' The result of each protein is saved in `metadata(se_track)$results[["<comparison>_<GeneName>"]]`: the element `PPIs` is the
+#' table of interactors (`NULL` if the protein has no PPIs; the reason is in `no_PPI_reason`). The table is the one used to know which interactors belong
+#' to an enriched term. Its attributes have the rest of the information: `string_id`, `PPI_criterion`, `interactors_GO`,
+#' `interactions` and `network` (downloaded from STRING). The elements `protein`,
+#' `gene` and `comparison` identify the protein. The GO terms, the HPP information and AlphaFun are added to the same element by
+#' [protein_GO_terms()], [protein_HPP_info()] and [protein_AlphaFun()], which are independent of this function.
+#'
+#' For each protein a step `PPIs_<comparison>_<GeneName>` records the protein, the comparison, the enrichment analyses used and
+#' the parameters.
 #'
 #' @param se_track SummarizedExperiment with the assay "DEPs", the enrichment results and `protein_annotations`.
 #' @param comparison name of the comparison.
-#' @param specie scientific name of the species (NULL as default, It is taken from the steps of `se_track`: `species_used`).
+#' @param specie scientific name of the species (`NULL`, it is taken from the steps of `se_track`: `species_used`).
 #' @param n_proteins number of proteins that are returned (the proteins with PPIs and, if there are not enough, the most
 #'   relevant ones without PPIs).
 #' @param peptide_codes UniProt IDs (`Protein.IDs` of the DEPs) of the proteins that should be analysed. If it is
@@ -412,8 +422,6 @@ relevance_significant_proteins <- function(se_track, comparison, analyses = NULL
 #' @param network_type "functional" or "physical".
 #' @param OrgDb OrgDb package used to search the GO terms of the interactors (`NULL`, it is chosen from `specie`).
 #' @param max_candidates maximum number of proteins searched in STRING.
-#' @param max_interactors_GO maximum number of significant interactors (the ones with the highest STRING score) whose GO terms
-#'   are searched when no interactor is enriched in GO.
 #' @param verbose if `TRUE` a progress bar is shown.
 #'
 #' @return The updated `se_track`. Use [get_PPIs()] to read the results.
@@ -425,7 +433,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
                                 required_score = 700, limit = 20,
                                 network_type = "functional",
                                 OrgDb = NULL,
-                                max_candidates = 50, max_interactors_GO = 10, verbose = TRUE){
+                                max_candidates = 50, verbose = TRUE){
 
   ################
   # CHECKING ARGS
@@ -528,10 +536,10 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
   # SEARCHING PPIs (until n_proteins have them)
   ################################################
 
-  # A protein has PPIs if some interactor is in an enriched GO term or, if none is, if some interactor is significant
+  # A protein has PPIs if some interactor is in an enriched GO term
 
-  with_ppi    <- list()       # Proteins with PPIs (some interactor in a GO enriched term or significant)
-  without_ppi <- list()       # Proteins without PPIs: protein id -> reason
+  with_ppi    <- list()       # proteins with PPIs (some interactor in an enriched GO term)
+  without_ppi <- list()       # proteins without PPIs: protein id -> reason
   tick <- .ppi_bar(length(proteins_to_search), verbose)
 
   for (prot in proteins_to_search){
@@ -563,33 +571,25 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
     }
 
     mapping <- attr(partners, "mapping")
-    in_data <- .symbols_in_data(unique(as.character(partners$preferredName_B)), DEPs_comp)
 
     # Enriched terms of the interactors (all the analyses of the comparison)
     protein_terms <- .interactors_in_terms(stats::setNames(list(partners), prot),
                                            protein_annotations, annotated_proteins, enriched_terms)[[prot]]
 
-    # Criterion 1: some interactor is in an enriched GO term
+    # The protein has PPIs only if some interactor is in an enriched GO term
     go_rows <- if (is.null(protein_terms)) NULL else protein_terms[grepl("^(ORA|GSEA)_GO_", protein_terms$analysis), , drop = FALSE]
     enriched_go <- !is.null(go_rows) && nrow(go_rows) > 0
 
-    # Criterion 2 (if there is no interactor in GO): some interactor is significant
-    significant <- in_data[in_data$In_data & in_data$Change %in% c("Up", "Down"), , drop = FALSE]
-
-    if (!enriched_go && nrow(significant) == 0){
-      without_ppi[[prot]] <- "no interactor is enriched in a GO term or significant in DEPs"
+    # FIX ME: no interactor in an enriched GO term -> no PPIs (the GO term and the HPP information of the protein itself
+    # are searched afterwards, only for the selected proteins). The interactors are not searched in the data or in GO any more
+    if (!enriched_go){
+      without_ppi[[prot]] <- "no interactor is enriched in a GO term"
       next
     }
 
-    # GO terms of the significant interactors, only if no interactor is enriched in GO
-    interactors_GO <- NULL
-    if (!enriched_go){
-      significant <- significant[order(-partners$score[match(significant$Interactor, partners$preferredName_B)]), , drop = FALSE]
-      significant <- utils::head(significant, max_interactors_GO)
-      interactors_GO <- .interactors_GO_terms(significant, specie, OrgDb)
-    }
+    in_data <- .symbols_in_data(unique(as.character(partners$preferredName_B)), DEPs_comp)
 
-    # Interactions between the protein and its interactors
+    # Interactions between the protein and its interactors (extra STRING call)
     network <- tryCatch(.string_network(c(mapping$stringId, as.character(partners$stringId_B)),
                                         taxa, required_score, network_type),
                         error = function(e){
@@ -598,14 +598,14 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
                           data.frame()
                         })
 
-    ppi_table <- .ppi_table(prot, mapping, partners, in_data, protein_terms, interactors_GO)
+    ppi_table <- .ppi_table(prot, mapping, partners, in_data, protein_terms)
 
     with_ppi[[prot]] <- list(string_id = as.character(mapping$stringId),
                              gene = as.character(mapping$preferredName),
                              interactions = partners,
                              network = network,
-                             interactors_GO = interactors_GO,
-                             PPI_criterion = if (enriched_go) "enriched_GO" else "significant_GO",
+                             interactors_GO = NULL,
+                             PPI_criterion = "enriched_GO",
                              interactors_table = ppi_table)
   }
 
@@ -614,6 +614,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
   ###############################################
 
   # The proteins without PPIs are in order of relevance. Only the 'n_proteins - n' first ones are kept
+  # (all of them if peptide_codes is given)
   selected_without <- names(without_ppi)
   if (fill_up){
     selected_without <- utils::head(selected_without, max(n_proteins - length(with_ppi), 0))
@@ -633,7 +634,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
 
   selected <- c(names(with_ppi), selected_without)
 
-  # A new automatic selection replaces the previous one
+  # A new automatic selection replaces the previous one (the proteins of an old selection are removed)
   if (fill_up){
     se_metadata <- S4Vectors::metadata(se_track)
     old <- names(.selected_entries(se_track, comparison))
@@ -650,7 +651,8 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
     gene <- if (has_ppi) with_ppi[[prot]]$gene else if (nrow(row) > 0) trimws(strsplit(as.character(row$Gene.Names[1]), ";")[[1]][1]) else NA_character_
     key  <- .gene_key(gene, prot)
 
-    # The table of interactors is the result, the rest of the information is kept in its attributes
+    # The table of interactors is the result (NULL if the protein has no PPIs, then the reason is saved apart);
+    # the rest of the information is kept in its attributes
     ppi_df <- NULL
     if (has_ppi){
       ppi_df <- with_ppi[[prot]]$interactors_table
@@ -686,8 +688,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
                                            network_type = network_type,
                                            string_api_url = .string_api_url,
                                            string_id = if (has_ppi) with_ppi[[prot]]$string_id else NA_character_,
-                                           OrgDb = OrgDb,
-                                           max_interactors_GO = max_interactors_GO))
+                                           OrgDb = OrgDb))
   }
 
   return(se_track)
@@ -699,7 +700,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
 #' @param total number of ticks.
 #' @param verbose if `FALSE` nothing is shown.
 #'
-#' @return A function with one argument, the protein, that advances the bar.
+#' @return A function with one argument (the protein) that advances the bar.
 #'
 #' @keywords internal
 
@@ -782,8 +783,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
     terms <- as.character(collapsed[in_data$Interactor])
   }
 
-  # Specific GO terms of the significant interactors 
-  # Only searched if no interactor is enriched in GO
+  # Specific GO terms of the significant interactors (only searched if no interactor is enriched in GO)
   specific_go <- rep(NA_character_, nrow(in_data))
   if (!is.null(interactors_GO) && nrow(interactors_GO) > 0){
     collapsed <- tapply(paste0(interactors_GO$Description, " (", interactors_GO$ID, ")"),
@@ -868,8 +868,8 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
   ################################################
   # COMMON SPECIES (no internet connection needed)
   ################################################
-  # NCBI taxonomy ids of the usual species (checked against rest.uniprot.org)
-  # UniProt is only called for the other ones
+  
+  # (rest.uniprot.org can be blocked in some networks). Check them if you add more species.
   common_taxa <- c("homo sapiens" = 9606, "mus musculus" = 10090, "rattus norvegicus" = 10116,
                    "bos taurus" = 9913, "sus scrofa" = 9823, "gallus gallus" = 9031,
                    "danio rerio" = 7955, "drosophila melanogaster" = 7227,
@@ -1034,7 +1034,7 @@ search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
                                            network_type = network_type,
                                            caller_identity = "PROA"))
 
-  # FIX ME: If the score of ascore or escore is lower than... search something to determine the threshold.
+  # if the score of ascore or escore is lower than... search something to determine the threshold.
 
   ###################
   # RETURNING RESULT
@@ -1143,6 +1143,8 @@ search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
     unique(as.character(x))
   })
 
+  # The names of annotated_proteins are the full names of the analyses (e.g. ORA_GO_BP_<comparison>), the same
+  # as names(metadata(se_track)$results), so they are matched directly. ORA and GSEA analyses are both taken in count
   analyses <- names(annotated_proteins)[names(annotated_proteins) != "shared"]
   missing_results <- setdiff(analyses, names(enriched_terms))
 
