@@ -297,7 +297,7 @@ venn_plot <- function(sets, title){
   }
 
   ggVennDiagram::ggVennDiagram(sets, label = "count", label_alpha = 0, set_color = "black") +
-    ggplot2::scale_fill_gradient(low = "#F1EEF8", high = "#8C6BC8", name = "Count") +
+    ggplot2::scale_fill_gradient(low = "#7cbb9d", high = "#7da0ec", name = "Count") +
     ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.2)) +
     ggplot2::labs(title = title)
 }
