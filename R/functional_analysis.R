@@ -22,10 +22,13 @@
 #' Finally, if include_tracking is TRUE, the track parameters will be displayed.
 #'
 #' @param ORA_results named list with the ORA results (enrichResult) of all the comparisons, with the `se_track` attribute.
-#' @param GSEA_result named list with the GSEA results (gseaResult) of all the comparisons, with the `se_track` attribute.
-#'   At least one of `ORA_results` and `GSEA_result` is needed.
+#' @param GSEA_results named list with the GSEA results (gseaResult) of all the comparisons, with the `se_track` attribute.
+#'   At least one of `ORA_results` and `GSEA_results` is needed.
 #' @param comparison comparisons to analyse (`"ALL"`, all of them).
-#' @param export_dir folder where the zip file is saved.
+#' @param export_dir folder where the zip file is saved. By default (`getwd()`), the working directory. If the folder
+#' does not exist it is created.
+#' @param file_name name of the zip file and of the html report, without extension. If `NULL` (the default),
+#' `"functional_analysis"` is used. If the name has the extension `.zip` or `.html` it is removed.
 #' @param include_tracking if `TRUE` the steps of `se_track` are shown at the end of the report.
 #' @param n_terms number of terms shown in each plot.
 #' @param n_sets number of gene sets shown in the GSEA plots.
@@ -38,9 +41,9 @@
 #' for the plots that cannot use it. It also colours the KEGG pathway maps (`pathways_graphs()`).
 #' @param hpp_table table downloaded from the HPP Portal with the FE scores (see [HPP_portal_info()]).
 #'
-#' @return Invisibly, the path of the zip file (`functional_analysis.zip`) with:
+#' @return Invisibly, the path of the zip file (`<export_dir>/<file_name>.zip`, by default `functional_analysis.zip`) with:
 #' \itemize{
-#'   \item `functional_analysis.html`, the report
+#'   \item `<file_name>.html`, the report
 #'   \item `pics/<annotation>/`, the plots of each annotation, and `pics/PPIs/`, the PPI networks (svg)
 #'   \item `tables/`, `plots_report.tsv`, the non annotated proteins, and in `tables/PPIs/` the interactions
 #'   downloaded from STRING and the tables of each protein
@@ -53,8 +56,8 @@
 #'
 #' @export
 
-functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparison = "ALL",
-                                export_dir = getwd(), include_tracking = FALSE,
+functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, comparison = "ALL",
+                                export_dir = getwd(), file_name = NULL, include_tracking = FALSE,
                                 n_terms = 10, n_sets = 5, n_ppi_proteins = 5,
                                 palette = NULL, hpp_table = getOption("PROA.hpp_table")){
 
@@ -76,19 +79,42 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
   if (!is.numeric(n_ppi_proteins) || length(n_ppi_proteins) != 1 || n_ppi_proteins < 1){
     stop("'n_ppi_proteins' must be a number greater than 0")
   }
-  
-  if (is.null(ORA_results) && is.null(GSEA_result)){
-    stop("'ORA_results' or 'GSEA_result' must be given")
+
+  # export_dir: if it is NULL the working directory is used
+  if (is.null(export_dir)){
+    export_dir <- getwd()
   }
-  inputs <- list(ORA = ORA_results, GSEA = GSEA_result)
+  if (!is.character(export_dir) || length(export_dir) != 1 || is.na(export_dir) || !nzchar(export_dir)){
+    stop("'export_dir' must be a single folder path")
+  }
+
+  # file_name: NULL -> "functional_analysis". The extension (.zip / .html) is removed and the characters that
+  # are not valid in a file name are replaced by "_"
+  if (is.null(file_name)){
+    file_name <- "functional_analysis"
+  } else {
+    if (!is.character(file_name) || length(file_name) != 1 || is.na(file_name) || !nzchar(trimws(file_name))){
+      stop("'file_name' must be NULL or a single non-empty character")
+    }
+    file_name <- sub("\\.(zip|html)$", "", trimws(file_name), ignore.case = TRUE)
+    file_name <- gsub("[^A-Za-z0-9._ -]", "_", file_name)
+    if (!nzchar(file_name)){
+      stop("'file_name' is not valid")
+    }
+  }
+
+  if (is.null(ORA_results) && is.null(GSEA_results)){
+    stop("'ORA_results' or 'GSEA_results' must be given")
+  }
+  inputs <- list(ORA = ORA_results, GSEA = GSEA_results)
   inputs <- inputs[!vapply(inputs, is.null, logical(1))]
-  
+
   for (a in names(inputs)){
     if (!is.list(inputs[[a]]) || length(inputs[[a]]) == 0 || is.null(names(inputs[[a]]))){
       stop("The ", a, " results must be a non-empty named list (one result per annotation and comparison)")
     }
   }
-  
+
   se <- NULL
   for (a in names(inputs)){
     se_a <- attr(inputs[[a]], "se_track")
@@ -100,9 +126,9 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
   if (is.null(se)){
     stop("The ORA / GSEA results must have the 'se_track' attribute (SummarizedExperiment)")
   }
-  
+
   DEPs_df <- .get_DEPs(se)
-  
+
   # The results that are not in se_track yet are added (names ORA_GO_BP_<comparison>, GSEA_KEGG_<comparison>...)
   analysis_names <- character(0)
   for (a in names(inputs)){
@@ -110,7 +136,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
     for (i in seq_len(nrow(idx))){
       res_obj <- inputs[[a]][[idx$name[i]]]
       if (!(methods::is(res_obj, "enrichResult") || methods::is(res_obj, "gseaResult"))) next
-      
+
       canonical <- paste0(idx$analysis[i], "_", sub("^(ORA|GSEA)_", "", idx$name[i]))
       if (!(canonical %in% names(S4Vectors::metadata(se)$results))){
         se <- add_results(se, new_result = res_obj, transformation = canonical,
@@ -119,7 +145,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
       analysis_names <- c(analysis_names, canonical)
     }
   }
-  
+
   enrichment_data <- S4Vectors::metadata(se)$results[unique(analysis_names)]
   if (length(enrichment_data) == 0){
     stop("No enrichResult or gseaResult object was found in the ORA / GSEA results")
@@ -242,7 +268,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
     }
 
     all_plots[[nm]] <- plots_nm
-    
+
     # pathways_graphs() function saves one svg per pathway (named after its ID) in the folder of the annotation.
     if (is_kegg){
       kegg_res   <- as.data.frame(res)
@@ -393,7 +419,9 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
   tmp_template <- file.path(tmp_dir, "summary.Rmd")
   file.copy(template, tmp_template)
 
-  html_file <- file.path(tmp_dir, "functional_analysis.html")
+  # The html has the name given in file_name (by default functional_analysis.html)
+  html_name <- paste0(file_name, ".html")
+  html_file <- file.path(tmp_dir, html_name)
 
   # The report reads everything it can from se_track: the plot report and the failures of the PPI search are kept in its metadata
   se_metadata <- S4Vectors::metadata(se)
@@ -419,11 +447,12 @@ functional_analysis <- function(ORA_results = NULL, GSEA_result = NULL, comparis
   # ZIPPING
   ###############
 
-  # zip contains functional_analysis.html, the pics/ (one subfolder per annotation and PPIs) and the tables/ folders
+  # zip contains <file_name>.html, the pics/ (one subfolder per annotation and PPIs) and the tables/ folders.
+  # It is saved in export_dir (by default the working directory) as <file_name>.zip
   dir.create(export_dir, showWarnings = FALSE, recursive = TRUE)
-  zip_file <- file.path(normalizePath(export_dir), "functional_analysis.zip")
+  zip_file <- file.path(normalizePath(export_dir), paste0(file_name, ".zip"))
 
-  zip::zip(zip_file, files = c("functional_analysis.html", "pics", "tables"), root = tmp_dir)
+  zip::zip(zip_file, files = c(html_name, "pics", "tables"), root = tmp_dir)
 
   success <- TRUE
   message("The result is saved in ", zip_file)
