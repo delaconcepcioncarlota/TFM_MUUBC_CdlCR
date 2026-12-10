@@ -17,7 +17,7 @@ params:
   spect_file: "../Spectronaut_PLC_MTA_candidates_all.tsv"
   nadia_file: "../pattern_profiler_MTA.nadia"
   spect_comp: "C.48H.50MTA-48H.0MTA"
-  nadia_comp: "h24_10MTA - h24_0MTA"
+  nadia_comp: "h48_50MTA - h48_0MTA"
   logFC: 0.26
   adj_pvalue: 0.05
   id_level: "protein"            # "protein" (UniProt accession) or "gene" (gene symbol)
@@ -158,7 +158,8 @@ protein_table <- function(deps, comparison){
     gene <- split_ids(d$Gene.Names[i])
     if (length(acc) == 0) return(NULL)
     if (length(gene) == 0) gene <- NA_character_
-    expand.grid(accession = acc, gene = gene, DE = d$Change[i] %in% c("Up", "Down"),
+    expand.grid(accession = acc, gene = gene, 
+                DE = d$Change[i] %in% c("Up", "Down"),
                 stringsAsFactors = FALSE)
   }))
 
@@ -288,12 +289,9 @@ build_sets <- function(analysis, obj_s, obj_n, ptab_s, ptab_n, dbs_unannotated){
 
   list(
     GO_terms             = pair(s$terms$GO$ID, n$terms$GO$ID),
-    GO_proteins          = pair(s$proteins$GO, n$proteins$GO),
     GO_DEPs              = pair(intersect(s$proteins$GO, s$deps), intersect(n$proteins$GO, n$deps)),
     KEGG_terms           = pair(s$terms$KEGG$ID, n$terms$KEGG$ID),
-    KEGG_proteins        = pair(s$proteins$KEGG, n$proteins$KEGG),
     KEGG_DEPs            = pair(intersect(s$proteins$KEGG, s$deps), intersect(n$proteins$KEGG, n$deps)),
-    unannotated_proteins = pair(s$unannotated, n$unannotated),
     unannotated_DEPs     = pair(intersect(s$unannotated, s$deps), intersect(n$unannotated, n$deps)),
     terms_info           = unique(do.call(rbind, lapply(c(s$terms, n$terms), function(t) t[, c("ID", "Description")]))),
     unmapped             = rbind(Spectronaut = s$unmapped, NADIA = n$unmapped)
@@ -367,90 +365,50 @@ dbs_unannotated <- c("GO", "KEGG", "MKEGG", "WP", "PC")
 ora_sets  <- build_sets("ORA", ora_spectronaut, ora_nadia, ptab_spect, ptab_nadia, dbs_unannotated)
 gsea_sets <- build_sets("GSEA", gsea_spectronaut, gsea_nadia, ptab_spect, ptab_nadia, dbs_unannotated)
 
-protein_sets <- list(
-  total = list(Spectronaut = to_level(ptab_spect$accession, ptab_spect),
-               NADIA       = to_level(ptab_nadia$accession, ptab_nadia)),
-  DEPs  = list(Spectronaut = to_level(ptab_spect$accession[ptab_spect$DE], ptab_spect),
-               NADIA       = to_level(ptab_nadia$accession[ptab_nadia$DE], ptab_nadia))
-)
+deps_sets <- list(Spectronaut = to_level(ptab_spect$accession[ptab_spect$DE], ptab_spect),
+                  NADIA       = to_level(ptab_nadia$accession[ptab_nadia$DE], ptab_nadia))
 ```
 
-# Proteins of both statistical analyses
-
-## All analysed proteins
+# Differential proteins (DEPs)
 
 ```{r}
-venn_plot(protein_sets$total, "All analysed proteins")
-venn_table(protein_sets$total, "proteins_total")
-```
-
-## Differential proteins (DEPs)
-
-```{r}
-venn_plot(protein_sets$DEPs, "Differential proteins")
-venn_table(protein_sets$DEPs, "proteins_DEPs")
+venn_plot(deps_sets, "Differential proteins")
+venn_table(deps_sets, "proteins_DEPs")
 ```
 
 # Over-representation analysis (ORA)
 
-In ORA the proteins of an enriched term come from the differential proteins, so the diagrams of all proteins and of DEPs are expected to be the same.
+DEPs in enriched terms are the differential proteins found in the genes of those terms.
 
-## GO terms (BP, MF and CC together)
+## Enriched GO terms (BP, MF and CC together)
 
 ```{r}
 venn_plot(ora_sets$GO_terms, "ORA: enriched GO terms")
 venn_table(ora_sets$GO_terms, "ORA_GO_terms", ora_sets$terms_info)
 ```
 
-## Proteins in enriched GO terms
-
-### All proteins
-
-```{r}
-venn_plot(ora_sets$GO_proteins, "ORA: proteins in enriched GO terms")
-venn_table(ora_sets$GO_proteins, "ORA_GO_proteins")
-```
-
-### DEPs
+## DEPs in enriched GO terms
 
 ```{r}
 venn_plot(ora_sets$GO_DEPs, "ORA: DEPs in enriched GO terms")
 venn_table(ora_sets$GO_DEPs, "ORA_GO_DEPs")
 ```
 
-## KEGG pathways
+## Enriched KEGG pathways
 
 ```{r}
 venn_plot(ora_sets$KEGG_terms, "ORA: enriched KEGG pathways")
 venn_table(ora_sets$KEGG_terms, "ORA_KEGG_pathways", ora_sets$terms_info)
 ```
 
-## Proteins in enriched KEGG pathways
-
-### All proteins
-
-```{r}
-venn_plot(ora_sets$KEGG_proteins, "ORA: proteins in enriched KEGG pathways")
-venn_table(ora_sets$KEGG_proteins, "ORA_KEGG_proteins")
-```
-
-### DEPs
+## DEPs in enriched KEGG pathways
 
 ```{r}
 venn_plot(ora_sets$KEGG_DEPs, "ORA: DEPs in enriched KEGG pathways")
 venn_table(ora_sets$KEGG_DEPs, "ORA_KEGG_DEPs")
 ```
 
-## Proteins not associated to any enriched term
-
-### All proteins
-
-```{r}
-venn_plot(ora_sets$unannotated_proteins, "ORA: proteins not in any enriched term")
-venn_table(ora_sets$unannotated_proteins, "ORA_unannotated_proteins")
-```
-
-### DEPs
+## DEPs not associated to any enriched term
 
 ```{r}
 venn_plot(ora_sets$unannotated_DEPs, "ORA: DEPs not in any enriched term")
@@ -459,64 +417,37 @@ venn_table(ora_sets$unannotated_DEPs, "ORA_unannotated_DEPs")
 
 # Gene set enrichment analysis (GSEA)
 
-In GSEA the proteins of an enriched term are the leading edge ones (`core_enrichment`), which can include non differential proteins.
+Only the differential proteins of the leading edge (`core_enrichment`) are compared.
 
-## GO terms (BP, MF and CC together)
+## Enriched GO terms (BP, MF and CC together)
 
 ```{r}
 venn_plot(gsea_sets$GO_terms, "GSEA: enriched GO terms")
 venn_table(gsea_sets$GO_terms, "GSEA_GO_terms", gsea_sets$terms_info)
 ```
 
-## Proteins in enriched GO terms
-
-### All proteins
-
-```{r}
-venn_plot(gsea_sets$GO_proteins, "GSEA: proteins in enriched GO terms")
-venn_table(gsea_sets$GO_proteins, "GSEA_GO_proteins")
-```
-
-### DEPs
+## DEPs in enriched GO terms
 
 ```{r}
 venn_plot(gsea_sets$GO_DEPs, "GSEA: DEPs in enriched GO terms")
 venn_table(gsea_sets$GO_DEPs, "GSEA_GO_DEPs")
 ```
 
-## KEGG pathways
+## Enriched KEGG pathways
 
 ```{r}
 venn_plot(gsea_sets$KEGG_terms, "GSEA: enriched KEGG pathways")
 venn_table(gsea_sets$KEGG_terms, "GSEA_KEGG_pathways", gsea_sets$terms_info)
 ```
 
-## Proteins in enriched KEGG pathways
-
-### All proteins
-
-```{r}
-venn_plot(gsea_sets$KEGG_proteins, "GSEA: proteins in enriched KEGG pathways")
-venn_table(gsea_sets$KEGG_proteins, "GSEA_KEGG_proteins")
-```
-
-### DEPs
+## DEPs in enriched KEGG pathways
 
 ```{r}
 venn_plot(gsea_sets$KEGG_DEPs, "GSEA: DEPs in enriched KEGG pathways")
 venn_table(gsea_sets$KEGG_DEPs, "GSEA_KEGG_DEPs")
 ```
 
-## Proteins not associated to any enriched term
-
-### All proteins
-
-```{r}
-venn_plot(gsea_sets$unannotated_proteins, "GSEA: proteins not in any enriched term")
-venn_table(gsea_sets$unannotated_proteins, "GSEA_unannotated_proteins")
-```
-
-### DEPs
+## DEPs not associated to any enriched term
 
 ```{r}
 venn_plot(gsea_sets$unannotated_DEPs, "GSEA: DEPs not in any enriched term")
@@ -540,7 +471,7 @@ count_sets <- function(sets){
 }
 
 compared <- setdiff(names(ora_sets), c("terms_info", "unmapped"))
-all_sets <- c(list(Proteins_total = protein_sets$total, Proteins_DEPs = protein_sets$DEPs),
+all_sets <- c(list(Proteins_DEPs = deps_sets),
               stats::setNames(ora_sets[compared], paste0("ORA_", compared)),
               stats::setNames(gsea_sets[compared], paste0("GSEA_", compared)))
 
