@@ -52,7 +52,7 @@ div.tocify {
 }
 ```
 
-```{r font, results='asis'}
+```{r font, results='asis', echo=FALSE}
 # Font of the report (params$font, set with options(PROA.font = "<font name>") before functional_analysis()).
 # It is NOT downloaded: it is used only if it is installed in the computer that opens the html; if not, the
 # default sans-serif font of the system is used
@@ -243,6 +243,59 @@ results_table <- function(db){
   }
 }
 
+# FIX ME: interactive barplot with BP, MF and CC in the same chart (only for comparing with the three separate barplots):
+# each ontology is a series with its own colour (blue-green tones) and clicking its name in the legend shows or hides it.
+# The terms are stacked in the same axis (one term has only one ontology), so a hidden ontology leaves its rows empty
+go_barplot_combined <- function(rr, a, n_terms, names_onto){
+  if (!requireNamespace("highcharter", quietly = TRUE)) return(invisible(NULL))
+  cols <- c(BP = "#0B6E6B", MF = "#2BB5AA", CC = "#1F5F8B")
+
+  ds <- list()
+  for (o in intersect(names(cols), rr$ontology)){
+    d <- as.data.frame(get_res(a, rr$name[rr$ontology == o][1]))
+    if (nrow(d) == 0) next
+    d       <- head(d[order(d$p.adjust), , drop = FALSE], n_terms)
+    xlab    <- if ("Count" %in% names(d)) "Count" else "Set size"
+    d$value <- if ("Count" %in% names(d)) d$Count else d$setSize
+    d$ratio <- if ("GeneRatio" %in% names(d)) as.character(d$GeneRatio) else ""
+    d$onto  <- o
+    ds[[o]] <- d[, c("ID", "Description", "p.adjust", "value", "ratio", "onto")]
+  }
+  if (length(ds) == 0) return(invisible(NULL))
+
+  all_d <- do.call(rbind, ds)
+  cats  <- make.unique(as.character(all_d$Description))
+
+  hc <- highcharter::highchart()
+  hc <- highcharter::hc_chart(hc, type = "bar", height = 26 * nrow(all_d) + 150)
+  hc <- highcharter::hc_title(hc, text = "Biological Process, Molecular Function and Cellular Component",
+                              style = list(fontSize = "14px"))
+  hc <- highcharter::hc_xAxis(hc, type = "category", labels = list(style = list(fontSize = "11px")))
+  hc <- highcharter::hc_yAxis(hc, title = list(text = xlab))
+  hc <- highcharter::hc_plotOptions(hc, series = list(stacking = "normal", borderWidth = 0))
+  hc <- highcharter::hc_legend(hc, enabled = TRUE, align = "center", verticalAlign = "bottom")
+
+  for (o in names(ds)){
+    idx <- which(all_d$onto == o)
+    pts <- lapply(seq_len(nrow(all_d)), function(i){
+      pt <- list(name = cats[i])
+      if (i %in% idx){
+        pt <- c(pt, list(y = all_d$value[i], id = all_d$ID[i], padj = signif(all_d$p.adjust[i], 3),
+                         ratio = all_d$ratio[i]))
+      }
+      pt
+    })
+    hc <- highcharter::hc_add_series(hc, data = pts, name = paste0(names_onto[[o]], " (", o, ")"), color = cols[[o]])
+  }
+
+  hc <- highcharter::hc_tooltip(hc, useHTML = TRUE, headerFormat = "",
+          pointFormat = paste0("<b>{point.name}</b><br/>{series.name}<br/>ID: {point.id}<br/>", xlab,
+                               ": <b>{point.y}</b><br/>GeneRatio: {point.ratio}<br/>p.adjust: <b>{point.padj}</b>"))
+  cat("\n\n<p><strong>All the subontologies together</strong> (click on BP, MF or CC in the legend to show or hide it)</p>\n\n")
+  print(htmltools::tagList(htmltools::div(style = "max-width:760px;", hc)))
+  invisible(NULL)
+}
+
 # Barplot of the GO terms of each comparison: one plot per subontology (BP, MF, CC), each with its own colour
 # and its own colour scale (legend). The fill is -log10(adjusted p-value): the darker, the more significant
 go_barplot <- function(n_terms){
@@ -299,6 +352,8 @@ go_barplot <- function(n_terms){
           print(p)
         }
       }
+      # FIX ME: the chart with the three ontologies together, after the three separate ones
+      go_barplot_combined(rr, a, n_terms, names_onto)
     }
   }
 }
@@ -321,17 +376,9 @@ section <- function(db, title = TRUE){
 
       for (i in seq_len(nrow(rr))){
         h(rr$comparison[i], lvl_o)
-
-        # A result without enriched terms is shown as a message (enrichment_reactable() stops if it is empty)
-        res_i <- get_res(a, rr$name[i])
-        if (nrow(as.data.frame(res_i)) == 0){
-          cat("<div class='alert alert-info'>No enriched terms in this result.</div>\n")
-          next
-        }
-
         # FIX ME: probar tambien con enrichment_widget
         fold("Table", print(htmltools::tagList(
-          PROA::enrichment_reactable(res_i,
+          PROA::enrichment_reactable(get_res(a, rr$name[i]),
                                      element_id = paste0("tbl_", make.names(rr$name[i])))
         )))
       }
@@ -386,7 +433,8 @@ box <- tg$div(
          tg$p(tg$strong("Functional annotation: ")),
          annotations)
 )
-print(box)
+# FIX ME: the html is written in one line, otherwise markdown shows the indented lines as code blocks
+cat("\n\n", gsub("\n\\s*", "", as.character(box)), "\n\n", sep = "")
 ```
 
 ```{r deps-table, results='asis', eval = exists("deps_df")}
