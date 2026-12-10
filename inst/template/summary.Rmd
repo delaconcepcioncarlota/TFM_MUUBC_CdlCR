@@ -1,6 +1,12 @@
 ---
 title: "PROA summary"
-output: html_document
+output:
+  html_document:
+    toc: true
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    toc_depth: 2
 params:
   se: NULL
   show_ora: FALSE
@@ -10,7 +16,52 @@ params:
   comparison: NULL
   kegg_svgs: NULL
   n_terms: 10
+  font: "Montserrat"
 ---
+
+```{css, echo=FALSE}
+/* Title centered */
+#header, #header h1.title, h1.title, p.subtitle {
+  text-align: center !important;
+}
+
+/* Box of the Introduction (rounded, like the wellPanel of shiny) */
+.proa-box {
+  background-color: #f5f5f5;
+  border: 1px solid #e3e3e3;
+  border-radius: 8px;
+  padding: 16px 22px;
+  margin: 12px 0 20px 0;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.05);
+}
+.proa-box p { margin: 0 0 4px 0; }
+.proa-box .proa-group { margin-bottom: 14px; }
+.proa-box .proa-group:last-child { margin-bottom: 0; }
+.proa-box ul { margin: 2px 0 0 0; padding-left: 22px; }
+.proa-box .proa-note { color: #6b6b6b; font-size: 0.85em; }
+
+/* Floating table of contents (toc_float of the YAML) moved to the right margin.
+   The row is reversed so the column of the index is on the right and the content on the left */
+.main-container > .row { display: flex; flex-direction: row-reverse; }
+.main-container > .row::before, .main-container > .row::after { display: none; }
+div.tocify {
+  left: auto !important;
+  right: 1.5%;
+  margin-left: 0;
+  font-size: 0.85em;
+}
+```
+
+```{r font, results='asis'}
+# Font of the report (params$font, set with options(PROA.font = "<font name>") before functional_analysis()).
+# It is NOT downloaded: it is used only if it is installed in the computer that opens the html; if not, the
+# default sans-serif font of the system is used
+font <- gsub("[^A-Za-z0-9 _-]", "", params$font)
+if (length(font) == 1 && nzchar(font)){
+  cat("<style>body, h1, h2, h3, h4, h5, h6, button, input, select, textarea, .Reactable, .dataTables_wrapper {",
+      " font-family: '", font, "', 'Segoe UI', Helvetica, Arial, sans-serif !important; }</style>\n", sep = "")
+}
+```
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = FALSE)
@@ -79,6 +130,41 @@ if ("DEPs" %in% names(assays)){
 } else {
   n_DEPs <- n_diff <- NA_integer_
 }
+
+# Cut-offs used to define the DEPs (box of the Introduction). They are read from the params of the steps of se_track
+# (first step with a param called logFC / adj.Pvalue...). If they were not recorded they are estimated from the DEPs
+# (minimum |logFC| and maximum adj.P.Val of the Up / Down proteins) and the box says it
+# FIX ME: record logFC and adj.Pvalue in the step params of loading_spectronaut() / loading_nadia(); the names searched are the ones below
+find_param <- function(candidates){
+  for (s in steps){
+    hit <- intersect(candidates, names(s$params))
+    if (length(hit) > 0){
+      v <- suppressWarnings(as.numeric(unlist(s$params[[hit[1]]])))
+      if (length(v) > 0 && !is.na(v[1])) return(v[1])
+    }
+  }
+  NA_real_
+}
+cut_logFC <- find_param(c("logFC", "logFC_threshold", "lfc"))
+cut_padj  <- find_param(c("adj.Pvalue", "adj.P.Val", "adjPvalue", "adj_pvalue"))
+cut_estimated <- FALSE
+
+if (exists("deps_df") && any(is.na(c(cut_logFC, cut_padj)))){
+  sig <- deps_df[deps_df$Change %in% c("Up", "Down"), , drop = FALSE]
+  if (nrow(sig) > 0){
+    if (is.na(cut_logFC)) cut_logFC <- min(abs(sig$logFC), na.rm = TRUE)
+    if (is.na(cut_padj))  cut_padj  <- max(sig$adj.P.Val, na.rm = TRUE)
+    cut_estimated <- TRUE
+  }
+}
+
+# Data of the box: analyses, comparisons and functional annotations (GO with its subontologies) of the results shown
+box_analyses <- unique(enr_index$analysis)
+box_comps    <- if (nrow(enr_index) > 0) unique(enr_index$comparison) else params$comparison
+box_dbs      <- unique(enr_index$db)
+box_dbs      <- c(intersect(c("GO", "KEGG", "MKEGG", "WP", "PC"), box_dbs),
+                  setdiff(box_dbs, c("GO", "KEGG", "MKEGG", "WP", "PC")))
+box_go_sub   <- intersect(c("BP", "MF", "CC"), enr_index$ontology[enr_index$db == "GO"])
 
 # Results with the svg of their most significant pathway (kegg_svgs: named vector annotation -> file,
 # built by functional_analysis())
@@ -258,10 +344,42 @@ htmltools::tagList(htmltools::div(style = "display:none;", do.call(htmltools::ta
 
 # Introduction
 
-There were `r n_raw` unique proteins and `r n_raw - n_DEPs` proteins were discarded.
+```{r intro-box, results='asis'}
+# Summary of the analysis: numbers of proteins, cut-offs of the DEPs, type of enrichment, comparisons and annotations
+tg    <- htmltools::tags
+n_txt <- function(x) if (length(x) == 0 || is.na(x)) "not available" else as.character(x)
+c_txt <- function(x) if (is.na(x)) "not available" else format(signif(x, 3), scientific = FALSE, trim = TRUE)
 
-<!-- FIX ME: sentence added by me, check the wording -->
-Of the `r n_DEPs` proteins analysed, `r n_diff` were differential (Up or Down).
+annotations <- tg$ul(lapply(box_dbs, function(d){
+  if (d == "GO" && length(box_go_sub) > 0){
+    tg$li("GO", tg$ul(lapply(box_go_sub, tg$li)))
+  } else {
+    tg$li(d)
+  }
+}))
+
+box <- tg$div(
+  class = "proa-box",
+  tg$div(class = "proa-group",
+         tg$p(tg$strong("Unique proteins: "), n_txt(n_raw)),
+         tg$p(tg$strong("Discarded for being protein groups: "), n_txt(n_raw - n_DEPs)),
+         tg$p(tg$strong("Proteins analysed: "), n_txt(n_DEPs)),
+         tg$p(tg$strong("Differentially expressed proteins: "), n_txt(n_diff))),
+  tg$div(class = "proa-group",
+         tg$ul(tg$li(tg$strong("logFC: "), c_txt(cut_logFC)),
+               tg$li(tg$strong("adjPvalue: "), c_txt(cut_padj))),
+         if (cut_estimated){
+           tg$p(class = "proa-note",
+                "Cut-offs not recorded in the se_track: they are the minimum |logFC| and the maximum adjusted p-value of the DEPs.")
+         }),
+  tg$div(class = "proa-group",
+         tg$p(tg$strong("Enrichment: "), paste(box_analyses, collapse = ", ")),
+         tg$p(tg$strong("Comparison: "), paste(box_comps, collapse = ", ")),
+         tg$p(tg$strong("Functional annotation: ")),
+         annotations)
+)
+print(box)
+```
 
 ```{r deps-table, results='asis', eval = exists("deps_df")}
 # Interactive table with the DEPs of the comparisons shown
