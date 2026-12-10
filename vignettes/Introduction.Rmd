@@ -23,7 +23,7 @@ source("highcharts-setup.R")
 
 PROA provides a complete workflowq for the funcional analysis of differentially expressed proteins from differrent proteomic approaches. It starts uniforming the input data and selecting differentially expressed proteins. It starts from quantification reports exported by NADIA, Spectronaut or handly-edited headers.
 
-![PROA workflow]("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR/pics/PROA_workflow_vignette.png"){#PROA-workflow}
+![PROA workflow]("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR/pics/PROA_workflow_vignette_large.png"){#PROA-workflow}
 
 The name PROA is derived from Proteomics Ranking, Over-representation and Annotation, which summarizes the package's purpose. It is made ORA (Over-Representation Analysis) and GSEA (Gene Set Enrichment Analysis) analyses 
 
