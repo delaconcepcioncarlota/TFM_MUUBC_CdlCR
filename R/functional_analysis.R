@@ -39,6 +39,11 @@
 #' colours (`c("#e06663", "#327eba")`) or the name of a RColorBrewer palette (`"Blues"`, `"RdBu"`) or of a
 #' [grDevices::hcl.colors()] palette (`"viridis"`). It is passed to [plot_all_enrichment()], which gives a warning
 #' for the plots that cannot use it. It also colours the KEGG pathway maps (`pathways_graphs()`).
+#' @section Font of the report:
+#' The report uses the Montserrat font if it is installed in the computer that opens the html (it is not downloaded),
+#' and the default sans-serif font of the system if not. To use another font, set it before the call:
+#' `options(PROA.font = "Lato")`.
+#'
 #' @param hpp_table table downloaded from the HPP Portal with the FE scores (see [HPP_portal_info()]).
 #'
 #' @return Invisibly, the path of the zip file (`<export_dir>/<file_name>.zip`, by default `functional_analysis.zip`) with:
@@ -419,6 +424,11 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   tmp_template <- file.path(tmp_dir, "summary.Rmd")
   file.copy(template, tmp_template)
 
+  # Font of the report: Montserrat by default. It is not downloaded, it is only used if it is installed in the computer
+  # that opens the html (if not, the default sans-serif font of the system is used). To use another one, set it with
+  # options before running the function, for example: options(PROA.font = "Lato")
+  font <- getOption("PROA.font", "Montserrat")
+
   # The html has the name given in file_name (by default functional_analysis.html)
   html_name <- paste0(file_name, ".html")
   html_file <- file.path(tmp_dir, html_name)
@@ -438,7 +448,8 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
                                   ppi_svgs = ppi_svgs,
                                   comparison = comparison,
                                   kegg_svgs = kegg_svgs,
-                                  n_terms = n_terms),
+                                  n_terms = n_terms,
+                                  font = font),
                     envir = new.env(), # New enviroment to run the Rmd R chunks
                     quiet = TRUE
   )
