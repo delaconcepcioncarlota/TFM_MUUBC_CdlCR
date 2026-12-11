@@ -127,7 +127,7 @@ enrichment_reactable <- function(res, alpha = 0.05, page_size = 15,
     },
     theme = reactable::reactableTheme(
       style          = list(fontFamily = "Montserrat, sans-serif"),
-      headerStyle    = list(background = "#F1E9F7", borderColor = "#7B3FA0"),
+      headerStyle    = list(background = "#F1E9F7", borderColor = "#7B3FA0", fontWeight = "bold"),
       highlightColor = "#F6F0FA"
     )
   )
