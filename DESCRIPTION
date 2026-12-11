@@ -26,6 +26,7 @@ Imports:
     ggplot2,
     ggridges,
     ggupset,
+    ggVennDiagram,
     graphics,
     grDevices,
     grid,
