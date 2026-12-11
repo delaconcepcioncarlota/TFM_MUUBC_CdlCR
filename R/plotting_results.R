@@ -610,3 +610,151 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
   
   return(plot_list)
 }
+
+#' Venn diagram of two to seven sets
+#'
+#' @param sets named list of vectors, e.g. `list(Spectronaut = a, NADIA = b)`
+#' @param title title of the plot
+#' @param font font family of the texts, which has to be installed in the computer (nothing is downloaded).
+#'   By default it is taken from `getOption("PROA.font")`; if it is `NULL`, the font of the graphics device is used
+#' @param low,high colours of the regions with the lowest and the highest counts. The border of each region is
+#'   a darker tone of its fill
+#' @param file path of the file to export the plot to. `NULL` (default) does not export it
+#' @param format format of the exported file: `"svg"` (default), `"png"`, `"pdf"` or `"tiff"`
+#' @param width,height size of the exported file, in inches
+#' @param dpi resolution of the `"png"` and `"tiff"` files
+#'
+#' @return a `ggplot` object. If `font` is not `NULL`, `showtext` is left activated so the font is also used
+#'   when the object is printed
+#'
+#' @examples
+#' # The font can be set once for the whole session
+#' # options(PROA.font = "Montserrat")
+#' venn_plot(list(A = 1:10, B = 6:15), title = "Example")
+#'
+#' @export
+venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "#E3F4F1", high = "#3A9E9B",
+                      file = NULL, format = c("svg", "png", "pdf", "tiff"),
+                      width = 7, height = 5.5, dpi = 300){
+
+  ################
+  # CHECKING ARGS
+  ################
+
+  stopifnot("'sets' has to be a named list of 2 to 7 vectors" =
+              is.list(sets) && length(sets) >= 2 && length(sets) <= 7 && !is.null(names(sets)),
+            "'font' has to be NULL or a single character string" =
+              is.null(font) || (is.character(font) && length(font) == 1),
+            "'file' has to be NULL or a single character string" =
+              is.null(file) || (is.character(file) && length(file) == 1))
+  format <- match.arg(format)
+
+  needed <- c("ggVennDiagram", "ggplot2",
+              if (!is.null(font)) c("sysfonts", "showtext", "systemfonts"),
+              if (!is.null(file) && format == "svg") "svglite")
+  missing_pkgs <- needed[!vapply(needed, requireNamespace, logical(1), quietly = TRUE)]
+  if (length(missing_pkgs) > 0){
+    warning("Venn diagram not drawn. Packages not installed: ", paste(missing_pkgs, collapse = ", "), call. = FALSE)
+    return(invisible(NULL))
+  }
+
+  sets <- lapply(sets, function(x) unique(as.character(x[!is.na(x)])))
+
+  #####################
+  # PREPARING THE FONT
+  #####################
+
+  family <- ""
+  if (!is.null(font)){
+    available <- font %in% sysfonts::font_families()
+
+    # The font is searched among the installed ones and registered from its files
+    if (!available){
+      installed <- systemfonts::system_fonts()
+      installed <- installed[tolower(installed$family) == tolower(font), ]
+
+      if (nrow(installed) > 0){
+        face <- function(style){
+          path <- installed$path[installed$style %in% style]
+          if (length(path) > 0) path[1] else NULL
+        }
+        regular <- face(c("Regular", "Book"))
+        if (is.null(regular)){
+          regular <- installed$path[order(installed$italic, installed$weight != "normal", installed$width != "normal")][1]
+        }
+
+        sysfonts::font_add(font, regular = regular, bold = face("Bold"))
+        available <- TRUE
+      } else {
+        warning("Font '", font, "' is not installed in this computer: the default font is used", call. = FALSE)
+      }
+    }
+
+    if (available){
+      family <- font
+      showtext::showtext_auto()
+    }
+  }
+
+  ######################
+  # DRAWING THE DIAGRAM
+  ######################
+
+  if (length(unlist(sets)) == 0){
+
+    p <- ggplot2::ggplot() +
+      ggplot2::annotate("text", x = 0, y = 0, label = "No items in any of the sets", family = family)
+
+  } else {
+
+    venn_data  <- ggVennDiagram::process_data(ggVennDiagram::Venn(sets))
+    regions    <- as.data.frame(ggVennDiagram::venn_regionedge(venn_data))
+    counts     <- as.data.frame(ggVennDiagram::venn_regionlabel(venn_data))
+    set_labels <- as.data.frame(ggVennDiagram::venn_setlabel(venn_data))
+
+    # The border of each region has the colour of its fill, 30 % darker
+    limits   <- range(regions$count)
+    position <- if (diff(limits) == 0) rep(0.5, nrow(regions)) else (regions$count - limits[1]) / diff(limits)
+    inside   <- grDevices::colorRamp(c(low, high))(position)
+    regions$border <- grDevices::rgb(inside * 0.7, maxColorValue = 255)
+
+    p <- ggplot2::ggplot() +
+      ggplot2::geom_polygon(ggplot2::aes(x = .data$X, y = .data$Y, group = .data$id,
+                                         fill = .data$count, colour = .data$border),
+                            data = regions, linewidth = 0.9) +
+      ggplot2::geom_text(ggplot2::aes(x = .data$X, y = .data$Y, label = .data$name),
+                         data = set_labels, family = family, fontface = "bold", size = 4.5) +
+      ggplot2::geom_text(ggplot2::aes(x = .data$X, y = .data$Y, label = .data$count),
+                         data = counts, family = family, size = 4.5) +
+      ggplot2::scale_fill_gradient(low = low, high = high, name = "Count") +
+      ggplot2::scale_colour_identity() +
+      ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.2)) +
+      ggplot2::coord_equal(clip = "off")
+  }
+
+  p <- p +
+    ggplot2::labs(title = title) +
+    ggplot2::theme_void(base_family = family) +
+    ggplot2::theme(plot.title = ggplot2::element_text(size = 18, face = "bold", hjust = 0.5,
+                                                      margin = ggplot2::margin(b = 12)),
+                   plot.title.position = "plot")
+
+  #################
+  # EXPORTING PLOT
+  #################
+
+  if (!is.null(file)){
+    path <- paste0(tools::file_path_sans_ext(file), ".", format)
+    dir.create(dirname(path), showWarnings = FALSE, recursive = TRUE)
+
+    # showtext needs the resolution of the file for the bitmap formats; the previous one is restored
+    if (family != "" && format %in% c("png", "tiff")){
+      old_opts <- showtext::showtext_opts(dpi = dpi)
+      on.exit(showtext::showtext_opts(old_opts), add = TRUE)
+    }
+
+    ggplot2::ggsave(path, plot = p, device = format, width = width, height = height, dpi = dpi, bg = "white")
+  }
+
+  p
+}

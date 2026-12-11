@@ -470,10 +470,14 @@ pathways_graphs <- function(pathway,
 .RUN_PREFIX <- "pathway_interaction_run"
 
 # Display settings
-.FONT_PT <- 8            # label size when it fits
+.FONT_PT <- 10           # label size when it fits (FIX ME: it was 8)
 .MIN_FONT_PT <- 6        # below this the figure is not printed on screen
-.KEY_PT <- 11            # size of the text of the visual key
-.SCREEN_WIDTH_IN <- 9    # canvas width used for printing
+.KEY_PT <- 13            # size of the text of the visual key (FIX ME: it was 11)
+.SCREEN_WIDTH_IN <- 12   # canvas width used for printing (FIX ME: it was 9; a wider canvas makes the boxes bigger on the page)
+.ARROW_MM <- 2.4         # length of the arrow heads (FIX ME: it was 1.8, scaled with the canvas)
+.EDGE_LW <- 0.5          # line width of the edges (FIX ME: it was 0.35; the inhibition bar is twice this width)
+.TITLE_PT <- 26          # size of the title (FIX ME: it was 20)
+.SUBTITLE_PT <- 16       # size of the subtitle (FIX ME: it was 13)
 .MAX_WIDTH_IN <- 30      # largest canvas when exporting
 .UP_COLOUR <- "#B2182B"
 .DOWN_COLOUR <- "#2166AC"
@@ -1132,19 +1136,19 @@ pathways_graphs <- function(pathway,
     p <- p + ggplot2::geom_segment(
       data = act,
       ggplot2::aes(x = .data$x0, y = .data$y0, xend = .data$x1, yend = .data$y1, linetype = .data$lty),
-      colour = edge_col, linewidth = 0.35,
-      arrow = grid::arrow(length = grid::unit(1.8, "mm"), type = "closed"))
+      colour = edge_col, linewidth = .EDGE_LW,
+      arrow = grid::arrow(length = grid::unit(.ARROW_MM, "mm"), type = "closed"))
   }
   if (!is.null(inh) && nrow(inh) > 0L) {
     p <- p +
       ggplot2::geom_segment(
         data = inh,
         ggplot2::aes(x = .data$x0, y = .data$y0, xend = .data$x1, yend = .data$y1, linetype = .data$lty),
-        colour = edge_col, linewidth = 0.35) +
+        colour = edge_col, linewidth = .EDGE_LW) +
       ggplot2::geom_segment(
         data = inh,
         ggplot2::aes(x = .data$bx0, y = .data$by0, xend = .data$bx1, yend = .data$by1),
-        colour = edge_col, linewidth = 0.7, lineend = "butt")
+        colour = edge_col, linewidth = 2 * .EDGE_LW, lineend = "butt")
   }
   
   ###########################################
@@ -1215,14 +1219,14 @@ pathways_graphs <- function(pathway,
       legend.position = "bottom",
       legend.direction = "horizontal",
       legend.title.position = "top",
-      legend.title = ggplot2::element_text(face = "bold", size = 12, hjust = 0.5),
-      legend.text = ggplot2::element_text(size = 11),
+      legend.title = ggplot2::element_text(face = "bold", size = 14, hjust = 0.5),
+      legend.text = ggplot2::element_text(size = 13),
       legend.background = ggplot2::element_blank(),
       legend.margin = ggplot2::margin(0, 0, 0, 0),
       legend.box.margin = ggplot2::margin(6, 0, 0, 0),
-      plot.title = ggplot2::element_text(face = "bold", size = 20, hjust = 0, lineheight = 1.05),
+      plot.title = ggplot2::element_text(face = "bold", size = .TITLE_PT, hjust = 0, lineheight = 1.05),
       plot.title.position = "plot",
-      plot.subtitle = ggplot2::element_text(colour = "#5F5E5A", size = 13, hjust = 0),
+      plot.subtitle = ggplot2::element_text(colour = "#5F5E5A", size = .SUBTITLE_PT, hjust = 0),
       plot.margin = ggplot2::margin(10, 10, 10, 10),
       plot.background = ggplot2::element_rect(fill = "white", colour = NA))
   attr(p, "size_in") <- c(canvas$width_in, canvas$height_in)
@@ -1255,17 +1259,17 @@ pathways_graphs <- function(pathway,
   layers <- list(
     ggplot2::geom_segment(data = seg[1, ], ggplot2::aes(x = .data$x0, xend = .data$x1, y = .data$y, yend = .data$y,
                                                         linetype = .data$lty),
-                          colour = edge_col, linewidth = 0.35,
-                          arrow = grid::arrow(length = grid::unit(1.8, "mm"), type = "closed")),
+                          colour = edge_col, linewidth = .EDGE_LW,
+                          arrow = grid::arrow(length = grid::unit(.ARROW_MM, "mm"), type = "closed")),
     ggplot2::geom_segment(data = seg[2, ], ggplot2::aes(x = .data$x0, xend = .data$x1, y = .data$y, yend = .data$y,
                                                         linetype = .data$lty),
-                          colour = edge_col, linewidth = 0.35),
+                          colour = edge_col, linewidth = .EDGE_LW),
     ggplot2::geom_segment(data = data.frame(x = seg$x1[2], y0 = y_edges - bar_half, y1 = y_edges + bar_half),
                           ggplot2::aes(x = .data$x, xend = .data$x, y = .data$y0, yend = .data$y1),
-                          colour = edge_col, linewidth = 0.7, lineend = "butt"),
+                          colour = edge_col, linewidth = 2 * .EDGE_LW, lineend = "butt"),
     ggplot2::geom_segment(data = seg[3:4, ], ggplot2::aes(x = .data$x0, xend = .data$x1, y = .data$y, yend = .data$y,
                                                           linetype = .data$lty),
-                          colour = edge_col, linewidth = 0.35))
+                          colour = edge_col, linewidth = .EDGE_LW))
   key_labels <- data.frame(x = x_start + len + gap, y = y_edges, label = labels, stringsAsFactors = FALSE)
   
   ####################
@@ -1755,13 +1759,13 @@ pathways_graphs <- function(pathway,
     if (nrow(plain) > 0L) {
       layers <- c(layers, list(ggplot2::geom_segment(
         data = plain, ggplot2::aes(x = .data$x0, y = .data$y0, xend = .data$x1, yend = .data$y1),
-        colour = edge_col, linewidth = 0.35, lineend = "round")))
+        colour = edge_col, linewidth = .EDGE_LW, lineend = "round")))
     }
     if (nrow(arr) > 0L) {
       layers <- c(layers, list(ggplot2::geom_segment(
         data = arr, ggplot2::aes(x = .data$x0, y = .data$y0, xend = .data$x1, yend = .data$y1),
-        colour = edge_col, linewidth = 0.35,
-        arrow = grid::arrow(length = grid::unit(1.8, "mm"), type = "closed"))))
+        colour = edge_col, linewidth = .EDGE_LW,
+        arrow = grid::arrow(length = grid::unit(.ARROW_MM, "mm"), type = "closed"))))
     }
   }
   layers
@@ -1788,8 +1792,8 @@ pathways_graphs <- function(pathway,
   layers <- list(ggplot2::geom_segment(
     data = data.frame(x0 = x0, x1 = x0 + len, y = y_row1),
     ggplot2::aes(x = .data$x0, xend = .data$x1, y = .data$y, yend = .data$y),
-    colour = edge_col, linewidth = 0.35,
-    arrow = grid::arrow(length = grid::unit(1.8, "mm"), type = "closed")))
+    colour = edge_col, linewidth = .EDGE_LW,
+    arrow = grid::arrow(length = grid::unit(.ARROW_MM, "mm"), type = "closed")))
   key_labels <- data.frame(x = x0 + len + gap, y = y_row1, label = "Next step", stringsAsFactors = FALSE)
   
   ############################
