@@ -35,6 +35,12 @@
 #' @param n_ppi_proteins number of proteins of the PPIs result of each comparison: the proteins with PPIs and,
 #' if there are less than `n_ppi_proteins`, the most relevant ones without PPIs (with their GO terms and, if the species is
 #' Homo sapiens, their PE and FE of the HPP Portal).
+#' @param DO_ont ontology of [DOSE::enrichDO()] / [DOSE::gseDO()] used for the Disease Ontology enrichment, which tells to which
+#' diseases the proteins of the data set are associated: `"HDO"` (the default, Human Disease Ontology) or `"HPO"` (Human Phenotype
+#' Ontology). It is only done for *Homo sapiens* (for any other species it is skipped with a warning). The ORA analysis uses the
+#' same genes, universe and cut-offs as the GO (or WikiPathways) ORA result of the comparison, and the GSEA analysis the same ranked
+#' list as the GO (or WikiPathways) GSEA result. It is only done for the analyses (ORA / GSEA) that are given. The results are saved in
+#' `metadata(se_track)$results` as `DO_ORA_<comparison>` and `DO_GSEA_<comparison>`.
 #' @param palette colour palette of the plots (`NULL`, the default colours of each plot). A vector of at least two
 #' colours (`c("#e06663", "#327eba")`) or the name of a RColorBrewer palette (`"Blues"`, `"RdBu"`) or of a
 #' [grDevices::hcl.colors()] palette (`"viridis"`). It is passed to [plot_all_enrichment()], which gives a warning
@@ -50,6 +56,7 @@
 #' \itemize{
 #'   \item `<file_name>.html`, the report
 #'   \item `pics/<annotation>/`, the plots of each annotation, and `pics/PPIs/`, the PPI networks (svg)
+#'   \item `pics/GO_barplots/`, the GO barplots of the report as png (one per subontology and the three together)
 #'   \item `tables/`, `plots_report.tsv`, the non annotated proteins, and in `tables/PPIs/` the interactions
 #'   downloaded from STRING and the tables of each protein
 #' }
@@ -63,7 +70,7 @@
 
 functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, comparison = "ALL",
                                 export_dir = getwd(), file_name = NULL, include_tracking = FALSE,
-                                n_terms = 10, n_sets = 5, n_ppi_proteins = 5,
+                                n_terms = 10, n_sets = 5, n_ppi_proteins = 5, DO_ont = "HDO",
                                 palette = NULL, hpp_table = getOption("PROA.hpp_table")){
 
   #########
@@ -83,6 +90,21 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
 
   if (!is.numeric(n_ppi_proteins) || length(n_ppi_proteins) != 1 || n_ppi_proteins < 1){
     stop("'n_ppi_proteins' must be a number greater than 0")
+  }
+
+  # DO_ont: HDO (default) or HPO
+  # "MPO" (Mouse Phenotype Ontology) is not allowed: it is for Mus musculus and the Disease Ontology enrichment is only done for
+  # Homo sapiens because of the failures of the enrichDO() / gseDO() functions of DOSE with other species (see the FIX ME of the DISEASE
+  # ONTOLOGY ENRICHMENT block)
+  if (!is.character(DO_ont) || length(DO_ont) != 1 || is.na(DO_ont)){
+    stop("'DO_ont' must be \"HDO\" or \"HPO\"")
+  }
+  DO_ont <- toupper(DO_ont)
+  if (identical(DO_ont, "MPO")){
+    stop("'DO_ont' = \"MPO\" (mouse) is not available: the Disease Ontology enrichment is only done for Homo sapiens (\"HDO\" or \"HPO\")")
+  }
+  if (!(DO_ont %in% c("HDO", "HPO"))){
+    stop("'DO_ont' must be \"HDO\" or \"HPO\"")
   }
 
   # export_dir: if it is NULL the working directory is used
@@ -175,22 +197,105 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   # Only the comparisons that have results are analysed
   comparison <- intersect(comparison, unique(enr_index$comparison))
 
-  ###################
-  # TISSUE SPECIFITY
-  ###################
+  ##############################
+  # DISEASE ONTOLOGY ENRICHMENT
+  ##############################
 
-  # Wrapped in tryCatch so a failure here does not stop the zip. enrichDO() belongs to DOSE and
-  # needs ENTREZ IDs (not symbols), so the EntrezID column is used. The barplot is not saved in pics yet
-  tryCatch({
-    de  <- unique(unlist(strsplit(as.character(DEPs_df$EntrezID[DEPs_df$Change %in% c("Up", "Down")]), ";")))
-    de  <- de[!is.na(de) & nzchar(de)]
-    edo <- DOSE::enrichDO(de)
+  # FIX ME: For the moment, this block replaces the one called "TISSUE SPECIFITY", which was a DOSE::enrichDO(de) call over all the DEPs (without
+  # comparison, species or cut-offs) whose barplot was not saved. The tissue specificity with PaGenBase (see the description) is not implemented
+  # FIX ME clusterProfiler: only Homo sapiens. enrichDO() and gseDO() document organism = "hsa" and "mmu", but there is an open issue in the
+  # clusterProfiler repository about gseDO() failing with organism = "mmu" (https://github.com/YuLab-SMU/clusterProfiler/issues/778),
+  # and how DOSE builds the annotation of mouse could not be checked
 
-    dplyr::mutate(edo, qscore = -log(p.adjust, base = 10)) |>
-      graphics::barplot(x = "qscore")
-  }, error = function(e){
-    warning("Tissue specifity step failed: ", conditionMessage(e), call. = FALSE)
-  })
+  # Each element is a list(result, analysis, ontology, comparison). The list is saved in se_track, not the result alone, so the
+  # functions that read the enrichResult / gseaResult objects of se_track (PPIs, relevance of the proteins) do not use the diseases
+  do_results <- list()
+  specie     <- .species_of(se)
+
+  if (!identical(specie, "Homo sapiens")){
+    warning("The Disease Ontology enrichment is only done for Homo sapiens (species of the data: ",
+            if (is.null(specie)) "not found" else paste0("'", specie, "'"), "): skipped", call. = FALSE)
+  } else {
+
+    for (comp in comparison){
+      for (a in intersect(c("ORA", "GSEA"), unique(enr_index$analysis[enr_index$comparison == comp]))){
+
+        message("Disease Ontology enrichment (", DO_ont, ", ", a, ") of the comparison ", comp)
+
+        # The genes and the cut-offs are the ones of the GO (or WikiPathways) result of the comparison: they use EntrezIDs
+        src_idx <- enr_index[enr_index$analysis == a & enr_index$comparison == comp & enr_index$db %in% c("GO", "WP"), , drop = FALSE]
+        src     <- if (nrow(src_idx) > 0) enrichment_data[[src_idx$name[1]]] else NULL
+        d_comp  <- DEPs_df[DEPs_df$Comparison == comp, , drop = FALSE]
+        entrez  <- function(x){
+          x <- unique(unlist(strsplit(as.character(x), ";", fixed = TRUE)))
+          x[!is.na(x) & nzchar(x)]
+        }
+
+        res_do <- tryCatch({
+
+          if (a == "ORA"){
+
+            genes    <- if (!is.null(src)) as.character(src@gene) else character(0)
+            universe <- if (!is.null(src)) as.character(src@universe) else character(0)
+            # Without a source result (or if its IDs are not EntrezIDs) the DEPs table is used
+            if (length(genes) == 0 || !all(grepl("^[0-9]+$", genes))){
+              genes    <- entrez(d_comp$EntrezID[d_comp$Change %in% c("Up", "Down")])
+              universe <- entrez(d_comp$EntrezID)
+            }
+
+            args <- list(gene = genes, ont = DO_ont, organism = "hsa",
+                         pvalueCutoff = if (!is.null(src)) src@pvalueCutoff else 0.05,
+                         pAdjustMethod = if (!is.null(src)) src@pAdjustMethod else "BH",
+                         qvalueCutoff = if (!is.null(src)) src@qvalueCutoff else 0.2,
+                         readable = FALSE)
+            if (length(universe) > 0) args$universe <- universe
+
+            do.call(DOSE::enrichDO, args)
+
+          } else {
+
+            gene_list <- if (!is.null(src)) src@geneList else numeric(0)
+            if (length(gene_list) == 0 || !all(grepl("^[0-9]+$", names(gene_list)))){
+              gene_list <- stats::setNames(d_comp$logFC, d_comp$EntrezID)
+              gene_list <- gene_list[!is.na(names(gene_list)) & !grepl(";", names(gene_list), fixed = TRUE) &
+                                       !duplicated(names(gene_list)) & !is.na(gene_list)]
+              gene_list <- sort(gene_list, decreasing = TRUE)
+            }
+
+            DOSE::gseDO(geneList = gene_list, ont = DO_ont, organism = "hsa",
+                        pvalueCutoff = if (!is.null(src)) src@params$pvalueCutoff else 0.05,
+                        pAdjustMethod = if (!is.null(src)) src@params$pAdjustMethod else "BH",
+                        verbose = FALSE)
+          }
+        }, error = function(e){
+          # No interactive questions: if a package is missing the user is told how to install it
+          warning("Disease Ontology enrichment (", a, ") of '", comp, "' failed: ", conditionMessage(e),
+                  ". If the message says that a package is missing, install it with BiocManager::install(\"<package>\")",
+                  call. = FALSE)
+          NULL
+        })
+
+        if (is.null(res_do)){
+          message("No Disease Ontology result for ", comp, " (", a, ")")
+          next
+        }
+
+        nm_do <- paste0("DO_", a, "_", comp)
+        item  <- list(result = res_do, analysis = a, ontology = DO_ont, comparison = comp)
+
+        if (nm_do %in% names(S4Vectors::metadata(se)$results)){
+          # The result of a previous run is replaced (the step is already recorded)
+          se_metadata <- S4Vectors::metadata(se)
+          se_metadata$results[[nm_do]] <- item
+          S4Vectors::metadata(se) <- se_metadata
+        } else {
+          se <- add_results(se, new_result = item, transformation = nm_do, from = NULL,
+                            params = list(comparison = comp, analysis = a, ontology = DO_ont, species = specie))
+        }
+        do_results[[nm_do]] <- item
+      }
+    }
+  }
 
   ##################
   # TEMPORARY FOLDER
@@ -293,6 +398,56 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
     }
   }
 
+  # Disease Ontology results: tables and plots (pics/DO_<analysis>_<comparison>/)
+  for (nm_do in names(do_results)){
+    item <- do_results[[nm_do]]
+    res  <- item$result
+    df_do <- as.data.frame(res)
+
+    safe <- gsub("[^A-Za-z0-9._-]", "_", nm_do)
+    utils::write.table(df_do, file.path(tables_dir, paste0(safe, ".tsv")),
+                       sep = "\t", quote = FALSE, row.names = FALSE)
+
+    message("\n", strrep("-", 60))
+    message("Plotting ", crayon::bold(nm_do))
+
+    if (nrow(df_do) == 0){
+      message("No enriched disease terms: nothing to plot")
+      next
+    }
+
+    fc_do <- NULL
+    if (all(c("EntrezID", "logFC") %in% names(DEPs_df))){
+      fc_data <- DEPs_df[DEPs_df$Comparison == item$comparison, ]
+      fc_do   <- stats::setNames(fc_data$logFC, fc_data$EntrezID)
+      fc_do   <- fc_do[!is.na(names(fc_do)) & names(fc_do) != "" & !duplicated(names(fc_do))]
+    }
+
+    plots_do <- tryCatch(
+      plot_all_enrichment(res, logFC = fc_do, n_terms = n_terms, n_sets = n_sets,
+                          dir = file.path(pics_dir, safe), plots = FALSE, palette = palette,
+                          comparison = item$comparison, label = nm_do),
+      error = function(e){
+        warning("[", nm_do, "] plots failed (error): ", conditionMessage(e), call. = FALSE)
+        structure(list(), plot_status = data.frame(plot = "all", status = "error",
+                                                   reason = conditionMessage(e),
+                                                   stringsAsFactors = FALSE))
+      })
+
+    all_plots[[nm_do]] <- plots_do
+    status <- attr(plots_do, "plot_status")
+    if (!is.null(status) && nrow(status) > 0){
+      plot_report[[nm_do]] <- cbind(annotation = nm_do, status, row.names = NULL)
+    }
+  }
+
+  # GO barplots that the report shows as interactive charts are saved as png in pics/GO_barplots/
+  tryCatch(
+    .save_go_barplots(enrichment_data, enr_index, n_terms, file.path(pics_dir, "GO_barplots")),
+    error = function(e){
+      warning("The GO barplots could not be saved as png: ", conditionMessage(e), call. = FALSE)
+    })
+
   plot_report <- if (length(plot_report) > 0) do.call(rbind, plot_report) else NULL
 
   if (!is.null(plot_report)){
@@ -386,6 +541,10 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
     if (!is.null(r$GO_term)){
       save_tsv(r$GO_term, "GO_terms.tsv")
     }
+    # KEGG pathways and modules shared by the protein and its interactors of the data
+    if (!is.null(r$shared_KEGG)){
+      save_tsv(r$shared_KEGG, "shared_KEGG.tsv")
+    }
     if (!is.null(r$HPP_portal_info)){
       save_tsv(r$HPP_portal_info, "HPP_portal_info.tsv")
     }
@@ -412,6 +571,39 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
 
   ppi_svgs <- ppi_networks(se, dir = file.path(pics_dir, "PPIs"), comparison = comparison)
 
+  #####################################
+  # DRAWING THE KEGG PATHWAYS SHARED
+  #####################################
+
+  # If the protein and some interactor of the data belong to the same KEGG pathway or module (they do not have to be enriched), the
+  # pathway is drawn (the 3 with more interactors at most) in pics/PPIs_KEGG/. pathways_graphs() does not draw the pathways that have
+  # almost no direct interactions between the proteins of the data (e.g. metabolic maps): for them the report only says that they are shared
+  shared_kegg_svgs <- list()
+  for (nm in names(ppi_results)){
+    r  <- ppi_results[[nm]]
+    sh <- r$shared_KEGG
+    if (is.null(sh) || nrow(sh) == 0) next
+
+    ids    <- unique(utils::head(sh$ID, 3))
+    d_comp <- DEPs_df[DEPs_df$Comparison == r$comparison, , drop = FALSE]
+    fc     <- stats::setNames(d_comp$logFC, d_comp$Protein.IDs)
+    fc     <- fc[!is.na(names(fc)) & names(fc) != "" & !duplicated(names(fc)) & !is.na(fc)]
+    dir_k  <- file.path(pics_dir, "PPIs_KEGG", gsub("[^A-Za-z0-9._-]", "_", paste(r$comparison, r$gene, sep = "_")))
+
+    tryCatch(
+      pathways_graphs(ids, logFC = fc, se_track = se, output_dir = dir_k, comparison = r$comparison,
+                      palette = palette, store = FALSE, verbose = FALSE),
+      error = function(e){
+        warning("The KEGG pathways shared by ", r$gene, " and its interactors could not be drawn: ", conditionMessage(e), call. = FALSE)
+        NULL
+      })
+
+    files <- file.path(dir_k, paste0(gsub("[^A-Za-z0-9_.-]", "_", ids), ".svg"))
+    names(files) <- ids
+    files <- files[file.exists(files)]
+    if (length(files) > 0) shared_kegg_svgs[[nm]] <- files
+  }
+
   ###################
   # REPORTING RESULT
   ###################
@@ -437,6 +629,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   se_metadata <- S4Vectors::metadata(se)
   se_metadata["plot_report"]  <- list(plot_report)
   se_metadata["ppi_failures"] <- list(ppi_failures)
+  se_metadata["shared_kegg_svgs"] <- list(shared_kegg_svgs)
   S4Vectors::metadata(se) <- se_metadata
 
   rmarkdown::render(tmp_template,
