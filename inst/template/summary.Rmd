@@ -97,6 +97,11 @@ if (any(!has_res)){
 }
 enr_index <- enr_index[has_res, ]
 
+# Disease Ontology results (DOSE): saved as list(result, analysis, ontology, comparison) named DO_<analysis>_<comparison>
+do_items <- results[grep("^DO_(ORA|GSEA)_", names(results))]
+do_items <- Filter(function(x) is.list(x) && !is.null(x$result) && x$analysis %in% shown &&
+                     (is.null(params$comparison) || x$comparison %in% params$comparison), do_items)
+
 # Ortholog species: 'ortholog_sp' of the step of each result shown (NULL if the result has no ortholog).
 # One row per database, so the callout only mentions the databases that really used an ortholog
 orth_df <- do.call(rbind, lapply(unique(enr_index$name), function(nm){
@@ -116,7 +121,7 @@ use_ortholog <- length(orth_species) > 0
 # raw_data has one row per protein group and comparison (the same protein appears once for each comparison),
 # so the unique protein groups are counted, not the rows. The column is 'ProteinGroups' in the Spectronaut data
 
-# FIX ME: If another loading function names this column differently, i have to add te name below
+# If another loading function names this column differently, i have to add te name below
 raw_id_cols <- c("ProteinGroups", "Protein.Group", "Protein.Groups", "Protein.IDs", "Group")
 raw_col     <- intersect(raw_id_cols, names(meta$raw_data))[1]
 n_raw <- if (is.data.frame(meta$raw_data) && !is.na(raw_col)){
@@ -131,10 +136,10 @@ if ("DEPs" %in% names(assays)){
   n_DEPs <- n_diff <- NA_integer_
 }
 
-# Cut-offs used to define the DEPs (box of the Introduction). They are read from the params of the steps of se_track
-# (first step with a param called logFC / adj.Pvalue...). If they were not recorded they are estimated from the DEPs
-# (minimum |logFC| and maximum adj.P.Val of the Up / Down proteins) and the box says it
-# FIX ME: record logFC and adj.Pvalue in the step params of loading_spectronaut() / loading_nadia(); the names searched are the ones below
+# Cut-offs used to define the DEPs are read from the params of the steps of se_track.
+# If they were not recorded they are estimated from the DEPs
+# (minimum |logFC| and maximum adj.P.Val of the Up / Down proteins) - advised
+# The recorded logFC and adj.Pvalue in the step params of loading functions
 find_param <- function(candidates){
   for (s in steps){
     hit <- intersect(candidates, names(s$params))
@@ -147,6 +152,20 @@ find_param <- function(candidates){
 }
 cut_logFC <- find_param(c("logFC", "logFC_threshold", "lfc"))
 cut_padj  <- find_param(c("adj.Pvalue", "adj.P.Val", "adjPvalue", "adj_pvalue"))
+
+# Statistical analysis of the data (software or method), only if it is known
+find_text_param <- function(candidates){
+  for (cand in candidates){
+    for (s in steps){
+      v <- unlist(s$params[[cand]])
+      if (length(v) > 0 && !is.na(v[1]) && nzchar(as.character(v[1]))) return(as.character(v[1]))
+    }
+    v <- unlist(meta[[cand]])
+    if (length(v) > 0 && is.character(v) && !is.na(v[1]) && nzchar(v[1])) return(v[1])
+  }
+  NA_character_
+}
+stat_method <- find_text_param(c("statistical_method", "stat_method", "statistical_analysis", "software", "data_type"))
 cut_estimated <- FALSE
 
 if (exists("deps_df") && any(is.na(c(cut_logFC, cut_padj)))){
@@ -224,6 +243,25 @@ results_df <- function(db, analysis){
   do.call(rbind, lapply(dfs, function(d){ d[setdiff(cols, names(d))] <- NA; d[, cols, drop = FALSE] }))
 }
 
+# Download button for the tables
+dl_env <- new.env()
+dl_env$n <- 0L
+dl_button <- function(id, file){
+  htmltools::tags$button(
+    class = "btn btn-default btn-sm", type = "button", style = "margin: 0 0 6px 0;",
+    onclick = sprintf("Reactable.downloadDataCSV('%s', '%s')", id, file),
+    "Download table (CSV)")
+}
+# Returns the button and the table. 'file' is the name of the csv (without extension)
+rtable <- function(d, file = "table", ...){
+  dl_env$n <- dl_env$n + 1L
+  id <- paste0("dl_", dl_env$n)
+  w  <- reactable::reactable(d, ..., elementId = id)
+  htmltools::tagList(dl_button(id, paste0(make.names(file), ".csv")), w)
+}
+# Same for the tables that already have an id (enrichment_reactable)
+with_download <- function(w, id, file) htmltools::tagList(dl_button(id, paste0(make.names(file), ".csv")), w)
+
 # Interactive table (reactable) with the report of one db, unfolded (it can be folded with the title)
 results_table <- function(db){
   analyses <- unique(enr_index$analysis[enr_index$db == db])
@@ -238,17 +276,15 @@ results_table <- function(db){
     cols   <- c(cols, stats::setNames(lapply(long, function(x) reactable::colDef(minWidth = 300)), long))
 
     fold(paste0(db, " report", if (length(analyses) > 1) paste0(" (", a, ")")),
-         print(htmltools::tagList(reactable::reactable(
-           d, filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE, columns = cols))))
+         print(rtable(d, file = paste0(db, "_report_", a),
+                      filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE, columns = cols)))
   }
 }
 
-# FIX ME: interactive barplot with BP, MF and CC in the same chart (only for comparing with the three separate barplots):
-# each ontology is a series with its own colour (blue-green tones) and clicking its name in the legend shows or hides it.
-# The terms are stacked in the same axis (one term has only one ontology), so a hidden ontology leaves its rows empty
+# Interactive barplot with BP, MF and CC in the same chart (only for comparing with the three separate barplots)
 go_barplot_combined <- function(rr, a, n_terms, names_onto){
   if (!requireNamespace("highcharter", quietly = TRUE)) return(invisible(NULL))
-  # FIX ME: colours more different between them (teal, orange and blue)
+
   cols <- c(BP = "#12908E", MF = "#F28E2B", CC = "#2F5D9E")
 
   ds <- list()
@@ -268,8 +304,7 @@ go_barplot_combined <- function(rr, a, n_terms, names_onto){
   cats  <- make.unique(as.character(all_d$Description))
 
   hc <- highcharter::highchart()
-  # FIX ME: the height is also given to the widget (hc_size): with only the height of the chart, the widget keeps the size of the
-  # figure of the chunk and the lower part (the legend with the buttons) was cut. The legend is also at the top
+
   h_px <- 26 * nrow(all_d) + 150
   hc <- highcharter::hc_size(hc, height = h_px)
   hc <- highcharter::hc_chart(hc, type = "bar", height = h_px)
@@ -342,7 +377,9 @@ go_barplot <- function(n_terms){
           hc <- highcharter::hc_legend(hc, enabled = TRUE, layout = "horizontal", align = "center",
                                        verticalAlign = "bottom", symbolWidth = 260,
                                        title = list(text = "-log10(p.adjust)"))
-          hc <- highcharter::hc_add_series(hc, data = pts, name = ttl, colorKey = "colorValue", showInLegend = TRUE)
+
+          # The colour bar of -log10(p.adjust) is the legend of the colour axis and it should stay (not tested)
+          hc <- highcharter::hc_add_series(hc, data = pts, name = ttl, colorKey = "colorValue", showInLegend = FALSE) # showInLegend = FALSE hides the blue button 
           hc <- highcharter::hc_tooltip(hc, useHTML = TRUE, headerFormat = "",
                   pointFormat = paste0("<b>{point.name}</b><br/>ID: {point.id}<br/>", xlab, ": <b>{point.y}</b><br/>",
                                        "GeneRatio: {point.ratio}<br/>p.adjust: <b>{point.padj}</b>"))
@@ -357,7 +394,7 @@ go_barplot <- function(n_terms){
           print(p)
         }
       }
-      # FIX ME: the chart with the three ontologies together, after the three separate ones
+      # Chart with the three ontologies together
       go_barplot_combined(rr, a, n_terms, names_onto)
     }
   }
@@ -381,11 +418,12 @@ section <- function(db, title = TRUE){
 
       for (i in seq_len(nrow(rr))){
         h(rr$comparison[i], lvl_o)
-        # FIX ME: probar tambien con enrichment_widget
-        fold("Table", print(htmltools::tagList(
-          PROA::enrichment_reactable(get_res(a, rr$name[i]),
-                                     element_id = paste0("tbl_", make.names(rr$name[i])))
-        )))
+        # enrichment_widget is not used due to with_download() is
+        tid <- paste0("tbl_", make.names(rr$name[i]))
+        fold("Table", print(with_download(
+          PROA::enrichment_reactable(get_res(a, rr$name[i]), element_id = tid),
+          tid, rr$name[i])))
+
       }
     }
   }
@@ -395,7 +433,7 @@ section <- function(db, title = TRUE){
 ```{r widget-dependencies, results='asis'}
 # The tables and charts are printed from loops (results = 'asis'), where knitr does not collect the JavaScript of the
 # widgets. Printing them once here, as the value of a normal chunk, adds their dependencies to the html (hidden)
-deps_widgets <- list(reactable::reactable(data.frame(x = 1)), DT::datatable(data.frame(x = 1)))
+deps_widgets <- list(reactable::reactable(data.frame(x = 1)), DT::datatable(data.frame(x = 1), extensions = "Buttons", options = list(dom = "B", buttons = list("csv"))))
 if (requireNamespace("highcharter", quietly = TRUE)){
   deps_widgets <- c(deps_widgets, list(highcharter::highchart()))
 }
@@ -410,6 +448,17 @@ tg    <- htmltools::tags
 n_txt <- function(x) if (length(x) == 0 || is.na(x)) "not available" else as.character(x)
 c_txt <- function(x) if (is.na(x)) "not available" else format(signif(x, 3), scientific = FALSE, trim = TRUE)
 
+# Discarded proteins and their percentage
+# it is only used for the percentage (n_rows_discarded / n_rows, the same proportion as in the unique proteins).
+# The number of discarded proteins is the unique proteins of the raw data minus the proteins analysed
+ident  <- meta$identification
+n_disc <- n_raw - n_DEPs
+pct <- if (!is.null(ident) && !is.null(ident$n_rows) && !is.null(ident$n_rows_discarded) && ident$n_rows > 0){
+  100 * ident$n_rows_discarded / ident$n_rows
+} else if (!is.na(n_raw) && n_raw > 0) 100 * n_disc / n_raw else NA_real_
+discarded_txt <- if (length(n_disc) == 0 || is.na(n_disc)) "not available" else if (is.na(pct)) as.character(n_disc) else
+  paste0(n_disc, " (", format(round(pct, 1), nsmall = 1, trim = TRUE), "%)")
+
 annotations <- tg$ul(lapply(box_dbs, function(d){
   if (d == "GO" && length(box_go_sub) > 0){
     tg$li("GO", tg$ul(lapply(box_go_sub, tg$li)))
@@ -422,10 +471,12 @@ box <- tg$div(
   class = "proa-box",
   tg$div(class = "proa-group",
          tg$p(tg$strong("Unique proteins: "), n_txt(n_raw)),
-         tg$p(tg$strong("Discarded for being protein groups: "), n_txt(n_raw - n_DEPs)),
+         tg$p(tg$strong("Discarded for being protein groups: "), discarded_txt),
          tg$p(tg$strong("Proteins analysed: "), n_txt(n_DEPs)),
          tg$p(tg$strong("Differentially expressed proteins: "), n_txt(n_diff))),
   tg$div(class = "proa-group",
+         # Statistical analysis (software or method), only if it is known
+         if (!is.na(stat_method)) tg$p(tg$strong("Statistical analysis: "), stat_method),
          tg$ul(tg$li(tg$strong("logFC: "), c_txt(cut_logFC)),
                tg$li(tg$strong("adjPvalue: "), c_txt(cut_padj))),
          if (cut_estimated){
@@ -436,9 +487,12 @@ box <- tg$div(
          tg$p(tg$strong("Enrichment: "), paste(box_analyses, collapse = ", ")),
          tg$p(tg$strong("Comparison: "), paste(box_comps, collapse = ", ")),
          tg$p(tg$strong("Functional annotation: ")),
-         annotations)
+         annotations,
+         if (length(do_items) > 0){
+           tg$p(tg$strong("Disease Ontology: "), paste(unique(vapply(do_items, function(x) x$ontology, character(1))), collapse = ", "))
+         })
 )
-# FIX ME: the html is written in one line, otherwise markdown shows the indented lines as code blocks
+
 cat("\n\n", gsub("\n\\s*", "", as.character(box)), "\n\n", sep = "")
 ```
 
@@ -450,11 +504,11 @@ if (!is.null(params$comparison) && "Comparison" %in% names(d)){
 }
 cols <- intersect(c("Protein.IDs", "Gene.Names", "ProteinDescriptions", "Comparison", "logFC", "P.Value",
                     "adj.P.Val", "Change"), names(d))
-fold("Differentially expressed proteins (DEPs)", print(htmltools::tagList(reactable::reactable(
-  d[, cols, drop = FALSE], filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
+fold("Differentially expressed proteins (DEPs)", print(rtable(
+  d[, cols, drop = FALSE], file = "DEPs", filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
   columns = list(logFC = reactable::colDef(format = reactable::colFormat(digits = 3)),
                  P.Value = reactable::colDef(format = reactable::colFormat(digits = 4)),
-                 adj.P.Val = reactable::colDef(format = reactable::colFormat(digits = 4)))))), open = FALSE)
+                 adj.P.Val = reactable::colDef(format = reactable::colFormat(digits = 4))))), open = FALSE)
 ```
 
 ```{r volcano, results='asis', eval = exists("deps_df") && requireNamespace("highcharter", quietly = TRUE) && requireNamespace("NADIA", quietly = TRUE)}
@@ -538,6 +592,74 @@ section("PC")
 # See how tom maage this, it can give information about interactoin, regularions...
 ```
 
+```{r venn-section, results='asis', eval = nrow(enr_index) > 1 && exists("deps_df"), fig.width = 7, fig.height = 5.5, out.width = '70%'}
+
+# Venn diagram of the proteins that belong to enriched terms and are shared between the annotations (per analysis and comparison).
+# ROA::enrichment_venn() allows between 2 and 7 annotations
+h("Shared proteins between annotations", 2)
+
+for (a in unique(enr_index$analysis)){
+  for (cmp in unique(enr_index$comparison[enr_index$analysis == a])){
+    rows <- enr_index[enr_index$analysis == a & enr_index$comparison == cmp, , drop = FALSE]
+    ttl  <- paste0(cmp, if (length(unique(enr_index$analysis)) > 1) paste0(" (", a, ")"))
+    h(ttl, 3)
+
+    if (nrow(rows) < 2 || nrow(rows) > 7){
+      cat("<div class='alert alert-info'>The Venn diagram needs between 2 and 7 annotations and there are ", nrow(rows), ".</div>\n", sep = "")
+      next
+    }
+
+    res <- stats::setNames(lapply(rows$name, function(nm) get_res(a, nm)), rows$name)
+    v <- tryCatch(PROA::enrichment_venn(res, DEPs = deps_df, comparison = cmp),
+                  error = function(e){
+                    cat("<div class='alert alert-warning'>The Venn diagram could not be drawn: ",
+                        htmltools::htmlEscape(conditionMessage(e)), "</div>\n", sep = "")
+                    NULL
+                  })
+    if (is.null(v) || is.null(v$plot)) next
+
+    print(v$plot)
+    cat("<p><strong>", length(v$shared), "</strong> proteins belong to enriched terms of all the annotations.</p>\n", sep = "")
+    fold("Proteins of each annotation", print(rtable(v$proteins, file = paste0("venn_proteins_", a, "_", cmp),
+                                                    filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE)),
+         open = FALSE)
+  }
+}
+```
+
+```{r do-section, results='asis', eval = length(do_items) > 0, fig.width = 6.5, fig.height = 3.5, out.width = '70%'}
+# Disease Ontology enrichment (enrichDO / gseDO of DOSE) indicates to which diseases the proteins of the data set are associated.
+# Table of the terms and barplot of the most significant ones of each comparison
+h("Disease Ontology (DO) enrichment", 2)
+
+for (nm in names(do_items)){
+  it <- do_items[[nm]]
+  h(paste0(it$comparison, " (", it$analysis, ", ", it$ontology, ")"), 3)
+
+  d <- as.data.frame(it$result)
+  if (nrow(d) == 0){
+    cat("<div class='alert alert-info'>No enriched disease terms in this result.</div>\n")
+    next
+  }
+
+  tid <- paste0("tbl_", make.names(nm))
+  fold("Table", print(with_download(PROA::enrichment_reactable(it$result, element_id = tid), tid, nm)))
+
+  d <- head(d[order(d$p.adjust), , drop = FALSE], params$n_terms)
+  d$value        <- if ("Count" %in% names(d)) d$Count else d$setSize
+  d$significance <- -log10(d$p.adjust)
+  d$Description  <- factor(d$Description, levels = rev(unique(d$Description)))
+
+  p <- ggplot2::ggplot(d, ggplot2::aes(x = .data$value, y = .data$Description, fill = .data$significance)) +
+    ggplot2::geom_col() +
+    ggplot2::scale_fill_gradient(low = "#BFE9E6", high = "#0B6E6B", name = "-log10(p.adjust)") +
+    ggplot2::scale_y_discrete(labels = function(x) ifelse(nchar(x) > 55, paste0(substr(x, 1, 52), "..."), x)) +
+    ggplot2::labs(x = if ("Count" %in% names(d)) "Count" else "Set size", y = NULL) +
+    ggplot2::theme_bw()
+  print(p)
+}
+```
+
 # Plot generation report
 
 ```{r plot-report, results='asis'}
@@ -558,11 +680,11 @@ if (is.null(rep_df) || nrow(rep_df) == 0){
 
   problems <- rep_df[rep_df$status != "ok", , drop = FALSE]
   if (nrow(problems) > 0){
-    print(htmltools::tagList(reactable::reactable(
-      problems, filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
+    print(rtable(
+      problems, file = "plots_report", filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
       columns = list(status = reactable::colDef(
         style = function(v) list(color = if (v == "not_applicable") "#5F5E5A" else "#B2182B",
-                                 fontWeight = "bold"))))))
+                                 fontWeight = "bold")))))
   }
 }
 ```
@@ -590,11 +712,12 @@ for (cmp in names(na_list)){
   }
   cols <- intersect(c("Protein.IDs", "Gene.Names", "ProteinDescriptions", "logFC", "adj.P.Val",
                       "Change", "Relevance"), names(d))
-  print(htmltools::tagList(reactable::reactable(
-    d[, cols, drop = FALSE], filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
+  print(rtable(
+    d[, cols, drop = FALSE], file = paste0("proteins_without_term_", cmp),
+    filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
     columns = list(logFC = reactable::colDef(format = reactable::colFormat(digits = 3)),
                    adj.P.Val = reactable::colDef(format = reactable::colFormat(digits = 4)),
-                   Relevance = reactable::colDef(format = reactable::colFormat(digits = 3))))))
+                   Relevance = reactable::colDef(format = reactable::colFormat(digits = 3)))))
 }
 ```
 
@@ -624,8 +747,8 @@ if (length(ppi) == 0){
       "Only the GO terms and HPP information of the most relevant proteins are shown.</div>\n")
 }
 
-tbl <- function(d, ...) print(htmltools::tagList(reactable::reactable(
-  d, filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE, ...)))
+tbl <- function(d, file = "table", ...) print(rtable(
+  d, file = file, filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE, ...))
 
 for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
 
@@ -650,7 +773,7 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
                     else r$HPP_portal_info$FE,
                stringsAsFactors = FALSE)
   }))
-  print(htmltools::tagList(reactable::reactable(summ, compact = TRUE)))
+  print(rtable(summ, file = paste0("PPIs_summary_", cmp), compact = TRUE))
 
   n_without <- sum(!summ$PPIs)
   if (n_without > 0){
@@ -664,12 +787,47 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
 
     if (!is.null(r$interactors_table)){
       # Table with one row per interactor, with the enriched terms they belong to
-      tbl(r$interactors_table,
-          columns = list(
-            Score = reactable::colDef(format = reactable::colFormat(digits = 3)),
-            logFC = reactable::colDef(format = reactable::colFormat(digits = 3)),
-            In_data = reactable::colDef(cell = function(v) if (isTRUE(v)) "yes" else "no"),
-            Enriched_terms = reactable::colDef(minWidth = 300)))
+
+      # The column Interactor is the gene name of each interacting protein, so it is shown as "Gene name".
+      # Only the most specific enriched term of each interactor is shown (name and ID in two columns). 
+      # The table starts with the interactors that are in the data only, and two buttons show all of them or
+      # only the ones in the data
+      int_table <- r$interactors_table[, setdiff(names(r$interactors_table), c("Protein", "Gene", "Enriched_terms", "Specific_GO")), drop = FALSE]
+      int_table$In_data <- ifelse(int_table$In_data, "yes", "no")
+
+      # The interactors that are not in the data have no protein in the DEPs table (NA). If you want them from annotation_proteins, tell me its structure
+      sym_prot <- function(x, col){
+        vapply(as.character(x), function(sy){
+          if (is.na(sy) || !exists("deps_df") || !(col %in% names(deps_df))) return(NA_character_)
+          hit <- which(vapply(strsplit(as.character(deps_df$Gene.Names), ";", fixed = TRUE), function(g) sy %in% trimws(g), logical(1)))
+          if (length(hit) == 0) NA_character_ else as.character(deps_df[[col]][hit[1]])
+        }, character(1), USE.NAMES = FALSE)
+      }
+      int_table$Protein      <- sym_prot(int_table$Interactor, "Protein.IDs")
+      int_table <- int_table[, c("Interactor", "Protein", setdiff(names(int_table), c("Interactor", "Protein"))), drop = FALSE]
+      tbl_id <- paste0("int_", make.names(nm))
+
+      w <- reactable::reactable(
+        int_table, filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE, elementId = tbl_id,
+        columns = list(
+          Interactor = reactable::colDef(name = "Gene name"),
+          Protein = reactable::colDef(name = "Protein"),
+          Score = reactable::colDef(format = reactable::colFormat(digits = 3)),
+          logFC = reactable::colDef(format = reactable::colFormat(digits = 3)),
+          In_data = reactable::colDef(name = "In data"),
+          Specific_term = reactable::colDef(name = "Most specific term", minWidth = 280),
+          Specific_term_ID = reactable::colDef(name = "Term ID", minWidth = 110)))
+      w <- htmlwidgets::onRender(w, sprintf(
+        "function(el){ setTimeout(function(){ try { Reactable.setFilter('%s', 'In_data', 'yes'); } catch(e) {} }, 150); }", tbl_id))
+      buttons <- htmltools::div(
+        style = "margin: 6px 0;",
+        htmltools::tags$button(class = "btn btn-default btn-sm", type = "button",
+                               onclick = sprintf("Reactable.setFilter('%s', 'In_data', 'yes')", tbl_id),
+                               "Only the interactors in the data"), " ",
+        htmltools::tags$button(class = "btn btn-default btn-sm", type = "button",
+                               onclick = sprintf("Reactable.setFilter('%s', 'In_data', undefined)", tbl_id),
+                               "All the interactors"))
+      print(htmltools::tagList(buttons, dl_button(tbl_id, paste0(make.names(paste0("interactors_", nm)), ".csv")), w))
 
       # Network
       svg <- if (nm %in% names(ppi_svgs)) ppi_svgs[[nm]] else NA_character_
@@ -678,6 +836,27 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
       } else {
         cat("<div class='alert alert-warning'>The network of this protein could not be drawn.</div>\n")
       }
+
+      # KEGG pathways or modules where the protein and some interactor of the data are together and their map.
+      # They do not have to be enriched: the proteins are in them anyway
+      sh <- r$shared_KEGG
+      if (!is.null(sh) && nrow(sh) > 0){
+        items <- lapply(seq_len(nrow(sh)), function(i){
+          htmltools::tags$li(htmltools::strong(sh$Name[i]), paste0(" (", sh$ID[i], ", KEGG ",
+                             if (sh$Type[i] == "KEGG") "pathway" else "module", "): "), sh$Genes[i])
+        })
+        box_kegg <- htmltools::div(class = "alert alert-warning",
+                                   "They are included in the same KEGG pathway or module:", htmltools::tags$ul(items))
+        cat("\n\n", gsub("\n\\s*", "", as.character(box_kegg)), "\n\n", sep = "")
+
+        files <- meta$shared_kegg_svgs[[nm]]
+        if (length(files) == 0){
+          cat("<div class='alert alert-info'>The map could not be drawn (the proteins of the data have few direct interactions in it).</div>\n")
+        }
+        for (id in names(files)){
+          if (file.exists(files[[id]])) small_img(files[[id]], "70%")
+        }
+      }
     } else {
       cat("<div class='alert alert-warning'>No PPIs: ", r$no_PPI_reason, ".</div>\n", sep = "")
     }
@@ -685,13 +864,13 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
     # HPP information (PE and FE)
     if (!is.null(r$HPP_portal_info)){
       cat("\n\n**HPP Portal**\n\n")
-      print(htmltools::tagList(reactable::reactable(r$HPP_portal_info, compact = TRUE)))
+      print(rtable(r$HPP_portal_info, file = paste0("HPP_", nm), compact = TRUE))
     }
 
     # Most specific GO terms
     if (!is.null(r$GO_term) && nrow(r$GO_term) > 0){
       cat("\n\n**Least general GO term of each subontology (BP, MF, CC)**\n\n")
-      tbl(r$GO_term)
+      tbl(r$GO_term, file = paste0("GO_terms_", nm))
     }
 
     # AlphaFun (only if the FE of the HPP Portal says the protein needs it)
@@ -700,7 +879,7 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
       if (identical(r$AlphaFun$status, "AlphaFun")){
         af <- do.call(rbind, lapply(c("BP", "MF"), function(o) r$AlphaFun[[o]]))
         if (!is.null(af)){
-          tbl(af)
+          tbl(af, file = paste0("AlphaFun_", nm))
         } else {
           cat("<div class='alert alert-info'>The protein is not in the AlphaFun BP or MF tables.</div>\n")
         }
@@ -728,9 +907,15 @@ terms_all <- do.call(rbind, lapply(names(ppi), function(nm){
 if (is.null(terms_all) || nrow(terms_all) == 0){
   cat("None of the interactors belongs to an enriched term.\n")
 } else {
-  print(htmltools::tagList(reactable::reactable(
-    terms_all, filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
-    columns = list(Enriched_terms = reactable::colDef(minWidth = 300)))))
+  print(rtable(
+    terms_all, file = "interactors_enriched_terms", filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
+    columns = list(Enriched_terms = reactable::colDef(
+      minWidth = 300,
+      # The enriched terms of each interactor as a list
+      cell = function(v){
+        items <- trimws(strsplit(as.character(v), ";", fixed = TRUE)[[1]])
+        htmltools::tags$ul(style = "margin: 0; padding-left: 18px;", lapply(items, htmltools::tags$li))
+      }))))
 }
 ```
 
@@ -745,5 +930,7 @@ steps_df <- data.frame(
           sep = " = ", collapse = "; ")
   }, character(1))
 )
-print(htmltools::tagList(DT::datatable(steps_df, rownames = FALSE)))
+# DT buttons (csv and excel) for the tracking table
+print(htmltools::tagList(DT::datatable(steps_df, rownames = FALSE, extensions = "Buttons",
+                                       options = list(dom = "Bfrtip", buttons = list("csv", "excel")))))
 ```
