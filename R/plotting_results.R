@@ -758,3 +758,134 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
 
   p
 }
+
+#' Proteins shared between enrichment analyses
+#'
+#' Venn diagram of the proteins that belong to some enriched term of each enrichment result given, to see which
+#' proteins are shared between the enrichments (for example GO BP, KEGG and WikiPathways). It does not need `se_track`:
+#' it only needs the results.
+#'
+#' Each database identifies the genes with different IDs (EntrezID for GO and WikiPathways, UniProt for KEGG and MKEGG,
+#' gene names for Pathway Commons). To compare them, give `DEPs`: the IDs of each result are searched in the column of
+#' `DEPs` that its database uses and the sets are made of `Protein.IDs`. Without `DEPs` the IDs of the results are
+#' compared as they are, which only makes sense if all the results use the same IDs.
+#'
+#' @param results named list of `enrichResult` / `gseaResult` objects (for example `ora_all`, or some of its elements).
+#'   Between 2 and 7. Its names are the names of the sets
+#' @param DEPs data.frame with the DEPs (`NULL` as default). It needs the columns `Protein.IDs` and, according to the
+#'   databases of `results`, `EntrezID` and / or `Gene.Names`
+#' @param comparison name of the comparison (`NULL` as default). With `DEPs`, only the significant proteins (`Change`
+#'   Up or Down) of this comparison are used (`DEPs` needs the columns `Comparison` and `Change`). It is also removed from
+#'   the end of the names of the sets
+#' @param ... other arguments of `venn_plot()` (`title`, `font`, `low`, `high`, `file`, `format`, `width`, `height`, `dpi`)
+#'
+#' @return A list with:
+#' \itemize{
+#'   \item `plot`: the `ggplot` of `venn_plot()`.
+#'   \item `proteins`: data.frame with one row per protein (or ID) that is in some set: `ID` (the `Protein.IDs` if `DEPs`
+#'     was given), `Gene.Names` (only with `DEPs`), one logical column per set and `n_sets` (number of sets where it is).
+#'     Ordered from the most shared to the least.
+#'   \item `shared`: the IDs that are in all the sets.
+#' }
+#'
+#' @examples
+#' # enrichment_venn(ora_all[c("GO_BP_MTA_48h", "KEGG_MTA_48h")], DEPs = spectronaut_DEPs, comparison = "MTA_48h")
+#'
+#' @export
+enrichment_venn <- function(results, DEPs = NULL, comparison = NULL, ...){
+
+  ################
+  # CHECKING ARGS
+  ################
+
+  is_res <- is.list(results) && length(results) > 0 &&
+    all(vapply(results, function(x) methods::is(x, "enrichResult") || methods::is(x, "gseaResult"), logical(1)))
+  if (!is_res){
+    stop("'results' must be a named list of 'enrichResult' or 'gseaResult' objects")
+  }
+  if (is.null(names(results)) || any(names(results) == "") || anyDuplicated(names(results)) > 0){
+    stop("'results' must have a different name for each element")
+  }
+  if (length(results) < 2 || length(results) > 7){
+    stop("Between 2 and 7 results are needed and there are ", length(results))
+  }
+  if (!is.null(comparison) && (!is.character(comparison) || length(comparison) != 1)){
+    stop("'comparison' must be NULL or a single name")
+  }
+
+  ##############################
+  # SELECTING PROTEINS OF TERMS
+  ##############################
+
+  if (!is.null(DEPs)){
+
+    DEPs <- as.data.frame(DEPs)
+    if (!("Protein.IDs" %in% names(DEPs))){
+      stop("'DEPs' needs the column 'Protein.IDs'")
+    }
+
+    # Only the significant proteins of the comparison
+    if (!is.null(comparison)){
+      if (!all(c("Comparison", "Change") %in% names(DEPs))){
+        stop("'DEPs' needs the columns 'Comparison' and 'Change' to select the comparison")
+      }
+      DEPs <- .select_significants(DEPs, comparison)
+      if (nrow(DEPs) == 0){
+        stop("There are no significant proteins in the comparison '", comparison, "'")
+      }
+    }
+
+    sets <- .annotated_lists(DEPs, results)$annotated
+
+  } else {
+
+    # Without DEPs the IDs of each result are compared as they are
+    sets <- lapply(results, function(x) .select_annotated(x)$genes)
+
+    keytypes <- unique(vapply(results, function(x) .ontology_id_column(.res_ontology(x)), character(1)))
+    if (length(keytypes) > 1){
+      warning("The results use different IDs (", paste(keytypes, collapse = ", "), "): the sets do not share IDs, ",
+              "so the Venn is not meaningful. Give 'DEPs' to compare them by protein", call. = FALSE)
+    }
+  }
+
+  # Name of each set: the comparison is removed from its end
+  set_names <- names(results)
+  if (!is.null(comparison)){
+    suffix   <- paste0("_", comparison)
+    has_suff <- endsWith(set_names, suffix)
+    set_names[has_suff] <- substr(set_names[has_suff], 1, nchar(set_names[has_suff]) - nchar(suffix))
+  }
+  names(sets) <- set_names
+
+  ###################
+  # BUILDING TABLE
+  ###################
+
+  all_ids    <- unique(unlist(sets, use.names = FALSE))
+  membership <- as.data.frame(lapply(sets, function(x) all_ids %in% x), check.names = FALSE)
+  membership$n_sets <- rowSums(membership)
+
+  proteins <- data.frame(ID = all_ids, stringsAsFactors = FALSE)
+  if (!is.null(DEPs) && "Gene.Names" %in% names(DEPs)){
+    proteins$Gene.Names <- DEPs$Gene.Names[match(all_ids, DEPs$Protein.IDs)]
+  }
+  proteins <- cbind(proteins, membership)
+  proteins <- proteins[order(-proteins$n_sets, proteins$ID), , drop = FALSE]
+  rownames(proteins) <- NULL
+
+  shared <- Reduce(intersect, sets)
+  if (is.null(shared)) shared <- character(0)
+
+  ################
+  # DRAWING VENN
+  ################
+
+  args <- list(...)
+  if (is.null(args$title)){
+    args$title <- paste0("Proteins in enriched terms", if (!is.null(comparison)) paste0(": ", comparison))
+  }
+  plot <- do.call(venn_plot, c(list(sets = sets), args))
+
+  list(plot = plot, proteins = proteins, shared = shared)
+}
