@@ -30,3 +30,6 @@ The name PROA is derived from Proteomics Ranking, Over-representation and Annota
 FIX ME: AÑADIR UN DiagramaVenn al report con als protinas que ocniciden entre todas las anotaciones.
 
 # What PROA covers
+
+## VIsualization 
+enrichment_widget() # apra ver las tablas como interactivas por consola
