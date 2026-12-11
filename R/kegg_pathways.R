@@ -136,10 +136,12 @@ kegg_pathway_db <- function(pathway,
 #' it is saved with legible labels; without it, it is neither printed nor saved. A warning
 #' says so.
 #'
-#' The tables of a pathway are read from \code{metadata(se_track)$plots} when they were
+#' It does not need \code{se_track}: with \code{protein_annotations} (a data frame) it works alone. If
+#' \code{se_track} is given, the tables of a pathway are read from \code{metadata(se_track)$plots} when they were
 #' stored with \code{kegg_pathway_db(..., se = se_track)}; otherwise they are downloaded
-#' (not stored, since \code{se_track} is not returned). The genes of every box are
-#' translated to proteins with \code{metadata(se_track)$protein_annotations} (columns
+#' (stored only if \code{store = TRUE} and \code{se_track} is given). The genes of every box are
+#' translated to proteins with \code{protein_annotations} or, if it is \code{NULL}, with
+#' \code{metadata(se_track)$protein_annotations} (columns
 #' \code{Protein.IDs}, \code{Gene.Names}, \code{EntrezID} and, optionally,
 #' \code{Gene.Names.by_accession} and \code{EntrezID.by_accession}).
 #'
@@ -154,7 +156,12 @@ kegg_pathway_db <- function(pathway,
 #' @param logFC Named numeric vector with the logFC of the differentially abundant
 #'   proteins. The names are UniProt accessions (\code{Protein.IDs}); entries separated by
 #'   ";" share the logFC.
-#' @param se_track \code{SummarizedExperiment} with \code{metadata(se_track)$protein_annotations}.
+#' @param se_track Optional \code{SummarizedExperiment} (\code{NULL} by default). If given, it provides
+#'   \code{metadata(se_track)$protein_annotations} (when \code{protein_annotations} is \code{NULL}) and the tables
+#'   of the pathways already stored, and it is where the new ones and the record of the run are stored.
+#' @param protein_annotations Optional data frame with the columns \code{Protein.IDs} and \code{EntrezID} (and,
+#'   optionally, \code{Gene.Names}) used to translate the proteins of \code{logFC} to genes. It is needed if
+#'   \code{se_track} is not given. If both are given, this one is used.
 #' @param n_terms Number of pathways to draw when \code{pathway} is a result (5 by default).
 #' @param palette \code{NULL} (default: blue for negative and red for positive logFC, very light
 #'   grey for 0) or a vector of at least two colours. The first colour is for the lowest logFC and
@@ -166,7 +173,7 @@ kegg_pathway_db <- function(pathway,
 #' @param comparison Optional name of the comparison (e.g. \code{"C.48H.50MTA-48H.0MTA"}). It names
 #'   the record of the run in \code{se_track}: \code{pathway_interaction_run_<comparison>}
 #'   (\code{pathway_interaction_run} if \code{NULL}).
-#' @param store If \code{TRUE} (default), what is obtained is saved in \code{se_track} with
+#' @param store If \code{TRUE} (default) and \code{se_track} is given, what is obtained is saved in \code{se_track} with
 #'   \code{add_plots()} and \code{add_steps()} (add_SE.R) and the updated object is returned in
 #'   \code{attr(<result>, "se_track")}: the tables of the pathways that had to be downloaded
 #'   (\code{plots$pathway_interaction_plot_<pathway>}, so they are not downloaded again) and a
@@ -197,7 +204,7 @@ kegg_pathway_db <- function(pathway,
 #' @export
 pathways_graphs <- function(pathway,
                             logFC,
-                            se_track,
+                            se_track = NULL,
                             n_terms = 5,
                             palette = NULL,
                             min_direct = 0.10,
@@ -208,7 +215,8 @@ pathways_graphs <- function(pathway,
                             comparison = NULL,
                             store = TRUE,
                             use_cache = TRUE,
-                            verbose = TRUE) {
+                            verbose = TRUE,
+                            protein_annotations = NULL) {
   
   ###############
   # CHECKING ARGS
@@ -221,8 +229,16 @@ pathways_graphs <- function(pathway,
     stop("'logFC' is empty (0 proteins): check the filter used to build it (name of the comparison, ",
          "column names and thresholds).", call. = FALSE)
   }
-  if (!inherits(se_track, "SummarizedExperiment")) {
-    stop("'se_track' must be a SummarizedExperiment with metadata(se_track)$protein_annotations.", call. = FALSE)
+  # se_track is optional. Without it the proteins are translated with 'protein_annotations' and nothing is stored
+  if (!is.null(se_track) && !inherits(se_track, "SummarizedExperiment")) {
+    stop("'se_track' must be NULL or a SummarizedExperiment.", call. = FALSE)
+  }
+  if (!is.null(protein_annotations) && !is.data.frame(protein_annotations)) {
+    stop("'protein_annotations' must be NULL or a data frame with the columns Protein.IDs and EntrezID.", call. = FALSE)
+  }
+  if (is.null(protein_annotations) && is.null(se_track)) {
+    stop("Give 'protein_annotations' (data frame with Protein.IDs and EntrezID) or 'se_track' with metadata(se_track)$protein_annotations.",
+         call. = FALSE)
   }
   if (!is.numeric(n_terms) || length(n_terms) != 1L || is.na(n_terms) || n_terms < 1) {
     stop("'n_terms' must be a number greater than 0.", call. = FALSE)
@@ -234,7 +250,8 @@ pathways_graphs <- function(pathway,
                                !nzchar(comparison))) {
     stop("'comparison' must be NULL or a single non-empty string.", call. = FALSE)
   }
-  store <- isTRUE(store)
+  # Nothing can be stored without se_track
+  store <- isTRUE(store) && !is.null(se_track)
   if (store && !(exists("add_plots", mode = "function") && exists("add_steps", mode = "function"))) {
     warning("Functions 'add_plots' and 'add_steps' (add_SE.R) were not found: the results will NOT be ",
             "stored in se_track.", call. = FALSE)
@@ -290,7 +307,7 @@ pathways_graphs <- function(pathway,
   ################
   # PREPARING DATA
   ################
-  gene_tbl <- .gene_table(logFC, se_track)
+  gene_tbl <- .gene_table(logFC, se_track, protein_annotations)
   unmapped <- attr(gene_tbl, "unmapped")
   if (verbose && length(unmapped) > 0L) {
     message(length(unmapped), " protein(s) of 'logFC' without EntrezID in protein_annotations: not drawn (e.g. ",
@@ -470,14 +487,10 @@ pathways_graphs <- function(pathway,
 .RUN_PREFIX <- "pathway_interaction_run"
 
 # Display settings
-.FONT_PT <- 10           # label size when it fits (FIX ME: it was 8)
+.FONT_PT <- 8            # label size when it fits
 .MIN_FONT_PT <- 6        # below this the figure is not printed on screen
-.KEY_PT <- 13            # size of the text of the visual key (FIX ME: it was 11)
-.SCREEN_WIDTH_IN <- 12   # canvas width used for printing (FIX ME: it was 9; a wider canvas makes the boxes bigger on the page)
-.ARROW_MM <- 2.4         # length of the arrow heads (FIX ME: it was 1.8, scaled with the canvas)
-.EDGE_LW <- 0.5          # line width of the edges (FIX ME: it was 0.35; the inhibition bar is twice this width)
-.TITLE_PT <- 26          # size of the title (FIX ME: it was 20)
-.SUBTITLE_PT <- 16       # size of the subtitle (FIX ME: it was 13)
+.KEY_PT <- 11            # size of the text of the visual key
+.SCREEN_WIDTH_IN <- 9    # canvas width used for printing
 .MAX_WIDTH_IN <- 30      # largest canvas when exporting
 .UP_COLOUR <- "#B2182B"
 .DOWN_COLOUR <- "#2166AC"
@@ -586,7 +599,7 @@ pathways_graphs <- function(pathway,
   ###################################
   # EXTRACTING THE COMPLEXES (GROUPS)
   ###################################
-  # FIX ME: in the KGML a protein complex is an entry of type "group" whose components are other entries.
+  # FIX ME: put this in the memory. In the KGML a protein complex is an entry of type "group" whose components are other entries.
   # ggkegg joins every group to its components with edges of type "in_group" (the direction is not documented, so
   # the group is the end of the edge whose node has type "group"). The table 'groups' keeps these pairs and the edges
   # in_group are removed from the interactions. Relations that point to a group (e.g. collagen -> integrin alpha1/beta1)
@@ -608,6 +621,7 @@ pathways_graphs <- function(pathway,
   #######################
   # READING STORED TABLES
   #######################
+  if (is.null(se)) return(NULL)
   entry <- S4Vectors::metadata(se)$plots[[paste0(.PLOT_STEP, "_", term)]]
   if (is.null(entry) || is.null(entry$result$nodes)) return(NULL)
   # Tables stored by an older version have no 'groups' (complexes): they are treated as not stored, so they are
@@ -710,13 +724,14 @@ pathways_graphs <- function(pathway,
   x
 }
 
-.id_table <- function(se_track) {
+.id_table <- function(se_track = NULL, protein_annotations = NULL) {
   #############################
   # READING PROTEIN ANNOTATIONS
   #############################
-  ann <- S4Vectors::metadata(se_track)$protein_annotations
+  ann <- protein_annotations
+  if (is.null(ann) && !is.null(se_track)) ann <- S4Vectors::metadata(se_track)$protein_annotations
   if (is.null(ann)) {
-    stop("metadata(se_track)$protein_annotations not found.", call. = FALSE)
+    stop("'protein_annotations' not given and metadata(se_track)$protein_annotations not found.", call. = FALSE)
   }
   ann <- as.data.frame(ann)
   entrez_cols <- intersect(c("EntrezID", "EntrezID.by_accession"), colnames(ann))
@@ -770,7 +785,7 @@ pathways_graphs <- function(pathway,
   pairs
 }
 
-.gene_table <- function(logFC, se_track) {
+.gene_table <- function(logFC, se_track = NULL, protein_annotations = NULL) {
   ##########################
   # SPLITTING PROTEIN GROUPS
   ##########################
@@ -785,11 +800,11 @@ pathways_graphs <- function(pathway,
   ################################
   # TRANSLATING PROTEINS TO ENTREZ
   ################################
-  ids <- .id_table(se_track)
+  ids <- .id_table(se_track, protein_annotations)
   mapped <- merge(long, ids, by = "protein")
   unmapped <- setdiff(long$protein, ids$protein)
   if (nrow(mapped) == 0L) {
-    stop("None of the proteins of 'logFC' was found in metadata(se_track)$protein_annotations.", call. = FALSE)
+    stop("None of the proteins of 'logFC' was found in the protein annotations ('protein_annotations' or metadata(se_track)$protein_annotations).", call. = FALSE)
   }
   
   ##########################
@@ -851,7 +866,7 @@ pathways_graphs <- function(pathway,
     ##################################################
     # ONE BOX PER GENE OF THE NODE THAT IS IN THE DATA
     ##################################################
-    # FIX ME: a KEGG node can be a family of genes (e.g. "Collagen"). All the genes of the node that are in the data
+    # FIX ME put this in memory: a KEGG node can be a family of genes (e.g. "Collagen"). All the genes of the node that are in the data
     # are drawn, one box each, touching each other (max_per_row per row) and centred on the original node. A node
     # without genes in the data stays as one dashed box. The relations of the node end in the block of boxes
     nodes$orig_id <- nodes$node_id
@@ -1136,19 +1151,19 @@ pathways_graphs <- function(pathway,
     p <- p + ggplot2::geom_segment(
       data = act,
       ggplot2::aes(x = .data$x0, y = .data$y0, xend = .data$x1, yend = .data$y1, linetype = .data$lty),
-      colour = edge_col, linewidth = .EDGE_LW,
-      arrow = grid::arrow(length = grid::unit(.ARROW_MM, "mm"), type = "closed"))
+      colour = edge_col, linewidth = 0.35,
+      arrow = grid::arrow(length = grid::unit(1.8, "mm"), type = "closed"))
   }
   if (!is.null(inh) && nrow(inh) > 0L) {
     p <- p +
       ggplot2::geom_segment(
         data = inh,
         ggplot2::aes(x = .data$x0, y = .data$y0, xend = .data$x1, yend = .data$y1, linetype = .data$lty),
-        colour = edge_col, linewidth = .EDGE_LW) +
+        colour = edge_col, linewidth = 0.35) +
       ggplot2::geom_segment(
         data = inh,
         ggplot2::aes(x = .data$bx0, y = .data$by0, xend = .data$bx1, yend = .data$by1),
-        colour = edge_col, linewidth = 2 * .EDGE_LW, lineend = "butt")
+        colour = edge_col, linewidth = 0.7, lineend = "butt")
   }
   
   ###########################################
@@ -1219,14 +1234,14 @@ pathways_graphs <- function(pathway,
       legend.position = "bottom",
       legend.direction = "horizontal",
       legend.title.position = "top",
-      legend.title = ggplot2::element_text(face = "bold", size = 14, hjust = 0.5),
-      legend.text = ggplot2::element_text(size = 13),
+      legend.title = ggplot2::element_text(face = "bold", size = 12, hjust = 0.5),
+      legend.text = ggplot2::element_text(size = 11),
       legend.background = ggplot2::element_blank(),
       legend.margin = ggplot2::margin(0, 0, 0, 0),
       legend.box.margin = ggplot2::margin(6, 0, 0, 0),
-      plot.title = ggplot2::element_text(face = "bold", size = .TITLE_PT, hjust = 0, lineheight = 1.05),
+      plot.title = ggplot2::element_text(face = "bold", size = 20, hjust = 0, lineheight = 1.05),
       plot.title.position = "plot",
-      plot.subtitle = ggplot2::element_text(colour = "#5F5E5A", size = .SUBTITLE_PT, hjust = 0),
+      plot.subtitle = ggplot2::element_text(colour = "#5F5E5A", size = 13, hjust = 0),
       plot.margin = ggplot2::margin(10, 10, 10, 10),
       plot.background = ggplot2::element_rect(fill = "white", colour = NA))
   attr(p, "size_in") <- c(canvas$width_in, canvas$height_in)
@@ -1259,17 +1274,17 @@ pathways_graphs <- function(pathway,
   layers <- list(
     ggplot2::geom_segment(data = seg[1, ], ggplot2::aes(x = .data$x0, xend = .data$x1, y = .data$y, yend = .data$y,
                                                         linetype = .data$lty),
-                          colour = edge_col, linewidth = .EDGE_LW,
-                          arrow = grid::arrow(length = grid::unit(.ARROW_MM, "mm"), type = "closed")),
+                          colour = edge_col, linewidth = 0.35,
+                          arrow = grid::arrow(length = grid::unit(1.8, "mm"), type = "closed")),
     ggplot2::geom_segment(data = seg[2, ], ggplot2::aes(x = .data$x0, xend = .data$x1, y = .data$y, yend = .data$y,
                                                         linetype = .data$lty),
-                          colour = edge_col, linewidth = .EDGE_LW),
+                          colour = edge_col, linewidth = 0.35),
     ggplot2::geom_segment(data = data.frame(x = seg$x1[2], y0 = y_edges - bar_half, y1 = y_edges + bar_half),
                           ggplot2::aes(x = .data$x, xend = .data$x, y = .data$y0, yend = .data$y1),
-                          colour = edge_col, linewidth = 2 * .EDGE_LW, lineend = "butt"),
+                          colour = edge_col, linewidth = 0.7, lineend = "butt"),
     ggplot2::geom_segment(data = seg[3:4, ], ggplot2::aes(x = .data$x0, xend = .data$x1, y = .data$y, yend = .data$y,
                                                           linetype = .data$lty),
-                          colour = edge_col, linewidth = .EDGE_LW))
+                          colour = edge_col, linewidth = 0.35))
   key_labels <- data.frame(x = x_start + len + gap, y = y_edges, label = labels, stringsAsFactors = FALSE)
   
   ####################
@@ -1759,13 +1774,13 @@ pathways_graphs <- function(pathway,
     if (nrow(plain) > 0L) {
       layers <- c(layers, list(ggplot2::geom_segment(
         data = plain, ggplot2::aes(x = .data$x0, y = .data$y0, xend = .data$x1, yend = .data$y1),
-        colour = edge_col, linewidth = .EDGE_LW, lineend = "round")))
+        colour = edge_col, linewidth = 0.35, lineend = "round")))
     }
     if (nrow(arr) > 0L) {
       layers <- c(layers, list(ggplot2::geom_segment(
         data = arr, ggplot2::aes(x = .data$x0, y = .data$y0, xend = .data$x1, yend = .data$y1),
-        colour = edge_col, linewidth = .EDGE_LW,
-        arrow = grid::arrow(length = grid::unit(.ARROW_MM, "mm"), type = "closed"))))
+        colour = edge_col, linewidth = 0.35,
+        arrow = grid::arrow(length = grid::unit(1.8, "mm"), type = "closed"))))
     }
   }
   layers
@@ -1792,8 +1807,8 @@ pathways_graphs <- function(pathway,
   layers <- list(ggplot2::geom_segment(
     data = data.frame(x0 = x0, x1 = x0 + len, y = y_row1),
     ggplot2::aes(x = .data$x0, xend = .data$x1, y = .data$y, yend = .data$y),
-    colour = edge_col, linewidth = .EDGE_LW,
-    arrow = grid::arrow(length = grid::unit(.ARROW_MM, "mm"), type = "closed")))
+    colour = edge_col, linewidth = 0.35,
+    arrow = grid::arrow(length = grid::unit(1.8, "mm"), type = "closed")))
   key_labels <- data.frame(x = x0 + len + gap, y = y_row1, label = "Next step", stringsAsFactors = FALSE)
   
   ############################
