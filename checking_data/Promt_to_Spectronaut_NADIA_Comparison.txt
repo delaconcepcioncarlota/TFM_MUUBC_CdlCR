@@ -72,7 +72,7 @@ funct_ora_nadia <- functional_analysis(ORA_results = ora_nadia, comparison = nad
                                         file_name = "res_ora_nadia")
 funct_gsea_spectronaut <- functional_analysis(GSEA_results = gsea_spectronaut, comparison = spect_comp,
                                               export_dir = "C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR/results", 
-                                              file_name = "res_ora_spectronaut")
+                                              file_name = "res_gsea_spectronaut")
 funct_gsea_nadia <- functional_analysis(GSEA_results = gsea_nadia, comparison = nadia_comp,
                                         export_dir = "C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR/results", 
                                         file_name = "res_gsea_nadia")
