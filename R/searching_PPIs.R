@@ -602,13 +602,20 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
 
     ppi_table <- .ppi_table(prot, mapping, partners, in_data, protein_terms)
 
+    # KEGG pathways and modules where the protein and some interactor of the data are together.
+    # The membership is downloaded just once (see .kegg_membership())
+    row_prot    <- DEPs_comp[DEPs_comp$Protein.IDs == prot, , drop = FALSE]
+    shared_kegg <- .shared_kegg(if (nrow(row_prot) > 0 && "EntrezID" %in% names(row_prot)) as.character(row_prot$EntrezID[1]) else NA_character_,
+                                as.character(mapping$preferredName), in_data, specie, verbose)
+
     with_ppi[[prot]] <- list(string_id = as.character(mapping$stringId),
                              gene = as.character(mapping$preferredName),
                              interactions = partners,
                              network = network,
                              interactors_GO = NULL,
                              PPI_criterion = "enriched_GO",
-                             interactors_table = ppi_table)
+                             interactors_table = ppi_table,
+                             shared_KEGG = shared_kegg)
     if (fill_up) tick(advance = TRUE)
   }
 
@@ -664,6 +671,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
       attr(ppi_df, "interactors_GO") <- with_ppi[[prot]]$interactors_GO
       attr(ppi_df, "interactions")   <- with_ppi[[prot]]$interactions
       attr(ppi_df, "network")        <- with_ppi[[prot]]$network
+      attr(ppi_df, "shared_KEGG")    <- with_ppi[[prot]]$shared_KEGG
     }
     
     se_track <- .set_protein_result(se_track, .result_name(comparison, key), field = "PPIs", value = ppi_df,
@@ -794,6 +802,22 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
     terms <- as.character(collapsed[in_data$Interactor])
   }
 
+  # The most specific enriched term of each interactor (the one with the fewest genes; if there is a tie, the one with the smallest
+  # p.adjust): its name and its ID in two columns. FIX ME: logic¿?
+  # 'Enriched_terms' keeps all the terms
+  specific_term    <- rep(NA_character_, nrow(in_data))
+  specific_term_id <- rep(NA_character_, nrow(in_data))
+  if (!is.null(protein_terms) && nrow(protein_terms) > 0){
+    n_genes <- if ("n_genes" %in% names(protein_terms)) protein_terms$n_genes else rep(NA_real_, nrow(protein_terms))
+    for (i in seq_len(nrow(in_data))){
+      rows <- which(protein_terms$interactor == in_data$Interactor[i])
+      if (length(rows) == 0) next
+      best <- rows[order(ifelse(is.na(n_genes[rows]), Inf, n_genes[rows]), protein_terms$p.adjust[rows])][1]
+      specific_term[i]    <- as.character(protein_terms$Description[best])
+      specific_term_id[i] <- as.character(protein_terms$ID[best])
+    }
+  }
+
   # Specific GO terms of the significant interactors (only searched if no interactor is enriched in GO)
   specific_go <- rep(NA_character_, nrow(in_data))
   if (!is.null(interactors_GO) && nrow(interactors_GO) > 0){
@@ -810,6 +834,8 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
                     In_data = in_data$In_data,
                     logFC = in_data$logFC,
                     Change = in_data$Change,
+                    Specific_term = specific_term,
+                    Specific_term_ID = specific_term_id,
                     Enriched_terms = terms,
                     Specific_GO = specific_go,
                     stringsAsFactors = FALSE,
@@ -1262,7 +1288,19 @@ search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
                     function(g) any(ids %in% g),
                     logical(1))
 
-  return(terms[in_term, c("ID", "Description", "p.adjust"), drop = FALSE])
+  out <- terms[in_term, c("ID", "Description", "p.adjust"), drop = FALSE]
+
+  # Number of genes of each term, to choose the most specific one of an interactor: the size
+  # of the set in GSEA (setSize) or the k of the BgRatio (k/N) in ORA. FIX ME: right¿?
+  out$n_genes <- if ("setSize" %in% names(terms)){
+    as.numeric(terms$setSize[in_term])
+  } else if ("BgRatio" %in% names(terms)){
+    suppressWarnings(as.numeric(sub("/.*$", "", terms$BgRatio[in_term])))
+  } else {
+    rep(NA_real_, nrow(out))
+  }
+
+  return(out)
 }
 
 
@@ -1278,7 +1316,8 @@ search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
 #'
 #' @return Named list (`PPIs_<comparison>_<UniProtID>`) with the result of each protein: `protein`, `gene`, `comparison`,
 #'   `has_PPI`, `no_PPI_reason`, `string_id`, `PPI_criterion`, `interactors_GO`, `interactors_table`, `GO_term`,
-#'   `HPP_portal_info`, `AlphaFun`, `interactions` and `network` (empty list if there are none).
+#'   `HPP_portal_info`, `AlphaFun`, `interactions`, `network` (empty list if there are none) and `shared_KEGG` (KEGG pathways and
+#'   modules shared by the protein and its interactors in the data, `NULL` if there are none).
 #'
 #' @export
 
@@ -1305,7 +1344,7 @@ get_PPIs <- function(se_track, comparison = NULL){
     interactors_table <- NULL
     if (has_ppi){
       interactors_table <- ppi
-      for (a in c("string_id", "PPI_criterion", "interactors_GO", "interactions", "network")){
+      for (a in c("string_id", "PPI_criterion", "interactors_GO", "interactions", "network", "shared_KEGG")){
         attr(interactors_table, a) <- NULL
       }
     }
@@ -1326,8 +1365,125 @@ get_PPIs <- function(se_track, comparison = NULL){
                         HPP_portal_info = e$HPP$HPP_info,
                         AlphaFun = e$HPP$AlphaFun,
                         interactions = attr(ppi, "interactions"),
-                        network = attr(ppi, "network"))
+                        network = attr(ppi, "network"),
+                        shared_KEGG = attr(ppi, "shared_KEGG"))
   }
 
   out
+}
+
+
+
+# Memory of .kegg_membership(): the KEGG tables of an organism are downloaded once per session
+.kegg_cache <- new.env(parent = emptyenv())
+
+
+#' KEGG pathways and modules of every gene of an organism
+#'
+#' Downloads (once per session and organism) which genes belong to each KEGG pathway and module, with
+#' `clusterProfiler::download_KEGG()` (it makes about two calls to the KEGG API for each of the two types, with a pause between
+#' them: the KEGG limit is 3 calls per second).
+#'
+#' @param organism KEGG code of the organism (`"hsa"`).
+#' @param verbose if `TRUE`, a message is given when it is downloaded.
+#'
+#' @return list with `KEGG` and `MKEGG`, each one a data.frame with the columns `ID`, `Name` and `EntrezID` (one row per gene of
+#'   each term), or `NULL` if it could not be downloaded.
+#'
+#' @keywords internal
+
+.kegg_membership <- function(organism = "hsa", verbose = TRUE){
+
+  if (!is.null(.kegg_cache[[organism]])){
+    return(if (isFALSE(.kegg_cache[[organism]])) NULL else .kegg_cache[[organism]])
+  }
+
+  if (!requireNamespace("clusterProfiler", quietly = TRUE)){
+    warning("Package 'clusterProfiler' is not installed: the KEGG pathways shared by the interactors are not searched. ",
+            "Install it with: BiocManager::install(\"clusterProfiler\")", call. = FALSE)
+    .kegg_cache[[organism]] <- FALSE
+    return(NULL)
+  }
+
+  if (verbose) message("Downloading the KEGG pathways and modules of '", organism, "' (to search the ones shared by the interactors)")
+
+  one_type <- function(type, id_pattern){
+    d <- clusterProfiler::download_KEGG(organism, keggType = type)
+    links <- as.data.frame(d[[1]], stringsAsFactors = FALSE)
+    names_df <- as.data.frame(d[[2]], stringsAsFactors = FALSE)
+    # The first column is the term and the second one the gene (or the name)
+    id   <- regmatches(links[[1]], regexpr(id_pattern, links[[1]]))
+    keep <- grepl(id_pattern, links[[1]])
+    out  <- data.frame(ID = id, EntrezID = sub("^[A-Za-z]+:", "", as.character(links[[2]][keep])), stringsAsFactors = FALSE)
+    nm_id <- regmatches(names_df[[1]], regexpr(id_pattern, names_df[[1]]))
+    nm_ok <- grepl(id_pattern, names_df[[1]])
+    out$Name <- as.character(names_df[[2]][nm_ok])[match(out$ID, nm_id)]
+    out
+  }
+
+  membership <- tryCatch({
+    kegg <- one_type("KEGG", "[a-z]{3,4}[0-9]{5}")
+    Sys.sleep(1)    # the KEGG API accepts up to 3 calls per second
+    mkegg <- one_type("MKEGG", "M[0-9]{5}")
+    list(KEGG = kegg, MKEGG = mkegg)
+  }, error = function(e){
+    warning("The KEGG pathways and modules could not be downloaded, so the ones shared by the interactors are not shown: ",
+            conditionMessage(e), call. = FALSE)
+    NULL
+  })
+
+  .kegg_cache[[organism]] <- if (is.null(membership)) FALSE else membership
+  membership
+}
+
+
+#' KEGG pathways and modules shared by a protein and its interactors in the data
+#'
+#' @param protein_entrez EntrezID(s) of the protein (separated by `;`).
+#' @param protein_gene gene name of the protein.
+#' @param in_data output of `.symbols_in_data()` (columns `Interactor`, `In_data` and `EntrezID`).
+#' @param specie scientific name of the species.
+#' @param verbose passed to `.kegg_membership()`.
+#'
+#' @return data.frame with `Type` ("KEGG" or "MKEGG"), `ID`, `Name`, `Genes` (the protein and the interactors of the data that
+#'   are in the term) and `n_interactors`, or `NULL` if there are none.
+#'
+#' @keywords internal
+
+.shared_kegg <- function(protein_entrez, protein_gene, in_data, specie, verbose = TRUE){
+
+  if (is.na(protein_entrez) || !nzchar(protein_entrez)) return(NULL)
+  in_data <- in_data[in_data$In_data & !is.na(in_data$EntrezID), , drop = FALSE]
+  if (nrow(in_data) == 0) return(NULL)
+
+  organism <- if (identical(specie, "Homo sapiens")) "hsa" else {
+    # Other species: the KEGG code is searched by scientific name -> if it is not found nothing is shown
+    code <- tryCatch(clusterProfiler::search_kegg_organism(specie, by = "scientific_name")$kegg_code, error = function(e) NULL)
+    if (length(code) > 0) code[1] else NULL
+  }
+  if (is.null(organism)) return(NULL)
+
+  membership <- .kegg_membership(organism, verbose)
+  if (is.null(membership)) return(NULL)
+
+  ids <- function(x) unique(trimws(unlist(strsplit(as.character(x), ";", fixed = TRUE))))
+  prot_ids <- ids(protein_entrez)
+  rows <- list()
+
+  for (type in c("KEGG", "MKEGG")){
+    m <- membership[[type]]
+    terms_prot <- unique(m$ID[m$EntrezID %in% prot_ids])
+    for (id in terms_prot){
+      genes_term <- m$EntrezID[m$ID == id]
+      together <- in_data$Interactor[vapply(in_data$EntrezID, function(e) any(ids(e) %in% genes_term), logical(1))]
+      if (length(together) == 0) next
+      rows[[length(rows) + 1]] <- data.frame(Type = type, ID = id, Name = m$Name[m$ID == id][1],
+                                             Genes = paste(c(protein_gene, together), collapse = ", "),
+                                             n_interactors = length(together), stringsAsFactors = FALSE)
+    }
+  }
+
+  if (length(rows) == 0) return(NULL)
+  out <- do.call(rbind, rows)
+  out[order(-out$n_interactors), , drop = FALSE]
 }
