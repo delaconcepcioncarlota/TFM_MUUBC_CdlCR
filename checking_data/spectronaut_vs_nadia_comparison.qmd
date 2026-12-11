@@ -22,6 +22,8 @@ params:
   adj_pvalue: 0.05
   id_level: "protein"            # "protein" (UniProt accession) or "gene" (gene symbol)
   out_dir: "comparison_results"
+  font: "Montserrat"             # font of the Venn diagrams (null: the default one)
+  fig_format: "svg"              # format of the exported diagrams: svg, png, pdf or tiff
   recompute: false               # true to run ORA and GSEA again
 ---
 
@@ -29,7 +31,7 @@ params:
 #| label: setup
 #| include: false
 
-needed <- c("devtools", "SummarizedExperiment",
+needed <- c("devtools", "SummarizedExperiment", "DOSE",
             "ggplot2", "ggVennDiagram", "reactable", "htmltools", "knitr")
 
 missing_pkgs <- needed[!vapply(needed, requireNamespace, logical(1), quietly = TRUE)]
@@ -40,6 +42,9 @@ if (length(missing_pkgs) > 0){
 devtools::load_all(params$pkg_path)
 
 dir.create(params$out_dir, showWarnings = FALSE)
+
+# Needed so showtext fonts are used in the figures of the report
+knitr::opts_chunk$set(fig.showtext = !is.null(params$font))
 ```
 
 # Data and analyses
@@ -170,9 +175,9 @@ protein_table <- function(deps, comparison){
   unique(tab)
 }
 
-###########################################
+############################################
 # MATCHING ENRICHMENT IDs WITH THE PROTEINS
-###########################################
+############################################
 # Nothing is translated: the IDs of each term are searched in the columns of the DEPs data (EntrezID,
 # Protein.IDs or Gene.Names), so the correspondence is the one made by the package
 match_ids <- function(ids, ptab){
@@ -249,7 +254,7 @@ enriched_terms <- function(obj, analysis, db){
 build_sets <- function(analysis, obj_s, obj_n, ptab_s, ptab_n, dbs_unannotated){
 
   one_software <- function(obj, ptab){
-    dbs <- unique(c("GO", "KEGG", dbs_unannotated))
+    dbs <- unique(c("GO", "KEGG", "DO", dbs_unannotated))
 
     terms    <- stats::setNames(lapply(dbs, function(db) enriched_terms(obj, analysis, db)), dbs)
     mapped   <- lapply(terms, function(t) match_ids(unlist(strsplit(t$genes, "/", fixed = TRUE)), ptab))
@@ -274,6 +279,8 @@ build_sets <- function(analysis, obj_s, obj_n, ptab_s, ptab_n, dbs_unannotated){
     GO_DEPs              = pair(intersect(s$proteins$GO, s$deps), intersect(n$proteins$GO, n$deps)),
     KEGG_terms           = pair(s$terms$KEGG$ID, n$terms$KEGG$ID),
     KEGG_DEPs            = pair(intersect(s$proteins$KEGG, s$deps), intersect(n$proteins$KEGG, n$deps)),
+    DO_terms             = pair(s$terms$DO$ID, n$terms$DO$ID),
+    DO_DEPs              = pair(intersect(s$proteins$DO, s$deps), intersect(n$proteins$DO, n$deps)),
     unannotated_DEPs     = pair(intersect(s$unannotated, s$deps), intersect(n$unannotated, n$deps)),
     terms_info           = unique(do.call(rbind, lapply(c(s$terms, n$terms), function(t) t[, c("ID", "Description")]))),
     unmapped             = rbind(Spectronaut = s$unmapped, NADIA = n$unmapped)
@@ -287,19 +294,12 @@ build_sets <- function(analysis, obj_s, obj_n, ptab_s, ptab_n, dbs_unannotated){
 ################
 # VENN DIAGRAM
 ################
-venn_plot <- function(sets, title){
-
-  if (length(unlist(sets)) == 0){
-    return(ggplot2::ggplot() +
-             ggplot2::annotate("text", x = 0, y = 0, label = "No items in any of the two analyses") +
-             ggplot2::labs(title = title) +
-             ggplot2::theme_void())
-  }
-
-  ggVennDiagram::ggVennDiagram(sets, label = "count", label_alpha = 0, set_color = "black") +
-    ggplot2::scale_fill_gradient(low = "#ffffff", high = "#29523c", name = "Count") +
-    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.2)) +
-    ggplot2::labs(title = title)
+# venn_plot() is a function of the package (R/venn_plot.R). Each diagram is also exported to 'out_dir/figures'
+report_venn <- function(sets, title){
+  file_name <- gsub("(^_|_$)", "", gsub("[^A-Za-z0-9]+", "_", title))
+  venn_plot(sets, title = title, font = params$font,
+            file   = file.path(params$out_dir, "figures", file_name),
+            format = params$fig_format)
 }
 
 ######################################
@@ -335,14 +335,95 @@ venn_table <- function(sets, file, terms_info = NULL){
 ```
 
 ```{r}
+#| label: helpers-do
+
+##############################
+# DISEASE ONTOLOGY ENRICHMENT
+##############################
+# Returns list(DO_<comparison> = result). The genes and cut-offs are the ones of the GO (or WP) result of
+# the same analysis, which use EntrezIDs. Only for Homo sapiens
+run_do <- function(obj, analysis, comparison, ptab, DO_ont = "HDO"){
+
+  ################
+  # CHECKING ARGS
+  ################
+
+  src_nms <- grep("^(GO|WP)_", names(obj), value = TRUE)
+  src_nms <- src_nms[!vapply(obj[src_nms], is.null, logical(1))]
+  src     <- if (length(src_nms) > 0) obj[[src_nms[1]]] else NULL
+  empty   <- stats::setNames(list(NULL), paste0("DO_", comparison))
+
+  #####################
+  # RUNNING THE ANALYSIS
+  #####################
+
+  if (analysis == "ORA"){
+
+    genes    <- if (!is.null(src)) as.character(src@gene) else character(0)
+    # FIX ME: como en tu código, el universo es el slot 'universe' del resultado de GO/WP, que puede estar
+    # limitado a los genes anotados en esa ontología
+    universe <- if (!is.null(src)) as.character(src@universe) else character(0)
+
+    # Without a source result (or if its IDs are not EntrezIDs) the DEPs table is used
+    if (length(genes) == 0 || !all(grepl("^[0-9]+$", genes))){
+      genes    <- unique(stats::na.omit(ptab$entrez[ptab$DE]))
+      universe <- unique(stats::na.omit(ptab$entrez))
+    }
+
+    args <- list(gene = genes, ont = DO_ont, organism = "hsa",
+                 pvalueCutoff  = if (!is.null(src)) src@pvalueCutoff else 0.05,
+                 pAdjustMethod = if (!is.null(src)) src@pAdjustMethod else "BH",
+                 qvalueCutoff  = if (!is.null(src)) src@qvalueCutoff else 0.2,
+                 readable = FALSE)
+    if (length(universe) > 0) args$universe <- universe
+
+    res <- do.call(DOSE::enrichDO, args)
+
+  } else {
+
+    # GSEA needs the ranking: it is taken from the GO/WP result, it is not built again
+    if (is.null(src) || !all(grepl("^[0-9]+$", names(src@geneList)))){
+      warning("No ranking with EntrezIDs for the DO GSEA of ", comparison, ": skipped", call. = FALSE)
+      return(empty)
+    }
+
+    set.seed(1234)
+    res <- DOSE::gseDO(geneList      = src@geneList,
+                       ont           = DO_ont,
+                       organism      = "hsa",
+                       pvalueCutoff  = 0.05,
+                       pAdjustMethod = "BH",
+                       verbose       = FALSE)
+  }
+
+  stats::setNames(list(res), paste0("DO_", comparison))
+}
+```
+
+```{r}
 #| label: sets
 
 ptab_spect <- protein_table(spectronaut_DEPs, params$spect_comp)
 ptab_nadia <- protein_table(nadia_DEPs, params$nadia_comp)
 
+########################
+# ADDING THE DO RESULTS
+########################
+# They are added to the lists of results: se_track is kept
+add_do <- function(obj, analysis, comparison, ptab, file){
+  do_res <- run_cached(file, comparison, run_do(obj, analysis, comparison, ptab))
+  obj[names(do_res)] <- do_res
+  obj
+}
+
+ora_spectronaut  <- add_do(ora_spectronaut, "ORA", params$spect_comp, ptab_spect, "do_ora_spectronaut.rds")
+ora_nadia        <- add_do(ora_nadia, "ORA", params$nadia_comp, ptab_nadia, "do_ora_nadia.rds")
+gsea_spectronaut <- add_do(gsea_spectronaut, "GSEA", params$spect_comp, ptab_spect, "do_gsea_spectronaut.rds")
+gsea_nadia       <- add_do(gsea_nadia, "GSEA", params$nadia_comp, ptab_nadia, "do_gsea_nadia.rds")
+
 # FIX ME: bases de datos que se tienen en cuenta para decir que una proteína no está en ningún término
-# enriquecido. Si solo quieres GO y KEGG, deja c("GO", "KEGG")
-dbs_unannotated <- c("GO", "KEGG", "MKEGG", "WP", "PC")
+# enriquecido. Si solo quieres GO, KEGG y DO, deja c("GO", "KEGG", "DO")
+dbs_unannotated <- c("GO", "KEGG", "MKEGG", "WP", "PC", "DO")
 
 ora_sets  <- build_sets("ORA", ora_spectronaut, ora_nadia, ptab_spect, ptab_nadia, dbs_unannotated)
 gsea_sets <- build_sets("GSEA", gsea_spectronaut, gsea_nadia, ptab_spect, ptab_nadia, dbs_unannotated)
@@ -356,14 +437,14 @@ deps_sets <- list(Spectronaut = to_level(ptab_spect$accession[ptab_spect$DE], pt
 ```{r}
 total_sets <- list(Spectronaut = to_level(ptab_spect$accession, ptab_spect),
                    NADIA       = to_level(ptab_nadia$accession, ptab_nadia))
-venn_plot(total_sets, "All analysed proteins")
+report_venn(total_sets, "All analysed proteins")
 venn_table(total_sets, "proteins_total")
 ```
 
 # Differential proteins (DEPs)
 
 ```{r}
-venn_plot(deps_sets, "Differential proteins")
+report_venn(deps_sets, "Differential proteins")
 venn_table(deps_sets, "proteins_DEPs")
 ```
 
@@ -374,35 +455,49 @@ DEPs in enriched terms are the differential proteins found in the genes of those
 ## Enriched GO terms (BP, MF and CC together)
 
 ```{r}
-venn_plot(ora_sets$GO_terms, "ORA: enriched GO terms")
+report_venn(ora_sets$GO_terms, "ORA: enriched GO terms")
 venn_table(ora_sets$GO_terms, "ORA_GO_terms", ora_sets$terms_info)
 ```
 
 ## DEPs in enriched GO terms
 
 ```{r}
-venn_plot(ora_sets$GO_DEPs, "ORA: DEPs in enriched GO terms")
+report_venn(ora_sets$GO_DEPs, "ORA: DEPs in enriched GO terms")
 venn_table(ora_sets$GO_DEPs, "ORA_GO_DEPs")
 ```
 
 ## Enriched KEGG pathways
 
 ```{r}
-venn_plot(ora_sets$KEGG_terms, "ORA: enriched KEGG pathways")
+report_venn(ora_sets$KEGG_terms, "ORA: enriched KEGG pathways")
 venn_table(ora_sets$KEGG_terms, "ORA_KEGG_pathways", ora_sets$terms_info)
 ```
 
 ## DEPs in enriched KEGG pathways
 
 ```{r}
-venn_plot(ora_sets$KEGG_DEPs, "ORA: DEPs in enriched KEGG pathways")
+report_venn(ora_sets$KEGG_DEPs, "ORA: DEPs in enriched KEGG pathways")
 venn_table(ora_sets$KEGG_DEPs, "ORA_KEGG_DEPs")
+```
+
+## Enriched DO terms
+
+```{r}
+report_venn(ora_sets$DO_terms, "ORA: enriched DO terms")
+venn_table(ora_sets$DO_terms, "ORA_DO_terms", ora_sets$terms_info)
+```
+
+## DEPs in enriched DO terms
+
+```{r}
+report_venn(ora_sets$DO_DEPs, "ORA: DEPs in enriched DO terms")
+venn_table(ora_sets$DO_DEPs, "ORA_DO_DEPs")
 ```
 
 ## DEPs not associated to any enriched term
 
 ```{r}
-venn_plot(ora_sets$unannotated_DEPs, "ORA: DEPs not in any enriched term")
+report_venn(ora_sets$unannotated_DEPs, "ORA: DEPs not in any enriched term")
 venn_table(ora_sets$unannotated_DEPs, "ORA_unannotated_DEPs")
 ```
 
@@ -413,35 +508,49 @@ Only the differential proteins of the leading edge (`core_enrichment`) are compa
 ## Enriched GO terms (BP, MF and CC together)
 
 ```{r}
-venn_plot(gsea_sets$GO_terms, "GSEA: enriched GO terms")
+report_venn(gsea_sets$GO_terms, "GSEA: enriched GO terms")
 venn_table(gsea_sets$GO_terms, "GSEA_GO_terms", gsea_sets$terms_info)
 ```
 
 ## DEPs in enriched GO terms
 
 ```{r}
-venn_plot(gsea_sets$GO_DEPs, "GSEA: DEPs in enriched GO terms")
+report_venn(gsea_sets$GO_DEPs, "GSEA: DEPs in enriched GO terms")
 venn_table(gsea_sets$GO_DEPs, "GSEA_GO_DEPs")
 ```
 
 ## Enriched KEGG pathways
 
 ```{r}
-venn_plot(gsea_sets$KEGG_terms, "GSEA: enriched KEGG pathways")
+report_venn(gsea_sets$KEGG_terms, "GSEA: enriched KEGG pathways")
 venn_table(gsea_sets$KEGG_terms, "GSEA_KEGG_pathways", gsea_sets$terms_info)
 ```
 
 ## DEPs in enriched KEGG pathways
 
 ```{r}
-venn_plot(gsea_sets$KEGG_DEPs, "GSEA: DEPs in enriched KEGG pathways")
+report_venn(gsea_sets$KEGG_DEPs, "GSEA: DEPs in enriched KEGG pathways")
 venn_table(gsea_sets$KEGG_DEPs, "GSEA_KEGG_DEPs")
+```
+
+## Enriched DO terms
+
+```{r}
+report_venn(gsea_sets$DO_terms, "GSEA: enriched DO terms")
+venn_table(gsea_sets$DO_terms, "GSEA_DO_terms", gsea_sets$terms_info)
+```
+
+## DEPs in enriched DO terms
+
+```{r}
+report_venn(gsea_sets$DO_DEPs, "GSEA: DEPs in enriched DO terms")
+venn_table(gsea_sets$DO_DEPs, "GSEA_DO_DEPs")
 ```
 
 ## DEPs not associated to any enriched term
 
 ```{r}
-venn_plot(gsea_sets$unannotated_DEPs, "GSEA: DEPs not in any enriched term")
+report_venn(gsea_sets$unannotated_DEPs, "GSEA: DEPs not in any enriched term")
 venn_table(gsea_sets$unannotated_DEPs, "GSEA_unannotated_DEPs")
 ```
 
@@ -462,7 +571,7 @@ count_sets <- function(sets){
 }
 
 compared <- setdiff(names(ora_sets), c("terms_info", "unmapped"))
-all_sets <- c(list(Proteins_DEPs = deps_sets),
+all_sets <- c(list(Proteins_total = total_sets, Proteins_DEPs = deps_sets),
               stats::setNames(ora_sets[compared], paste0("ORA_", compared)),
               stats::setNames(gsea_sets[compared], paste0("GSEA_", compared)))
 
