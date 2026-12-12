@@ -8,6 +8,8 @@
 #                      metadata(se_track)$plots.
 #   pathways_graphs(): chooses the most significant pathways of an enrichment result,
 #                      gets their tables (stored in se_track or downloaded) and draws them.
+#   pathway_interactive(): interactive version (ggiraph) of a plot of pathways_graphs(), with the
+#                      gene name, the protein and the exact logFC of every box. It does not need se_track.
 #
 # Needs: ggkegg, tidygraph, ggplot2, scales, rlang, S4Vectors, sysfonts and showtext
 # (font), progress and crayon (progress bar), and add_plots()/add_steps() (add_SE.R)
@@ -475,6 +477,90 @@ pathways_graphs <- function(pathway,
 }
 
 
+#' Interactive version of a KEGG pathway or module
+#'
+#' Turns a plot returned by \code{\link{pathways_graphs}} into an interactive widget (\pkg{ggiraph}): when the
+#' mouse is over a box, the gene name, the protein (\code{Protein.IDs} of the data) and the exact logFC are shown.
+#' The boxes that are not in the data only show their name. It does not need \code{se_track}: all it needs is
+#' stored in the plot.
+#'
+#' @param p a plot of the list returned by \code{pathways_graphs()}.
+#' @param width_svg,height_svg size of the drawing in inches. By default, the size of the plot
+#'   (\code{attr(p, "size_in")}). The widget is rescaled to the width of the page.
+#'
+#' @return A \code{girafe} htmlwidget, or \code{NULL} (with a warning) if \pkg{ggiraph} is not installed or the plot
+#'   has no interactive data.
+#'
+#' @examples
+#' \dontrun{
+#' plots <- pathways_graphs("hsa04110", logFC, protein_annotations = annotations)
+#' pathway_interactive(plots[[1]])
+#' }
+#'
+#' @export
+pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
+  
+  ###############
+  # CHECKING ARGS
+  ###############
+  if (!requireNamespace("ggiraph", quietly = TRUE)) {
+    warning("Package 'ggiraph' is needed for the interactive pathway and it is not installed: ",
+            "install it with install.packages(\"ggiraph\")", call. = FALSE)
+    return(NULL)
+  }
+  data <- attr(p, "interactive_data")
+  if (!inherits(p, "ggplot") || is.null(data)) {
+    warning("'p' must be a plot returned by pathways_graphs() (it has no data for the interactive version).",
+            call. = FALSE)
+    return(NULL)
+  }
+  size <- attr(p, "size_in")
+  if (is.null(width_svg)) width_svg <- if (is.null(size)) 9 else size[1]
+  if (is.null(height_svg)) height_svg <- if (is.null(size)) 7 else size[2]
+  
+  ###################
+  # BUILDING TOOLTIPS
+  ###################
+  esc  <- function(x) htmltools::htmlEscape(as.character(x))
+  # The exact logFC (up to 15 digits), without scientific notation and without padding zeros
+  exact <- function(x) vapply(x, function(v) format(v, digits = 15, scientific = FALSE, trim = TRUE), character(1))
+  info <- data$info
+  tip  <- ifelse(info$in_data,
+                 paste0("<b>Gene:</b> ", esc(info$gene),
+                        "<br/><b>Protein:</b> ", esc(ifelse(is.na(info$protein), "-", info$protein)),
+                        "<br/><b>logFC:</b> ", esc(exact(info$logFC))),
+                 paste0("<b>", esc(info$gene), "</b><br/>Not in the data"))
+  polys <- data$polys
+  polys$tooltip <- tip[match(polys$node_id, info$node_id)]
+  polys$data_id <- as.character(polys$node_id)
+  
+  ######################################
+  # TRANSPARENT INTERACTIVE LAYER ON TOP
+  ######################################
+  # The boxes of the plot are not changed: a layer of almost transparent polygons with the same shape catches the mouse
+  q <- p + ggiraph::geom_polygon_interactive(
+    data = polys,
+    ggplot2::aes(x = .data$x, y = .data$y, group = .data$node_id, tooltip = .data$tooltip, data_id = .data$data_id),
+    fill = "white", alpha = 0.01, colour = NA, inherit.aes = FALSE)
+  
+  ##################
+  # BUILDING WIDGET
+  ##################
+  # showtext (used by the static plots) is stopped while the widget is drawn: ggiraph uses the fonts of systemfonts
+  if (requireNamespace("showtext", quietly = TRUE)) {
+    showtext::showtext_auto(FALSE)
+    on.exit(showtext::showtext_auto(TRUE), add = TRUE)
+  }
+  ggiraph::girafe(
+    ggobj = q, width_svg = width_svg, height_svg = height_svg,
+    options = list(
+      ggiraph::opts_tooltip(css = paste0("background:#FFFFFF;color:#2C2C2A;border:1px solid #12908E;border-radius:4px;",
+                                         "padding:6px 8px;font-size:12px;"), use_fill = FALSE),
+      ggiraph::opts_hover(css = "fill:rgba(18,144,142,0.25);stroke:#12908E;stroke-width:2px;"),
+      ggiraph::opts_sizing(rescale = TRUE, width = 1)))
+}
+
+
 # ------------------------------------------------------------------------------
 # Constants
 # ------------------------------------------------------------------------------
@@ -790,7 +876,10 @@ pathways_graphs <- function(pathway,
   # SPLITTING PROTEIN GROUPS
   ##########################
   parts <- strsplit(names(logFC), ";", fixed = TRUE)
-  long <- data.frame(protein = trimws(unlist(parts)), logFC = rep(unname(as.numeric(logFC)), lengths(parts)),
+  # FIX ME: 'group' keeps the name of logFC the accession comes from (the Protein.IDs of the data, e.g. "P1;P2"): it is the
+  # protein shown in the interactive maps (pathway_interactive())
+  long <- data.frame(protein = trimws(unlist(parts)), group = rep(as.character(names(logFC)), lengths(parts)),
+                     logFC = rep(unname(as.numeric(logFC)), lengths(parts)),
                      stringsAsFactors = FALSE)
   long <- long[!is.na(long$protein) & nzchar(long$protein) & !is.na(long$logFC), , drop = FALSE]
   if (nrow(long) == 0L) {
@@ -812,7 +901,7 @@ pathways_graphs <- function(pathway,
   ##########################
   mapped <- mapped[order(-abs(mapped$logFC)), , drop = FALSE]
   gene_tbl <- data.frame(gene = mapped$kegg_id, logFC = mapped$logFC, symbol = mapped$symbol,
-                         stringsAsFactors = FALSE)
+                         protein = mapped$group, stringsAsFactors = FALSE)
   gene_tbl <- gene_tbl[!duplicated(gene_tbl$gene), , drop = FALSE]
   attr(gene_tbl, "unmapped") <- unmapped
   gene_tbl
@@ -859,7 +948,7 @@ pathways_graphs <- function(pathway,
   
   if (is_module) {
     # modules: one box per KO, coloured with the gene of largest |logFC|
-    best <- m[!duplicated(m$node_id), c("node_id", "logFC", "symbol")]
+    best <- m[!duplicated(m$node_id), c("node_id", "logFC", "symbol", "protein")]
     nodes <- merge(nodes, best, by = "node_id", all.x = TRUE, sort = FALSE)
     nodes$orig_id <- nodes$node_id
   } else {
@@ -872,6 +961,7 @@ pathways_graphs <- function(pathway,
     nodes$orig_id <- nodes$node_id
     nodes$logFC   <- NA_real_
     nodes$symbol  <- NA_character_
+    nodes$protein <- NA_character_
     next_id <- max(c(tables$nodes$node_id, 0L)) + 1L
     rows <- vector("list", nrow(nodes))
     for (k in seq_len(nrow(nodes))) {
@@ -881,8 +971,9 @@ pathways_graphs <- function(pathway,
       n  <- nrow(mk)
       if (n <= 1L) {
         if (n == 1L) {
-          nd$logFC  <- mk$logFC
-          nd$symbol <- mk$symbol
+          nd$logFC   <- mk$logFC
+          nd$symbol  <- mk$symbol
+          nd$protein <- mk$protein
         }
         rows[[k]] <- nd
         next
@@ -897,6 +988,7 @@ pathways_graphs <- function(pathway,
       box$y       <- nd$y + n_row * nd$height / 2 - (i %/% n_col + 0.5) * nd$height
       box$logFC   <- mk$logFC
       box$symbol  <- mk$symbol
+      box$protein <- mk$protein
       next_id     <- next_id + n
       rows[[k]]   <- box
       frames <- rbind(frames, data.frame(node_id = nd$node_id, x = nd$x, y = nd$y,
@@ -1116,6 +1208,13 @@ pathways_graphs <- function(pathway,
   nodes$text_col <- ifelse(coloured & lum < 0.5, "#FFFFFF", ifelse(coloured, "#2C2C2A", "#6B6A66"))
   nodes$size_mm <- canvas$pt / ggplot2::.pt
   is_module <- identical(res$kind, "module")
+  
+  # FIX ME: data of the interactive version (see pathway_interactive()): gene name, protein and exact logFC of every box
+  info <- data.frame(node_id = nodes$node_id,
+                     gene = ifelse(!is.na(nodes$symbol) & nzchar(nodes$symbol), nodes$symbol, as.character(nodes$label)),
+                     protein = if ("protein" %in% names(nodes)) as.character(nodes$protein) else NA_character_,
+                     logFC = nodes$logFC, in_data = coloured, stringsAsFactors = FALSE)
+  
   if (is_module && "optional" %in% names(nodes)) {
     nodes$label <- ifelse(nodes$optional, paste0(nodes$label, "*"), nodes$label)
   }
@@ -1245,6 +1344,7 @@ pathways_graphs <- function(pathway,
       plot.margin = ggplot2::margin(10, 10, 10, 10),
       plot.background = ggplot2::element_rect(fill = "white", colour = NA))
   attr(p, "size_in") <- c(canvas$width_in, canvas$height_in)
+  attr(p, "interactive_data") <- list(polys = polys[, c("x", "y", "node_id")], info = info)
   p
 }
 
@@ -1374,6 +1474,10 @@ pathways_graphs <- function(pathway,
     bold <- if (nzchar(font_dir) && dir.exists(font_dir)) find_font("Montserrat-Bold\\.ttf") else NA_character_
     if (!is.na(regular) && !is.na(bold)) {
       sysfonts::font_add(.FONT_FAMILY, regular = regular, bold = bold)
+      # FIX ME: pathway_interactive() draws with ggiraph
+      if (requireNamespace("systemfonts", quietly = TRUE)) {
+        try(systemfonts::register_font(.FONT_FAMILY, plain = regular, bold = bold), silent = TRUE)
+      }
     } else {
       warning("The font '", .FONT_FAMILY, "' was not found: Montserrat-Regular.ttf and Montserrat-Bold.ttf ",
               "(the static files, not the VariableFont ones) must be in '", font_dir, "' or in one of its ",
