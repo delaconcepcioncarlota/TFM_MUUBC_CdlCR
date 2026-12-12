@@ -77,15 +77,9 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   # CHECKS
   #########
 
-  # FIX ME: comprobar cuales estan en imports y cuales en suggest, deja rlos de suggest
-  needed        <- c("rmarkdown", "knitr", "reactable", "DT", "htmltools", "zip", "enrichplot",
-                     "igraph", "ggplot2", "scales", "svglite", "httr", "jsonlite", "httr2",
-                     "progress", "crayon", "DOSE", "dplyr", "clusterProfiler", "GO.db", "AnnotationDbi",
-                     "SummarizedExperiment", "S4Vectors")
-  not_installed <- needed[!vapply(needed, requireNamespace, logical(1), quietly = TRUE)]
-  if (length(not_installed) > 0){
-    warning("Missing packages: ", paste(not_installed, collapse = ", "), call. = FALSE)
-    return(invisible(NULL))
+  if (!rmarkdown::pandoc_available()){
+  stop("Pandoc is needed to generate the report and it was not found. It is included with RStudio; ",
+       "otherwise install it from https://pandoc.org/installing.html")
   }
 
   if (!is.numeric(n_ppi_proteins) || length(n_ppi_proteins) != 1 || n_ppi_proteins < 1){
@@ -341,6 +335,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   all_plots   <- list()
   plot_report <- list()
   kegg_svgs   <- character(0) # svg of the most significant pathway of each KEGG / MKEGG result
+  kegg_plots  <- list()       # the same plot (ggplot) of each result, for the interactive version of the report
 
   for (i in seq_len(nrow(enr_index))){
     nm  <- enr_index$name[i]
@@ -389,6 +384,14 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
       # Only the most significant one is shown in the report
       if (length(kegg_files) > 0){
         kegg_svgs[nm] <- kegg_files[1]
+      }
+      # The plot of the most significant pathway that was drawn (plots are named kegg_<ID>)
+      kegg_hit <- paste0("kegg_", kegg_res$ID)
+      kegg_hit <- kegg_hit[kegg_hit %in% names(plots_nm)]
+      if (length(kegg_hit) > 0){
+        kp <- plots_nm[[kegg_hit[1]]]
+        attr(kp, "pathway_id") <- sub("^kegg_", "", kegg_hit[1])
+        kegg_plots[[nm]] <- kp
       }
     }
 
@@ -448,7 +451,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
       warning("The GO barplots could not be saved as png: ", conditionMessage(e), call. = FALSE)
     })
 
-  plot_report <- if (length(plot_report) > 0) do.call(rbind, plot_report) else NULL
+  plot_report <- if (length(plot_report) > 0) do.call(rbind, unname(plot_report)) else NULL
 
   if (!is.null(plot_report)){
     utils::write.table(plot_report, file.path(tables_dir, "plots_report.tsv"),
@@ -578,7 +581,8 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   # If the protein and some interactor of the data belong to the same KEGG pathway or module (they do not have to be enriched), the
   # pathway is drawn (the 3 with more interactors at most) in pics/PPIs_KEGG/. pathways_graphs() does not draw the pathways that have
   # almost no direct interactions between the proteins of the data (e.g. metabolic maps): for them the report only says that they are shared
-  shared_kegg_svgs <- list()
+  shared_kegg_svgs  <- list()   # Static vesion to export
+  shared_kegg_plots <- list()   # Interactive version of the report
   for (nm in names(ppi_results)){
     r  <- ppi_results[[nm]]
     sh <- r$shared_KEGG
@@ -590,13 +594,15 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
     fc     <- fc[!is.na(names(fc)) & names(fc) != "" & !duplicated(names(fc)) & !is.na(fc)]
     dir_k  <- file.path(pics_dir, "PPIs_KEGG", gsub("[^A-Za-z0-9._-]", "_", paste(r$comparison, r$gene, sep = "_")))
 
-    tryCatch(
+    drawn <- tryCatch(
       pathways_graphs(ids, logFC = fc, se_track = se, output_dir = dir_k, comparison = r$comparison,
                       palette = palette, store = FALSE, verbose = FALSE),
       error = function(e){
         warning("The KEGG pathways shared by ", r$gene, " and its interactors could not be drawn: ", conditionMessage(e), call. = FALSE)
         NULL
       })
+
+    if (length(drawn) > 0) shared_kegg_plots[[nm]] <- drawn[intersect(ids, names(drawn))]
 
     files <- file.path(dir_k, paste0(gsub("[^A-Za-z0-9_.-]", "_", ids), ".svg"))
     names(files) <- ids
@@ -641,6 +647,8 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
                                   ppi_svgs = ppi_svgs,
                                   comparison = comparison,
                                   kegg_svgs = kegg_svgs,
+                                  kegg_plots = kegg_plots,
+                                  shared_kegg_plots = shared_kegg_plots,
                                   n_terms = n_terms,
                                   font = font),
                     envir = new.env(), # New enviroment to run the Rmd R chunks
@@ -655,11 +663,36 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   # It is saved in export_dir (by default the working directory) as <file_name>.zip
   dir.create(export_dir, showWarnings = FALSE, recursive = TRUE)
   zip_file <- file.path(normalizePath(export_dir), paste0(file_name, ".zip"))
+  zip_error <- NA_character_
 
-  zip::zip(zip_file, files = c(html_name, "pics", "tables"), root = tmp_dir)
+  zip_files <- c(html_name, "pics", "tables")
+  zipped <- tryCatch({ zip::zip(zip_file, files = zip_files, root = tmp_dir); TRUE },
+                     error = function(e) { zip_error <<- conditionMessage(e); FALSE })
+  
+  # If the zip cannot be written it is retried with a timestamp in the name
+  if (!zipped){
+    zip_file_2 <- file.path(normalizePath(export_dir),
+                            paste0(file_name, "_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".zip"))
+    zipped <- tryCatch({ zip::zip(zip_file_2, files = zip_files, root = tmp_dir); TRUE },
+                       error = function(e) FALSE)
 
-  success <- TRUE
-  message("The result is saved in ", zip_file)
+    # If it still fails, se_track is returned anyway with a warning
+    if (zipped){
+      warning("'", zip_file, "' could not be written (", zip_error, "). Is it open in another program? ",
+              "It was saved as '", zip_file_2, "' instead", call. = FALSE)
+      zip_file <- zip_file_2
+    }
+  }
+
+  success <- zipped
+  if (zipped){
+    message("The result is saved in ", zip_file)
+  } else {
+    warning("The zip could not be written in '", export_dir, "' (", zip_error, "). The generated files are in '",
+            tmp_dir, "'. Check that you have write permission, that the folder is not synchronised/locked ",
+            "(OneDrive...) and that no file with that name is open", call. = FALSE)
+    zip_file <- tmp_dir
+  }
 
   # se_track (with everything that was calculated) is returned as attribute, it must not be lost
   attr(zip_file, "se_track") <- se
