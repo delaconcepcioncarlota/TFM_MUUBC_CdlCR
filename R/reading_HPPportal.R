@@ -30,6 +30,8 @@
 #' @param destfile Path and file name where the table is saved (for example,
 #'   `"results/hpp_table.txt"`). The directory must exist.
 #' @param base_url Base URL of the HPP Portal.
+#' @param timeout Seconds to wait for each request of the portal (120 by default). Without a limit, a portal that
+#'   does not answer blocks R for minutes.
 #'
 #' @return The path of the downloaded file (`destfile`), as a character string.
 #'
@@ -46,7 +48,7 @@
 #' @export
 get_hpp_table <- function(chr = "all", pe = 0, fe = 0, version = 3,
                           destfile,
-                          base_url = "https://hppportal.net"){
+                          base_url = "https://hppportal.net", timeout = 120){
   
   ################
   # CHECKING ARGS
@@ -61,6 +63,10 @@ get_hpp_table <- function(chr = "all", pe = 0, fe = 0, version = 3,
   # The directory must exist
   if (!dir.exists(dirname(destfile))){
     stop("Directory '", dirname(destfile), "' does not exist")
+  }
+  
+  if (!is.numeric(timeout) || length(timeout) != 1 || is.na(timeout) || timeout <= 0){
+    stop("'timeout' must be a positive number of seconds")
   }
   
   # Allowed versions
@@ -82,6 +88,8 @@ get_hpp_table <- function(chr = "all", pe = 0, fe = 0, version = 3,
   # Requesting to HPP portal
   resp <- httr2::request(paste0(base_url, "/api/CPGene/DownLoadSearch_protein_statisticsItem")) |>
     httr2::req_body_json(body) |> # It returns JSON file
+    httr2::req_timeout(timeout) |> # FIX ME: without a timeout a portal that does not answer blocks R for minutes
+    httr2::req_retry(max_tries = 2) |>
     httr2::req_perform()
   
   info <- httr2::resp_body_json(resp)
@@ -101,6 +109,8 @@ get_hpp_table <- function(chr = "all", pe = 0, fe = 0, version = 3,
   file_url <- paste0(base_url, "/", sub("^/", "", info$data))
   
   httr2::request(file_url) |>
+    httr2::req_timeout(timeout) |>
+    httr2::req_retry(max_tries = 2) |>
     httr2::req_perform(path = destfile)
   
   return(destfile)
