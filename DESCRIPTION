@@ -21,6 +21,7 @@ Imports:
     duckdb,
     enrichplot,
     GO.db,
+    ggiraph,
     ggarchery,
     ggkegg,
     ggplot2,
