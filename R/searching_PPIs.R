@@ -540,19 +540,20 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
 
   with_ppi    <- list()       # proteins with PPIs (some interactor in an enriched GO term)
   without_ppi <- list()       # proteins without PPIs: protein id -> reason
-  # FIX ME: the bar counts the proteins with PPIs found (target: n_proteins), not the candidates: the search stops when
-  # the target is reached. The number of proteins searched so far is shown next to the bar
-  tick <- .ppi_bar(if (fill_up) n_proteins else length(proteins_to_search), verbose)
+  # The bar counts the proteins with PPIs found, not the candidates
+  # The number of proteins searched so far is shown next to the bar
+  tick <- .ppi_bar(if (fill_up) n_proteins 
+                   else length(proteins_to_search), verbose)
 
   for (prot in proteins_to_search){
 
     if (fill_up && length(with_ppi) >= n_proteins){
-      break
+      break # The search stops when the target is reached. 
     }
 
     tick(prot, advance = !fill_up)
 
-    # A protein group could have several accessions (P1;P2): the first one is searched
+    # A protein group could have several accessions (P1;P2) -> the first one is searched
     accession <- trimws(strsplit(prot, ";", fixed = TRUE)[[1]][1])
 
     partners <- tryCatch(search_PPI(accession, taxa,
