@@ -68,6 +68,9 @@
 #' pathway tables stored with kegg_pathway_db(..., se = se_track); the missing ones are downloaded
 #' and stored in the se_track that is returned (see 'return').
 #' 
+#' @param protein_annotations data.frame with the columns 'Protein.IDs', 'EntrezID' (and 'Gene.Names') (NULL as default).
+#' It allows 'kegg_pathways' without 'se_track' (see \code{pathways_graphs()}); nothing is stored then.
+#' 
 #' @param comparison name of the comparison (NULL as default). It names the record of the
 #' 'kegg_pathways' run in se_track (see \code{pathways_graphs()}).
 #' 
@@ -84,7 +87,7 @@
 
 plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
                                 dir = NULL, plots = FALSE, palette = NULL,
-                                se_track = NULL, comparison = NULL, label = NULL){
+                                se_track = NULL, comparison = NULL, label = NULL, protein_annotations = NULL){
   
   #########
   # CHECKS
@@ -96,6 +99,18 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
   if (!is_ora && !is_gsea){
     stop("'res' must be an 'enrichResult' or a 'gseaResult' object, but it is: ",
          paste(class(res), collapse = ", "))
+  }
+  
+  # The repeated descriptions are numbered, "Glycolysis (1)", "Glycolysis (2)" (only in the copy of the result used here)
+  if (methods::.hasSlot(res, "result") && is.data.frame(res@result) && "Description" %in% names(res@result)){
+    desc <- as.character(res@result$Description)
+    dup  <- desc %in% desc[duplicated(desc)]
+    if (any(dup)){
+      number <- stats::ave(seq_along(desc), desc, FUN = seq_along)
+      res@result$Description <- ifelse(dup, paste0(desc, " (", number, ")"), desc)
+      message(if (is.null(label)) "" else paste0("[", label, "] "), sum(dup),
+              " terms with a repeated description were numbered so every plot can use them")
+    }
   }
   
   df <- as.data.frame(res)
@@ -135,8 +150,8 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
       "barplot_nes", "ssplot", "kegg_pathways")
   }
   
-  # kegg_pathways needs se_track (protein annotations and, if stored, the pathway tables)
-  kegg_inputs <- !is.null(se_track)
+  # kegg_pathways needs se_track or protein_annotations (to translate the proteins to genes)
+  kegg_inputs <- !is.null(se_track) || !is.null(protein_annotations)
   se_out <- NULL
   
   if (isFALSE(plots)){
@@ -153,7 +168,7 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
     }
     selected <- plots
     if ("kegg_pathways" %in% selected && !kegg_inputs){
-      stop("'kegg_pathways' needs 'se_track'")
+      stop("'kegg_pathways' needs 'se_track' or 'protein_annotations'")
     }
   }
   
@@ -266,7 +281,7 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
                                          "no edges", "cannot be (drawn|computed) with",
                                          "must be between 1 and",
                                          "non-unique value when setting 'row.names'",
-                                         "row.names. duplicados",
+                                         "row.names. duplicados", "duplicate 'row.names'",
                                          "Length of new attribute value"))
   classify_failure <- function(msg){
     if (length(not_applicable_patterns) > 0 &&
@@ -443,7 +458,8 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
     add_plot("emapplot_group", enrichplot::emapplot(res_sim, showCategory = n_cat,
                                                     node_label = "group"),
              paint = paint_scale(c("color", "fill")))
-    add_plot("treeplot", enrichplot::treeplot(res_sim, showCategory = n_cat),
+    # Explicit text sizes/offsets to avoid text overlapping of treeplot labels
+    add_plot("treeplot", do.call(enrichplot::treeplot, .treeplot_args(res_sim, n_cat)),
              paint = paint_scale(c("color", "fill")))
     add_plot("ssplot", enrichplot::ssplot(res_sim, showCategory = n_cat),
              paint = paint_scale(c("color", "fill")))
@@ -461,7 +477,8 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
       # they are saved as svg in 'dir' by pathways_graphs()
       kegg_plots <- tryCatch(
         pathways_graphs(res, logFC, se_track, n_terms = n_terms,
-                        palette = palette_cols, output_dir = dir),
+                        palette = palette_cols, output_dir = dir,
+                        protein_annotations = protein_annotations),
         error = function(e){
           warning(tag, "Plot 'kegg_pathways' failed (error): ", conditionMessage(e),
                   call. = FALSE)
@@ -623,9 +640,15 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
 #' @param format format of the exported file: `"svg"` (default), `"png"`, `"pdf"` or `"tiff"`
 #' @param width,height size of the exported file, in inches
 #' @param dpi resolution of the `"png"` and `"tiff"` files
+#' @param interactive if `TRUE` an interactive widget (`ggiraph`) is returned: when the mouse is over a region it shows the
+#'   elements of the region (`max_items` at most). If `ggiraph` is not installed, a warning says how to install it and the
+#'   static plot is returned. The exported `file` is always the static plot
+#' @param items named character vector used to write the elements in the tooltips (names: the elements of `sets`, values: what is
+#'   shown, e.g. the gene names). By default, the elements themselves
+#' @param max_items maximum number of elements written in the tooltip of each region
 #'
-#' @return a `ggplot` object. If `font` is not `NULL`, `showtext` is left activated so the font is also used
-#'   when the object is printed
+#' @return a `ggplot` object (a `girafe` widget if `interactive = TRUE`). If `font` is not `NULL`, `showtext` is left
+#'   activated so the font is also used when the object is printed
 #'
 #' @examples
 #' # The font can be set once for the whole session
@@ -635,7 +658,8 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
 #' @export
 venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "#E3F4F1", high = "#3A9E9B",
                       file = NULL, format = c("svg", "png", "pdf", "tiff"),
-                      width = 7, height = 5.5, dpi = 300){
+                      width = 7, height = 5.5, dpi = 300,
+                      interactive = FALSE, items = NULL, max_items = 5){
 
   ################
   # CHECKING ARGS
@@ -646,8 +670,18 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
             "'font' has to be NULL or a single character string" =
               is.null(font) || (is.character(font) && length(font) == 1),
             "'file' has to be NULL or a single character string" =
-              is.null(file) || (is.character(file) && length(file) == 1))
+              is.null(file) || (is.character(file) && length(file) == 1),
+            "'interactive' has to be TRUE or FALSE" = isTRUE(interactive) || isFALSE(interactive),
+            "'max_items' has to be a number greater than 0" =
+              is.numeric(max_items) && length(max_items) == 1 && max_items >= 1)
   format <- match.arg(format)
+
+  # FIX ME: without ggiraph the static plot is returned
+  if (interactive && !requireNamespace("ggiraph", quietly = TRUE)){
+    warning("Package 'ggiraph' is needed for the interactive Venn diagram and it is not installed: ",
+            "install it with install.packages(\"ggiraph\"). The static plot is returned", call. = FALSE)
+    interactive <- FALSE
+  }
 
   needed <- c("ggVennDiagram", "ggplot2",
               if (!is.null(font)) c("sysfonts", "showtext", "systemfonts"),
@@ -718,14 +752,52 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
     inside   <- grDevices::colorRamp(c(low, high))(position)
     regions$border <- grDevices::rgb(inside * 0.7, maxColorValue = 255)
 
-    p <- ggplot2::ggplot() +
+    # Tooltip of each region (only the interactive plot): its sets, its number of elements and some of them
+    if (interactive){
+      region_items <- tryCatch(as.data.frame(ggVennDiagram::venn_region(venn_data)), error = function(e) NULL)
+      esc <- function(x) htmltools::htmlEscape(as.character(x))
+      tip <- vapply(unique(regions$id), function(i){
+        k     <- if (is.null(region_items)) NA_integer_ else match(i, region_items$id)
+        elems <- if (is.na(k)) character(0) else as.character(unlist(region_items$item[[k]]))
+        shown <- if (is.null(items)) elems else ifelse(is.na(items[elems]), elems, items[elems])
+        shown <- sort(unique(as.character(shown)))
+        nm    <- if (!is.na(k) && "name" %in% names(region_items)) region_items$name[k]
+                 else if ("name" %in% names(regions)) regions$name[regions$id == i][1] else as.character(i)
+        paste0("<b>", esc(gsub("/", " & ", nm, fixed = TRUE)), "</b><br/>", length(elems), " in this region",
+               if (length(shown) > 0) paste0("<br/>", esc(paste(utils::head(shown, max_items), collapse = ", ")),
+                                             if (length(shown) > max_items) paste0("<br/>... and ", length(shown) - max_items, " more")))
+      }, character(1))
+      regions$tooltip <- tip[match(regions$id, unique(regions$id))]
+      count_id        <- if ("id" %in% names(counts)) counts$id else regions$id[match(counts$name, regions$name)]
+      counts$tooltip  <- tip[match(count_id, unique(regions$id))]
+      counts$id       <- count_id
+    }
+
+    polygon_layer <- if (interactive){
+      ggiraph::geom_polygon_interactive(ggplot2::aes(x = .data$X, y = .data$Y, group = .data$id, fill = .data$count,
+                                                     colour = .data$border, tooltip = .data$tooltip,
+                                                     data_id = .data$id),
+                                        data = regions, linewidth = 0.9)
+    } else {
       ggplot2::geom_polygon(ggplot2::aes(x = .data$X, y = .data$Y, group = .data$id,
                                          fill = .data$count, colour = .data$border),
-                            data = regions, linewidth = 0.9) +
+                            data = regions, linewidth = 0.9)
+    }
+    count_layer <- if (interactive){
+      # no data_id: the tooltip works but the text is not highlighted when the mouse is over it
+      ggiraph::geom_text_interactive(ggplot2::aes(x = .data$X, y = .data$Y, label = .data$count,
+                                                  tooltip = .data$tooltip),
+                                     data = counts, family = family, size = 4.5)
+    } else {
+      ggplot2::geom_text(ggplot2::aes(x = .data$X, y = .data$Y, label = .data$count),
+                         data = counts, family = family, size = 4.5)
+    }
+
+    p <- ggplot2::ggplot() +
+      polygon_layer +
       ggplot2::geom_text(ggplot2::aes(x = .data$X, y = .data$Y, label = .data$name),
                          data = set_labels, family = family, fontface = "bold", size = 4.5) +
-      ggplot2::geom_text(ggplot2::aes(x = .data$X, y = .data$Y, label = .data$count),
-                         data = counts, family = family, size = 4.5) +
+      count_layer +
       ggplot2::scale_fill_gradient(low = low, high = high, name = "Count") +
       ggplot2::scale_colour_identity() +
       ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.2)) +
@@ -756,6 +828,25 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
     ggplot2::ggsave(path, plot = p, device = format, width = width, height = height, dpi = dpi, bg = "white")
   }
 
+  ###########################
+  # INTERACTIVE WIDGET
+  ###########################
+
+  if (interactive && length(unlist(sets)) > 0){
+    # showtext (static plots) is stopped while the widget is drawn: ggiraph reads the fonts from systemfonts
+    if (family != ""){
+      showtext::showtext_auto(FALSE)
+      on.exit(showtext::showtext_auto(TRUE), add = TRUE)
+    }
+    p <- ggiraph::girafe(ggobj = p, width_svg = width, height_svg = height,
+                         options = list(
+                           ggiraph::opts_tooltip(css = paste0("background:#FFFFFF;color:#2C2C2A;border:1px solid #12908E;",
+                                                              "border-radius:4px;padding:6px 8px;font-size:12px;"),
+                                                 use_fill = FALSE),
+                           ggiraph::opts_hover(css = "stroke:#0B6E6B;stroke-width:3px;"),
+                           ggiraph::opts_sizing(rescale = TRUE, width = 1)))
+  }
+
   p
 }
 
@@ -777,11 +868,15 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
 #' @param comparison name of the comparison (`NULL` as default). With `DEPs`, only the significant proteins (`Change`
 #'   Up or Down) of this comparison are used (`DEPs` needs the columns `Comparison` and `Change`). It is also removed from
 #'   the end of the names of the sets
+#' @param interactive if `TRUE`, the list also has the interactive Venn (`interactive`, a `ggiraph` widget) that shows, for
+#'   each region, up to `max_items` gene names (`Gene.Names` of `DEPs`; the IDs if they are not given). It needs `ggiraph`
+#' @param max_items maximum number of genes written in the tooltip of each region
 #' @param ... other arguments of `venn_plot()` (`title`, `font`, `low`, `high`, `file`, `format`, `width`, `height`, `dpi`)
 #'
 #' @return A list with:
 #' \itemize{
 #'   \item `plot`: the `ggplot` of `venn_plot()`.
+#'   \item `interactive`: the interactive widget (only if `interactive = TRUE` and `ggiraph` is installed, `NULL` if not).
 #'   \item `proteins`: data.frame with one row per protein (or ID) that is in some set: `ID` (the `Protein.IDs` if `DEPs`
 #'     was given), `Gene.Names` (only with `DEPs`), one logical column per set and `n_sets` (number of sets where it is).
 #'     Ordered from the most shared to the least.
@@ -792,7 +887,7 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
 #' # enrichment_venn(ora_all[c("GO_BP_MTA_48h", "KEGG_MTA_48h")], DEPs = spectronaut_DEPs, comparison = "MTA_48h")
 #'
 #' @export
-enrichment_venn <- function(results, DEPs = NULL, comparison = NULL, ...){
+enrichment_venn <- function(results, DEPs = NULL, comparison = NULL, interactive = FALSE, max_items = 5, ...){
 
   ################
   # CHECKING ARGS
@@ -887,5 +982,65 @@ enrichment_venn <- function(results, DEPs = NULL, comparison = NULL, ...){
   }
   plot <- do.call(venn_plot, c(list(sets = sets), args))
 
-  list(plot = plot, proteins = proteins, shared = shared)
+  # Interactive version: the tooltip shows the gene names (the first one of each protein group)
+  widget <- NULL
+  if (interactive){
+    labels <- proteins$ID
+    if ("Gene.Names" %in% names(proteins)){
+      first  <- trimws(sub(";.*$", "", as.character(proteins$Gene.Names)))
+      labels <- ifelse(is.na(first) | !nzchar(first), proteins$ID, first)
+    }
+    args$file <- NULL
+    widget <- do.call(venn_plot, c(list(sets = sets), args,
+                                   list(interactive = TRUE, items = stats::setNames(labels, proteins$ID),
+                                        max_items = max_items)))
+    if (!inherits(widget, "girafe")) widget <- NULL
+  }
+
+  list(plot = plot, interactive = widget, proteins = proteins, shared = shared)
+}
+
+##############################
+# TREEPLOT ARGUMENTS (HELPER)
+##############################
+
+# enrichplot::treeplot() changed its text/offset arguments between versions
+# ('fontsize' -> 'leave_fontsize' + 'clade_fontsize'; 'offset'/'hexpand' -> 'offset.params'),
+# so only the arguments accepted by the installed version are passed.
+# They can be overridden with options(PROA.treeplot = list(fontsize = 3, offset = 2, hexpand = 0.5, wrap = 20)).
+.treeplot_args <- function(res, n_cat){
+  
+  user <- getOption("PROA.treeplot", list())
+  get_opt <- function(name, default) if (!is.null(user[[name]])) user[[name]] else default
+  
+  fn <- tryCatch(utils::getFromNamespace("treeplot.enrichResult", "enrichplot"),
+                 error = function(e) NULL)
+  fm <- if (is.null(fn)) character() else names(formals(fn))
+  
+  fontsize <- get_opt("fontsize", 3)    # size of term and cluster labels
+  offset   <- get_opt("offset", 2)      # distance between terms and cluster bar/label (relative)
+  hexpand  <- get_opt("hexpand", 0.5)   # extra room on the right so the cluster labels are not cut
+  wrap     <- get_opt("wrap", 25)       # wrap length of cluster labels
+  
+  args <- list(res, showCategory = n_cat)
+  
+  # text size
+  if (all(c("leave_fontsize", "clade_fontsize") %in% fm)){
+    args$leave_fontsize <- fontsize
+    args$clade_fontsize <- fontsize
+  } else if ("fontsize" %in% fm){
+    args$fontsize <- fontsize
+  }
+  
+  # distances
+  if ("offset" %in% fm) args$offset <- ggplot2::rel(offset)
+  if ("hexpand" %in% fm) args$hexpand <- hexpand
+  if (!any(c("offset", "hexpand") %in% fm) && "offset.params" %in% fm)
+    args$offset.params <- list(bar_tree = ggplot2::rel(offset), tiplab = ggplot2::rel(1),
+                               extend = 0.3, hexpand = hexpand)
+  
+  # wrapping of cluster labels
+  if ("label_format_cladelab" %in% fm) args$label_format_cladelab <- wrap
+  
+  args
 }
