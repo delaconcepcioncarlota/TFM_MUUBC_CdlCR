@@ -1,16 +1,16 @@
 #' HPP information (PE and FE) of a human protein
 #'
-#' PE (protein existence) and FE (function evidence, 1 to 5) are read from the HPP Portal. The portal is searched by the
-#' gene name of the protein with [get_hpp_table()] (the portal does not search by UniProt accession), and the row of the
-#' accession is taken from the result (once per gene and session, the result is kept in memory). If the table cannot be read,
-#' PE is searched in UniProt (`proteinExistence`) and FE is `NA`.
+#' PE (protein existence) and FE (function evidence, 1 to 5) are read from the HPP Portal. The whole table of the portal is
+#' downloaded once per session with [get_hpp_table()] (it is kept in memory) and the row of the accession is taken from it.
+#' If the table cannot be read (the portal does not answer in `timeout` seconds, or the columns are not found), a single warning
+#' is given, PE is searched in UniProt (`proteinExistence`) and FE is `NA`. In that case the table can be downloaded by hand from
+#' the web of the portal (export as TXT) and given in `hpp_table`.
 #'
 #' @param accession UniProt accession (a single one).
-#' @param gene gene name of the protein (a single one). It is needed to search the HPP Portal. If it is `NULL` and no
-#'   `hpp_table` is given, PE is searched in UniProt and FE is `NA`.
+#' @param gene gene name of the protein (a single one), only used to find the row if the accession is not in the table.
 #' @param hpp_table path to a table (csv, tsv or txt) already downloaded from the HPP Portal, or a data.frame. If it is
-#'   `NULL` (default) the portal is searched by `gene`. It can also be set with `options(PROA.hpp_table = ...)`.
-#' @param version version of the HPP Portal data used when the portal is searched (see [get_hpp_table()]).
+#'   `NULL` (default) the table is downloaded from the portal. It can also be set with `options(PROA.hpp_table = ...)`.
+#' @param version version of the HPP Portal data used when the portal is downloaded (see [get_hpp_table()]).
 #'
 #' @return data.frame with one row and the columns `UniProt`, `PE` and `FE`.
 #'
@@ -35,7 +35,7 @@ HPP_portal_info <- function(accession, gene = NULL, hpp_table = getOption("PROA.
   ###########################
 
 
-  tab <- if (!is.null(hpp_table)) .read_hpp_table(hpp_table) else .hpp_by_gene(gene, version)
+  tab <- if (!is.null(hpp_table)) .read_hpp_table(hpp_table) else .hpp_whole_table(version)
 
   pe <- NA_character_
   fe <- NA_character_
@@ -79,44 +79,44 @@ HPP_portal_info <- function(accession, gene = NULL, hpp_table = getOption("PROA.
 }
 
 
-# Tables of the HPP Portal kept in memory during the session (one per gene)
+# Tables of the HPP Portal kept in memory during the session (one per version)
 .hpp_clock <- new.env(parent = emptyenv())
 
 
-#' Table of the HPP Portal of a gene (downloaded only once)
+#' Whole table of the HPP Portal (downloaded only once per session)
 #'
-#' The HPP Portal is searched by gene name (it does not search by UniProt accession). The table has all the rows
-#' that match the search, so the rows of other genes with a similar name can be there.
+#' The table with all the proteins is downloaded with [get_hpp_table()] and kept in memory, so the portal is asked only once
+#' (not once per protein). If it cannot be downloaded, `FALSE` is kept and the portal is not asked again in the session.
+#' The time limit of each request is `getOption("PROA.hpp_timeout", 120)` seconds.
 #'
-#' @param gene gene name (a single one) or `NULL`.
 #' @param version version of the portal data.
 #'
-#' @return data.frame with `UniProt`, `Gene`, `PE` and `FE` (or `NULL` if it could not be obtained or `gene` is `NULL`).
+#' @return data.frame with `UniProt`, `Gene`, `PE` and `FE` (or `NULL` if it could not be obtained).
 #'
 #' @keywords internal
 
-.hpp_by_gene <- function(gene, version = 3){
+.hpp_whole_table <- function(version = 3){
 
-  if (is.null(gene) || is.na(gene) || !nzchar(gene)){
-    return(NULL)
-  }
-
-  key <- paste0("v", version, "_", toupper(gene))
+  # Now it is one request per session and a clear warning if it fails
+  key <- paste0("whole_v", version)
   if (!is.null(.hpp_clock[[key]])){
     return(if (isFALSE(.hpp_clock[[key]])) NULL else .hpp_clock[[key]])
   }
 
+  message("Downloading the table of the HPP Portal (once per session)")
+
   tab <- tryCatch({
-    # FIX ME: needs the argument 'searchkey' in get_hpp_table()
-    file <- get_hpp_table(searchkey = gene, version = version, destfile = tempfile(fileext = ".txt")) 
+    file <- get_hpp_table(version = version, destfile = tempfile(fileext = ".txt"),
+                          timeout = getOption("PROA.hpp_timeout", 120))
     .read_hpp_table(file)
   }, error = function(e){
-    warning("The HPP Portal information of '", gene, "' could not be downloaded: ", conditionMessage(e),
-            ". FE is set to NA (give a downloaded table in 'hpp_table').", call. = FALSE)
+    warning("The table of the HPP Portal could not be downloaded: ", conditionMessage(e),
+            ". FE is set to NA. Download the table by hand from https://hppportal.net (export as TXT) and give it with ",
+            "options(PROA.hpp_table = \"path/to/table.txt\") or in 'hpp_table'", call. = FALSE)
     NULL
   })
 
-  # FALSE is saved when it failed, so it is not tried again for the same gene
+  # FALSE is saved when it failed, so it is not tried again in the session
   .hpp_clock[[key]] <- if (is.null(tab)) FALSE else tab
 
   tab
