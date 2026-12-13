@@ -36,6 +36,9 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>", crop = NULL)
 spect_file <- "../../Spectronaut_PLC_MTA_candidates_all.tsv"
 have_data  <- file.exists(spect_file)
 options(width = 100)
+
+# functional_analysis() renders its report inside this vignette and both use a "setup" chunk
+options(knitr.duplicate.label = "allow")
 ```
 
 # Introduction
