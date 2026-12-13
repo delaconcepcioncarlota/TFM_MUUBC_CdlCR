@@ -685,11 +685,7 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
   ###################################
   # EXTRACTING THE COMPLEXES (GROUPS)
   ###################################
-  # FIX ME: put this in the memory. In the KGML a protein complex is an entry of type "group" whose components are other entries.
-  # ggkegg joins every group to its components with edges of type "in_group" (the direction is not documented, so
-  # the group is the end of the edge whose node has type "group"). The table 'groups' keeps these pairs and the edges
-  # in_group are removed from the interactions. Relations that point to a group (e.g. collagen -> integrin alpha1/beta1)
-  # are kept: .resolve_pathway() draws them towards the frame of the complex
+
   in_group <- edges_out$type %in% "in_group"
   from_is_group <- nodes_out$type[match(edges_out$from, nodes_out$node_id)] %in% "group"
   groups <- data.frame(group = ifelse(from_is_group, edges_out$from, edges_out$to)[in_group],
