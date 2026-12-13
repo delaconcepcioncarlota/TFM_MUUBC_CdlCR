@@ -17,190 +17,465 @@ vignette: >
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", crop = NULL)
 # have_highcharter and prepare_vignette_highchart()
 source("highcharts-setup.R")
+
+# The analysis chunks only run if the example file is available
+spect_file <- "../Spectronaut_PLC_MTA_candidates_all.tsv"
+have_data  <- file.exists(spect_file)
 ```
 
 # Introduction
 
-PROA provides a complete workflowq for the funcional analysis of differentially expressed proteins from differrent proteomic approaches. It starts uniforming the input data and selecting differentially expressed proteins. It starts from quantification reports exported by NADIA, Spectronaut or handly-edited headers.
+PROA (Proteomics Ranking, Over-representation and Annotation) is an R package for the functional analysis of differentially expressed proteins (DEPs). It starts where the statistical analysis ends: it takes the results exported by NADIA or Spectronaut, or a CSV or TSV file with hand-edited headers, converts them to a common format and carries them through enrichment analysis and reporting.
 
-![PROA workflow]("C:/Users/Proteomica/Desktop/TFM_Carlota/TFM_MUUBC_CdlCR/pics/PROA_workflow_vignette_large.png"){#PROA-workflow}
+PROA does not repeat the statistical test. The quality of the functional results therefore depends on the experimental design and on the analysis that produced the input. An enriched term is a hypothesis to examine, and it does not by itself demonstrate that a biological process is activated or inhibited.
 
-The name PROA is derived from Proteomics Ranking, Over-representation and Annotation, which summarizes the package's purpose. It is made ORA (Over-Representation Analysis) and GSEA (Gene Set Enrichment Analysis) analyses 
+This vignette follows one Spectronaut comparison through the complete workflow.
+
+![PROA workflow](./pics/PROA_workflow_vignette_large.png){#fig-PROA-workflow}
+
+| Stage | Function | Explained in |
+|:--|:--|:--|
+| Import the statistical results | `loading_spectronaut()`, `loading_nadia()`, `loading_generic_DEPs()` | Loading functions |
+| Select the DEPs | `processing_DEPs()` | Selecting differentially expressed proteins |
+| Enrichment analysis | `ORA_analysis()`, `GSEA_analysis()` | Enrichment analysis |
+| Report | `functional_analysis()` | Functional analysis |
+| Figures | `plot_all_enrichment()`, `venn_plot()`, `enrichment_venn()` | Visualizing the results |
 
 # Installation
 
-Due to PROA is not a CRAN neither BioConductor package, the GitHub repositorie should be cloned. It has lots of BioConductor dependances 
+PROA is not yet available on CRAN or Bioconductor. It can be installed from its GitHub repository. Because it depends on many Bioconductor packages, the first installation may take some time.
 
-```{r}
-# Getting the url
+The following code downloads the repository, unzips it in the working directory and installs the package with its dependencies.
+
+```{r installation, eval = FALSE}
 url  <- "https://github.com/delaconcepcioncarlota/TFM_MUUBC_CdlCR/archive/refs/heads/fixing_orthologs.zip"
 dest <- file.path(tempdir(), "TFM_MUUBC_CdlCR.zip")
-
 download.file(url, dest, mode = "wb")
-unzip(dest, exdir = "C:/Users/Proteomica/Desktop/TFM_Carlota") # TFM_Carlota folder is created
+unzip(dest, exdir = ".")
 
-# Once the repositorie is cloned
 install.packages("devtools")
-devtools::install("ruta/a/TFM_MUUBC_CdlCR", dependencies = TRUE, upgrade = "never")
+devtools::install("TFM_MUUBC_CdlCR-fixing_orthologs", dependencies = TRUE, upgrade = "never")
 ```
 
-### Comprobar la instalación
+To confirm that the installation succeeded, load the package and check its version.
 
-```{r, eval = FALSE}
+```{r check-installation, eval = FALSE}
 library(PROA)
 packageVersion("PROA")
 ```
 
-# Example data
-
-Search if MTA or create something and explain which should report.
-
-# Loading data
-
-There exist different functions to load data in PROA dpending on it origin.FIX ME: Until the moment, Spectronaut and NADIA statistical data can be loaded. Also, vsc or tsv files with handly-edited headers is supported by `loading_generic_DEPs()` function. 
-
-NADIA example is going to be shown
-
-```{r}
-# MOdified this .nadia file due to the logFC was other
-nadia_raw <- loading_nadia("../pattern_profiler_MTA.nadia",
-                            logFC = 0.26, # as in https://doi.org/10.3390/cells15191720
-                            adj.Pvalue = 0.05)
+```{r load-proa, include = FALSE, eval = have_data}
+library(PROA)
 ```
 
-# Selecting DEPs
+# Loading functions
 
-```{r}
-nadia_DEPs <- processing_DEPs(nadia_raw, data_type = "nadia")
+PROA has a loading function for each type of input. All of them bring the data to the same format, so the following steps are identical whichever software was used.
+
+| Function | Software | Requirements |
+|:--|:--|:--|
+| `loading_spectronaut()` | Spectronaut | Candidates table (`.tsv`), `logFC` and `adj.Pvalue` thresholds |
+| `loading_nadia()` | NADIA | `.nadia` file with the statistical results, `logFC` and `adj.Pvalue` thresholds |
+| `loading_generic_DEPs()` | Any, with hand-edited headers | `.tsv` or `.csv` file with Comparison, logFC, P.Value and the one with the input identifiers (Protein.IDs, Gene.Names or EntrezID). |
+
+The arguments of `loading_generic_DEPs()` are listed below.
+
+| Argument | Definition | Default |
+|:--|:--|:--|
+| `generic_path` | Path to the file | required |
+| `annotation` | Type of input identifiers: `"UniProt"`, `"EntrezID"` or `"Symbol"` | `"UniProt"` |
+| `taxId` | Taxonomy ID of the species, only used with `annotation = "Symbol"` | `9606` (human) |
+| `filtered` | `TRUE` if the file already contains only the differentially abundant proteins | `FALSE` |
+| `logFC_th` | Absolute log2 fold change threshold | `1` |
+| `adj.Pvalue` | Adjusted p-value threshold between 0 and 1, or `NULL`; used with `logFC_th` | `0.05` |
+| `file_format` | File extension: `"tsv"` or `"csv"` | |
+| `...` | Further arguments passed to `.annotate_groups()` | |
+
+Note that the fold change argument is `logFC_th` here and its default is 1. To apply the same threshold as in the rest of this vignette, set it explicitly.
+
+```{r loading-generic, eval = FALSE}
+generic_raw <- loading_generic_DEPs("path/to/your_file.tsv",
+                                    annotation  = "UniProt",
+                                    logFC_th    = 0.26,
+                                    adj.Pvalue  = 0.05,
+                                    file_format = "tsv")
+```
+
+A NADIA analysis is loaded in the same way as a Spectronaut one. Only the file and the value of `data_type` in `processing_DEPs()` change.
+
+```{r loading-nadia, eval = FALSE}
+nadia_raw <- loading_nadia("../pattern_profiler_MTA.nadia",
+                           logFC = 0.26, # as in https://doi.org/10.3390/cells15191720
+                           adj.Pvalue = 0.05)
+nadia_DEPs <- processing_DEPs(nadia_raw, data_type = "NADIA")
+```
+
+The rest of this vignette uses the Spectronaut example.
+
+# Example data
+
+The example is a Spectronaut candidates table, `Spectronaut_PLC_MTA_candidates_all.tsv`, from an experiment with MTA treatment. We focus on the comparison between 50 MTA and 0 MTA after 48 hours, which Spectronaut names `C.48H.50MTA-48H.0MTA`. (FIX ME: nota para Fernando -> El de MTA que usé en las prácticas)
+
+The function `loading_spectronaut()` reads the table. Its arguments `logFC` and `adj.Pvalue` set the thresholds that define a differential protein. The log fold change threshold of 0.26 follows <https://doi.org/10.3390/cells15191720>.
+
+```{r loading, eval = have_data}
+spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv",
+                                 logFC = 0.26, # as in https://doi.org/10.3390/cells15191720
+                                 adj.Pvalue = 0.05)
+```
+
+| Argument | Definition | Value used here |
+|:--|:--|:--|
+| First argument | Path to the Spectronaut table | `"../Spectronaut_PLC_MTA_candidates_all.tsv"` |
+| `logFC` | Minimum absolute log2 fold change of a DEP | `0.26` |
+| `adj.Pvalue` | Maximum adjusted p-value of a DEP | `0.05` |
+
+## Required columns
+
+A Spectronaut report should contain the following information.
+
+| Spectronaut column | Name used in PROA |
+|:--|:--|
+| `ProteinGroups` | `Protein.IDs` |
+| `Comparison (group1/group2)` | `Comparison` |
+| `AVG Log2 Ratio` | `logFC` |
+| `Pvalue` | `P.Value` |
+| `Pvalue`, adjusted within each comparison | `adj.P.Val` |
+| `ProteinDescriptions` | `ProteinDescriptions` |
+
+PROA adds the gene names, the Entrez identifiers and the direction of change (`Change`).
+
+
+# Selecting differentially expressed proteins
+
+The function `processing_DEPs()` takes the table returned by a loading function, stores the DEPs as the assay `DEPs` of its `se_track` and removes the rows without a valid identification. The argument `data_type` indicates which software produced the data.
+
+```{r processing, eval = have_data}
+spectronaut_DEPs <- processing_DEPs(spect_raw, data_type = "spectronaut")
+```
+
+| Argument | Definition | Default |
+|:--|:--|:--|
+| `loaded_data` | Table returned by a loading function, with its `se_track` attribute | required |
+| `data_type` | Software that produced the data: `"NADIA"` or `"spectronaut"`, written as shown | required |
+| `pattern_profiler` | `TRUE` if the pattern profiler analysis has already been carried out; its result is then stored in `se_track` | `FALSE` |
+| `multi_gene` | What to do with an accession that has several genes: `"drop"` removes it, `"first"` keeps it with its first gene | `"drop"` |
+
+The result is a data frame with the differentially expressed proteins and the `se_track` attribute.
+
+## Protein groups and genes
+
+Proteins and genes do not always match one to one. A protein group (several accessions) is kept only if all its accessions match exactly the same gene, and it is then represented by its first accession. Otherwise it is removed. Rows without a gene name are removed as well.
+
+With `multi_gene = "first"`, a single accession with several genes is kept with its first gene, and all its genes are saved in `se_track` as the result `1prot2multigene`.
+
+The rows that were removed can be reviewed in the identification report.
+
+```{r identification-report, eval = have_data}
+S4Vectors::metadata(attr(spectronaut_DEPs, "se_track"))$identification
 ```
 
 # Enrichment analysis
 
-```{r}
-comp <- "C.48H.50MTA-48H.0MTA"
+PROA offers two complementary approaches:
 
-ora_all <- ORA_analysis(data          = nadia_DEPs,
-                        comparison    = comp,
-                        ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
-                        subontology   = c("BP", "MF", "CC"),       # used only for GO
-                        specie        = "Homo sapiens",
-                        PvalCutOff    = 0.05,
-                        adjPvalMethod = "BH",
-                        qvalCutOff    = 0.2)
+* **ORA** (Over-Representation Analysis) asks whether the differential proteins appear in a term more often than expected by chance.
+* **GSEA** (Gene Set Enrichment Analysis) uses the whole ranked list and asks whether the members of a term accumulate at either end of it.
+
+Both accept the same annotation sources.
+
+| `ontology` | Source |
+|:--|:--|
+| `"GO"` | Gene Ontology: Biological Process (BP), Molecular Function (MF) and Cellular Component (CC) |
+| `"KEGG"` | KEGG pathways |
+| `"MKEGG"` | KEGG modules |
+| `"WP"` | WikiPathways |
+| `"PC"` | Pathway Commons (*Homo sapiens* only) |
+
+KEGG is queried online. Its API accepts at most three calls per second and blocks users who exceed this limit.
+
+The name of the comparison is stored once, since it is used several times.
+
+```{r comparison, eval = have_data}
+spect_comp <- "C.48H.50MTA-48H.0MTA"
 ```
 
-## Othologs
+## Over-representation analysis
+
+`ORA_analysis()` tests the up- and down-regulated proteins against a background formed by all the proteins measured in the comparison.
+
+```{r ora, eval = have_data}
+ora_spectronaut <- ORA_analysis(data          = spectronaut_DEPs,
+                                comparison    = spect_comp,
+                                ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
+                                subontology   = c("BP", "MF", "CC"),       # used only for GO
+                                specie        = "Homo sapiens",
+                                PvalCutOff    = 0.05,
+                                adjPvalMethod = "BH",
+                                qvalCutOff    = 0.2)
+```
+
+## Gene set enrichment analysis
+
+`GSEA_analysis()` takes the same arguments, except that it has no q-value threshold.
+
+```{r gsea, eval = have_data}
+gsea_spectronaut <- GSEA_analysis(data          = spectronaut_DEPs,
+                                  comparison    = spect_comp,
+                                  ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
+                                  subontology   = c("BP", "MF", "CC"),     # used only for GO
+                                  specie        = "Homo sapiens",
+                                  PvalCutOff    = 0.05,
+                                  adjPvalMethod = "BH")
+```
+
+| Argument | Definition | ORA | GSEA |
+|:--|:--|:--:|:--:|
+| `data` | Output of `processing_DEPs()` | yes | yes |
+| `comparison` | Comparison to analyse | yes | yes |
+| `ontology` | Annotation sources | yes | yes |
+| `subontology` | GO branches, used only with GO | yes | yes |
+| `specie` | Scientific name of the organism | yes | yes |
+| `PvalCutOff` | P-value threshold | yes | yes |
+| `adjPvalMethod` | Multiple testing correction, such as `"BH"` | yes | yes |
+| `qvalCutOff` | q-value threshold | yes | no |
+
+## Where the results are stored
+
+Each function returns a named list with one result per annotation and comparison. The list also carries the `se_track` attribute, which records the steps performed and their parameters.
+
+```{r results-names, eval = have_data}
+names(ora_spectronaut)
+```
+
+The first terms of the KEGG result can be inspected as an ordinary data frame.
+
+```{r results-kegg, eval = have_data}
+kegg_name <- grep("^KEGG_", names(ora_spectronaut), value = TRUE)[1]
+head(as.data.frame(ora_spectronaut[[kegg_name]]))
+```
+
+In ORA results, `GeneRatio` and `BgRatio` compare the frequency of a term among the DEPs and in the background, and `p.adjust` is the corrected p-value. In GSEA results, the sign of `NES` shows at which end of the ranking the term accumulates, and `core_enrichment` lists the proteins that drive the signal. Related terms often share many proteins, so several significant rows may reflect a single underlying signal.
+
+## Orthologs
+
+Some organisms are not covered by every annotation database. In that case PROA searches for a related species through the UniProt taxonomic lineage and converts the genes with `orthogene`, keeping one-to-one orthologs only. Pathway Commons is excluded because it covers human data alone. The species used is recorded in `se_track`. Annotations transferred from another species should be interpreted with caution. The example data are human, so no conversion is needed.
 
 # Functional analysis
 
-```{r}
-functional_analysis(ORA_results = ora_all, comparison = comp)
+`functional_analysis()` collects the enrichment results in an HTML report and saves it, with its figures and tables, in a zip file. It accepts ORA results, GSEA results or both.
+
+```{r functional-analysis, eval = have_data}
+funct_ora_spectronaut <- functional_analysis(ORA_results = ora_spectronaut,
+                                             comparison  = spect_comp,
+                                             export_dir  = "results",
+                                             file_name   = "res_ora_spectronaut")
+
+funct_gsea_spectronaut <- functional_analysis(GSEA_results = gsea_spectronaut,
+                                              comparison   = spect_comp,
+                                              export_dir   = "results",
+                                              file_name    = "res_gsea_spectronaut")
 ```
+
+| Argument | Definition | Value used here |
+|:--|:--|:--|
+| `ORA_results` | Output of `ORA_analysis()` | `ora_spectronaut` |
+| `GSEA_results` | Output of `GSEA_analysis()` | `gsea_spectronaut` |
+| `comparison` | Comparison to report, or `"ALL"` | `spect_comp` |
+| `export_dir` | Destination folder; the working directory by default | `"results"` |
+| `file_name` | Name of the zip file and report; `"functional_analysis"` by default | `"res_ora_spectronaut"` |
+| `include_tracking` | Whether the `se_track` steps are added to the report | Not set |
+
+The record of the analysis can be retrieved from the output.
+
+```{r se-track, eval = have_data}
+se_track <- attr(funct_ora_spectronaut, "se_track")
+```
+
+## Output
+
+The zip file is organised as follows.
+
+```
+results/
+└── res_ora_spectronaut.zip
+    ├── res_ora_spectronaut.html    # report
+    ├── pics/                       # figures (png) and KEGG maps (svg)
+    │   └── PPIs/                   # one interaction network per protein
+    └── tables/                     # tables (tsv)
+        └── PPIs/                   # interactor tables
+```
+
+FIX ME (perdón): if the zip is not generated, a temporary file is saved in the location indicated in the R code. The problem lies in the zip generation and in permissions, and it is being worked on
+
+The report contains:
+
+* **Summary:** proteins analysed, DEPs, thresholds, comparison and annotations.
+* **Enrichment:** tables and plots for each annotation, with the most significant KEGG pathway and module.
+* **Plot report:** which figures were generated, which did not apply to the data and which failed.
+* **Proteins without enriched terms:** significant proteins ordered by relevance, computed as |logFC| × -log10(adjusted p-value).
+* **Protein information:** STRING interactions, GO terms and, for human data, HPP Portal evidence levels for those proteins.
 
 # Visualizing the results
 
+Each figure answers a different question. The table below helps to choose one.
+
+| Question | Function |
+|:--|:--|
+| What do the enrichment results look like? | `plot_all_enrichment()` |
+| Where do the proteins sit within a KEGG pathway? | `plot_all_enrichment()` with `"kegg_pathways"` |
+| Which items are shared between any sets? | `venn_plot()` |
+| Which proteins are shared between enrichment results? | `enrichment_venn()` |
+
+## All enrichment plots
+
+`plot_all_enrichment()` takes one ORA or GSEA result and draws every plot available for it. `functional_analysis()` uses it for the figures of the report, so it only needs to be called directly to obtain the figures without a report.
+
+The following code draws two plots of the KEGG result, using a turquoise palette.
+
+```{r plot-enrichment, eval = have_data}
+kegg_plots <- plot_all_enrichment(ora_spectronaut[[kegg_name]],
+                                  plots   = c("dotplot", "barplot"),
+                                  palette = c("#12908E", "#BFE6E2"))
+kegg_plots$dotplot
+```
+
+| Argument | Definition | Default |
+|:--|:--|:--|
+| `res` | One `enrichResult` or `gseaResult` object | required |
+| `logFC` | Named numeric vector used to colour the genes | `NULL` |
+| `n_terms` | Number of terms shown in each plot | `5` |
+| `n_sets` | Number of gene sets in the GSEA plots | `5` |
+| `dir` | Folder where the plots are saved; `NULL` saves nothing | `NULL` |
+| `plots` | `FALSE` for every available plot, or a vector with their names | `FALSE` |
+| `palette` | Vector of at least two colours, or the name of a palette | `NULL` |
+| `se_track` | Object needed for `"kegg_pathways"` | `NULL` |
+| `protein_annotations` | Table with `Protein.IDs`, `EntrezID` and `Gene.Names`, an alternative to `se_track` | `NULL` |
+| `comparison` | Name of the comparison, used in the record of the KEGG maps | `NULL` |
+| `label` | Name shown in messages and warnings | `NULL` |
+
+The plots that can be requested depend on the type of result.
+
+| Result | Plot names |
+|:--|:--|
+| ORA and GSEA | `dotplot`, `manhattanplot`, `upsetplot`, `cnetplot`, `cnetplot_edges`, `heatplot`, `emapplot`, `emapplot_group`, `treeplot`, `ssplot`, `kegg_pathways` |
+| ORA only | `dotplot_ratio`, `barplot`, `volplot`, `goplot` (GO results) |
+| GSEA only | `ridgeplot`, `gseaplot`, `gseaplot2`, `gseaplot2_multi`, `gsearank`, `hplot`, `barplot_nes` |
+
+Some plots need an additional package: `upsetplot` needs `ggupset`, `ridgeplot` needs `ggridges` and `goplot` needs `ggarchery`. Each plot is described in [Biomedical Knowledge Mining](https://yulab-smu.top/biomedical-knowledge-mining-book/04-visualization.html).
+
+The function returns a named list with the plots that could be generated. Its attribute `plot_status` reports what happened with each one, which is worth checking before concluding that a figure is missing for biological reasons.
+
+```{r plot-status, eval = have_data}
+attr(kegg_plots, "plot_status")
+```
+
+| Status | Meaning |
+|:--|:--|
+| `ok` | The plot was generated |
+| `not_applicable` | The data cannot be represented with that plot |
+| `missing_package` | A required package is not installed |
+| `error` | The plot failed |
+
+## KEGG pathway maps
+
+An enrichment table indicates that a pathway is over-represented, while the map shows where the measured proteins are located in it. The plot `"kegg_pathways"` draws the `n_terms` most significant pathways or modules as networks coloured by log fold change, and saves them as SVG files in `dir`.
+
+It needs a named vector of log fold changes. The names must be the same type of identifier as in the result, which for KEGG and MKEGG is the UniProt accession.
+
+```{r kegg-maps, eval = have_data}
+comp_data <- spectronaut_DEPs[spectronaut_DEPs$Comparison == spect_comp, ]
+logFC     <- stats::setNames(comp_data$logFC, comp_data$Protein.IDs)
+
+maps <- plot_all_enrichment(ora_spectronaut[[kegg_name]],
+                            logFC      = logFC,
+                            plots      = "kegg_pathways",
+                            dir        = "results/kegg_maps",
+                            se_track   = attr(ora_spectronaut, "se_track"),
+                            comparison = spect_comp)
+
+# The updated se_track keeps the pathway tables and the record of this run
+se_track <- attr(maps, "se_track")
+```
+
+A colour describes the change in abundance of a protein, not whether the pathway is active.
+
+## Venn diagrams
+
+`venn_plot()` compares between two and seven sets. Here it shows how many KEGG pathways are identified by ORA, by GSEA or by both.
+
+```{r venn, eval = have_data, fig.width = 7, fig.height = 5.5, fig.cap = "Enriched KEGG pathways found by ORA and GSEA."}
+# IDs of the enriched KEGG pathways of one list of results
+kegg_ids <- function(results){
+  unlist(lapply(results[grep("^KEGG_", names(results))],
+                function(x) if (!is.null(x)) as.data.frame(x)$ID))
+}
+
+venn_plot(list(ORA  = kegg_ids(ora_spectronaut),
+               GSEA = kegg_ids(gsea_spectronaut)),
+          title = "Enriched KEGG pathways")
+```
+
+| Argument | Definition | Default |
+|:--|:--|:--|
+| `sets` | Named list of 2 to 7 vectors | required |
+| `title` | Title of the plot | `NULL` |
+| `font` | Installed font used in the text | `getOption("PROA.font")` |
+| `low`, `high` | Colours of the lowest and highest counts | `"#E3F4F1"`, `"#3A9E9B"` |
+| `file` | Path of the exported file; `NULL` exports nothing | `NULL` |
+| `format` | `"svg"`, `"png"`, `"pdf"` or `"tiff"` | `"svg"` |
+| `width`, `height` | Size of the exported file, in inches | `7`, `5.5` |
+| `dpi` | Resolution of PNG and TIFF files | `300` |
+| `interactive` | `TRUE` returns an interactive widget (needs `ggiraph`) | `FALSE` |
+| `items` | Named vector with the labels shown in the tooltips | `NULL` |
+| `max_items` | Maximum number of elements written in each tooltip | `5` |
+
+The two methods address different questions, so a pathway found by only one of them is not necessarily a false result. The function returns a `ggplot` object that can be modified further.
+
+## Proteins shared between enrichment results
+
+`enrichment_venn()` compares the proteins that belong to the enriched terms of two to seven results. Each database uses a different identifier, so the argument `DEPs` is given to compare them all by `Protein.IDs`.
+
+```{r enrichment-venn, eval = have_data, fig.width = 7, fig.height = 5.5, fig.cap = "Proteins shared between GO Biological Process and KEGG."}
+selected <- grep("^(GO_BP|KEGG)_", names(ora_spectronaut), value = TRUE)
+
+shared <- enrichment_venn(ora_spectronaut[selected],
+                          DEPs       = spectronaut_DEPs,
+                          comparison = spect_comp)
+shared$plot
+head(shared$proteins)
+```
+
+| Argument | Definition | Default |
+|:--|:--|:--|
+| `results` | Named list of 2 to 7 `enrichResult` or `gseaResult` objects | required |
+| `DEPs` | Table with the DEPs, used to match the identifiers | `NULL` |
+| `comparison` | Keeps the significant proteins of this comparison | `NULL` |
+| `interactive` | `TRUE` also returns an interactive diagram with gene names | `FALSE` |
+| `max_items` | Maximum number of genes written in each tooltip | `5` |
+| `...` | Other arguments of `venn_plot()` | |
+
+The function returns a list with the diagram (`plot`), the interactive version (`interactive`), a table of proteins (`proteins`) and the proteins present in all sets (`shared`).
+
 # PROA and related packages
+
+## What PROA adds
+
+PROA brings results from different statistical tools to a common format, runs ORA and GSEA over several annotation sources, searches orthologs when annotation is missing and keeps a record of every step.
+
+## Using PROA together with other packages
+
+[NADIA](https://sciordia.github.io/NADIA/) is one of the tools that can produce the input of PROA. The enrichment analyses build on the `clusterProfiler` ecosystem, described in [Biomedical Knowledge Mining](https://yulab-smu.top/biomedical-knowledge-mining-book/).
 
 # Next steps
 
+* Open the report and check the plot status table first.
+* Compare the ORA and GSEA results.
+* Review the significant proteins that do not belong to any enriched term.
+* Repeat the analysis with other thresholds to see how stable the conclusions are.
+
 # Session information
 
-FIX ME: con esto funciona pero poner el chunk de que se ejecute cuando se corra el vignette
-
-> sessionInfo()
-R version 4.6.1 (2026-06-24 ucrt)
-Platform: x86_64-w64-mingw32/x64
-Running under: Windows 11 x64 (build 26300)
-
-Matrix products: default
-  LAPACK version 3.12.1
-
-locale:
-[1] LC_COLLATE=Spanish_Spain.utf8  LC_CTYPE=Spanish_Spain.utf8    LC_MONETARY=Spanish_Spain.utf8
-[4] LC_NUMERIC=C                   LC_TIME=Spanish_Spain.utf8    
-
-time zone: Europe/Madrid
-tzcode source: internal
-
-attached base packages:
-[1] stats     graphics  grDevices utils     datasets  methods   base     
-
-other attached packages:
-[1] PROA_0.0.1    ggplot2_4.0.5
-
-loaded via a namespace (and not attached):
-  [1] STRINGdb_2.24.3             fs_2.1.0                    matrixStats_1.5.0          
-  [4] reactable_0.4.5             bitops_1.1-0                enrichplot_1.32.1          
-  [7] devtools_2.5.2              lubridate_1.9.5             httr_1.4.9                 
- [10] RColorBrewer_1.1-3          tools_4.6.1                 backports_1.5.1            
- [13] R6_2.6.1                    DT_0.34.0                   lazyeval_0.2.3             
- [16] withr_3.0.3                 prettyunits_1.2.0           gridExtra_2.3.1            
- [19] cli_3.6.6                   Biobase_2.72.0              textshaping_1.1.0          
- [22] scatterpie_0.2.6            sass_0.5.0                  labeling_0.4.3             
- [25] S7_1.0.1                    readr_2.2.0                 ggarchery_0.4.4            
- [28] ggridges_0.5.7              systemfonts_1.3.5           yulab.utils_0.2.7          
- [31] gson_0.2.2                  ggupset_0.4.1               DOSE_4.6.0                 
- [34] svglite_2.2.2               showtext_0.9-8              sessioninfo_1.2.4          
- [37] plotrix_3.8-14              orthogene_1.18.1            readxl_1.6.0               
- [40] TTR_0.24.4                  rstudioapi_0.19.0           sysfonts_0.8.9             
- [43] RSQLite_3.53.3              generics_0.1.4              gridGraphics_0.5-1         
- [46] shape_1.4.6.1               crosstalk_1.2.2             vroom_1.7.1                
- [49] gtools_3.9.5                zip_3.0.2                   car_3.1-5                  
- [52] dplyr_1.2.1                 homologene_1.4.68.19.3.27   GO.db_3.23.1               
- [55] Matrix_1.7-6                S4Vectors_0.50.3            abind_1.4-8                
- [58] lifecycle_1.0.5             yaml_2.3.12                 carData_3.0-6              
- [61] SummarizedExperiment_1.42.0 gplots_3.3.0                qvalue_2.44.0              
- [64] SparseArray_1.12.3          BiocFileCache_3.2.0         grid_4.6.1                 
- [67] blob_1.3.0                  crayon_1.5.3                ggtangle_0.1.6             
- [70] lattice_0.22-9              msigdbr_26.1.1              KEGGREST_1.52.2            
- [73] magick_2.9.1                pillar_1.11.1               knitr_1.52                 
- [76] GenomicRanges_1.64.0        glue_1.8.1                  ggiraph_0.9.6              
- [79] ggfun_0.2.2                 fontLiberation_0.1.0        data.table_1.18.6.1        
- [82] vctrs_0.7.3                 png_0.1-9                   treeio_1.36.1              
- [85] cellranger_1.1.0            gtable_0.3.6                reactR_0.6.1               
- [88] assertthat_0.2.1            gsubfn_0.7                  cachem_1.1.0               
- [91] xfun_0.62                   mime_0.13                   S4Arrays_1.12.1            
- [94] tidygraph_1.3.1             Seqinfo_1.2.0               aisdk_1.4.12               
- [97] showtextdb_3.0              ellipsis_0.3.3              marquee_1.4.0              
-[100] nlme_3.1-171                ggtree_4.2.1                ggkegg_1.10.0              
-[103] usethis_3.2.2               xts_0.14.2                  bit64_4.8.6                
-[106] fontquiver_0.2.1            progress_1.2.3              filelock_1.0.3             
-[109] rprojroot_2.1.1             bslib_0.12.0                KernSmooth_2.23-27         
-[112] otel_0.3.0                  colorspace_2.1-3            BiocGenerics_0.58.1        
-[115] DBI_1.4.0                   duckdb_2.0.0                tidyselect_1.2.1           
-[118] processx_3.9.0              bit_4.6.0                   compiler_4.6.1             
-[121] curl_8.0.0                  chron_2.3-63                httr2_1.3.0                
-[124] rjsoncons_1.3.3             desc_1.4.3                  fontBitstreamVera_0.1.1    
-[127] DelayedArray_0.38.2         plotly_4.12.1               shadowtext_0.1.6           
-[130] scales_1.4.0                caTools_1.18.5              callr_3.8.0                
-[133] stringr_1.6.0               digest_0.6.39               rmarkdown_2.32             
-[136] XVector_0.52.0              htmltools_0.5.9             pkgconfig_2.0.3            
-[139] highcharter_0.9.5           MatrixGenerics_1.24.0       dbplyr_2.6.0               
-[142] fastmap_1.2.0               rlang_1.3.0                 GlobalOptions_0.1.4        
-[145] htmlwidgets_1.6.4           quantmod_0.4.29             jquerylib_0.1.4            
-[148] farver_2.1.2                zoo_1.9-0                   jsonlite_2.0.0             
-[151] GOSemSim_2.38.3             rlist_0.4.6.2               magrittr_2.0.5             
-[154] Formula_1.2-6               ggplotify_0.1.4             patchwork_1.3.2            
-[157] Rcpp_1.1.2                  ape_5.8-1                   babelgene_22.9             
-[160] ggnewscale_0.5.2            viridis_0.6.5               proto_1.0.0                
-[163] gdtools_0.5.2               sqldf_0.4-12                UniProt.ws_2.52.1          
-[166] stringi_1.8.9               ggraph_2.2.2                MASS_7.3-66                
-[169] org.Hs.eg.db_3.23.1         plyr_1.8.9                  pkgbuild_1.4.8             
-[172] parallel_4.6.1              ggrepel_0.9.8               Biostrings_2.80.2          
-[175] graphlayouts_1.2.5          splines_4.6.1               hash_2.2.6.4               
-[178] hms_1.1.4                   circlize_0.4.18             igraph_2.3.4               
-[181] ggpubr_1.0.0                ggsignif_0.6.4              enrichit_0.2.6             
-[184] reshape2_1.4.5              stats4_4.6.1                pkgload_1.5.3              
-[187] gprofiler2_0.2.4            XML_3.99-0.25               evaluate_1.0.5             
-[190] BiocManager_1.30.27         tzdb_0.5.0                  tweenr_2.0.3               
-[193] tidyr_1.3.2                 purrr_1.2.2                 polyclip_1.10-7            
-[196] BiocBaseUtils_1.14.2        ggforce_0.6.0               broom_1.0.13               
-[199] tidytree_0.5.0              tidydr_0.0.7                rstatix_1.1.0              
-[202] ragg_1.5.2                  viridisLite_0.4.3           tibble_3.3.1               
-[205] clusterProfiler_4.20.3      aplot_0.3.2                 memoise_2.0.1              
-[208] AnnotationDbi_1.74.0        IRanges_2.46.0              cluster_2.1.8.3            
-[211] NADIA_0.99.1                timechange_0.4.0           
-
-```{r}
+```{r session-info}
 sessionInfo()
 ```
