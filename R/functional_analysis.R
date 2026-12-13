@@ -638,6 +638,14 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   se_metadata["shared_kegg_svgs"] <- list(shared_kegg_svgs)
   S4Vectors::metadata(se) <- se_metadata
 
+  ######################
+  # RENDERING THE REPORT
+  ######################
+  
+  # Allows render the report from other RMarkdown file
+  old_opts <- options(knitr.duplicate.label = "allow")
+  on.exit(options(old_opts), add = TRUE)
+
   rmarkdown::render(tmp_template,
                     output_file = html_file,
                     params = list(se = se,
