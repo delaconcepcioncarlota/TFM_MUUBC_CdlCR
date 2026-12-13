@@ -3,9 +3,10 @@ title: "An introduction to PROA"
 author: "Carlota de la Concepción"
 package: PROA
 output:
-  BiocStyle::html_document:
+  rmarkdown::html_document:
+    theme: null
+    highlight: monochrome
     toc: true
-    toc_float: true
     number_sections: true
 vignette: >
   %\VignetteIndexEntry{An introduction to PROA}
@@ -13,14 +14,28 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
+```{=html}
+<style>
+body     { max-width: 850px; margin: 40px auto; padding: 0 20px; background: #FFFFFF; color: #000000;
+           font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.6; }
+h1.title { color: #12908E; }
+a        { color: #000000; text-decoration: underline; }
+table    { border-collapse: collapse; margin: 15px 0; width: 100%; }
+th, td   { border: 1px solid #BBBBBB; padding: 5px 10px; vertical-align: top; }
+th       { background: #EEEEEE; }
+pre      { background: #F5F5F5; border: 1px solid #DDDDDD; padding: 10px; overflow-x: auto; }
+code     { font-family: Consolas, monospace; font-size: 90%; }
+img      { max-width: 100%; height: auto; }
+</style>
+```
+
 ```{r setup, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", crop = NULL)
-# have_highcharter and prepare_vignette_highchart()
-source("highcharts-setup.R")
 
 # The analysis chunks only run if the example file is available
-spect_file <- "../Spectronaut_PLC_MTA_candidates_all.tsv"
+spect_file <- "../../Spectronaut_PLC_MTA_candidates_all.tsv"
 have_data  <- file.exists(spect_file)
+options(width = 100)
 ```
 
 # Introduction
@@ -31,7 +46,7 @@ PROA does not repeat the statistical test. The quality of the functional results
 
 This vignette follows one Spectronaut comparison through the complete workflow.
 
-![PROA workflow](./pics/PROA_workflow_vignette_large.png){#fig-PROA-workflow}
+![PROA workflow](../pics/PROA_workflow_vignette_large.png){#fig-PROA-workflow}
 
 | Stage | Function | Explained in |
 |:--|:--|:--|
@@ -54,7 +69,7 @@ download.file(url, dest, mode = "wb")
 unzip(dest, exdir = ".")
 
 install.packages("devtools")
-devtools::install("TFM_MUUBC_CdlCR-fixing_orthologs", dependencies = TRUE, upgrade = "never")
+devtools::install("TFM_MUUBC_CdlCR-fixing_orthologs", dependencies = TRUE, upgrade = FALSE)
 ```
 
 To confirm that the installation succeeded, load the package and check its version.
@@ -103,11 +118,13 @@ generic_raw <- loading_generic_DEPs("path/to/your_file.tsv",
 
 A NADIA analysis is loaded in the same way as a Spectronaut one. Only the file and the value of `data_type` in `processing_DEPs()` change.
 
-```{r loading-nadia, eval = FALSE}
-nadia_raw <- loading_nadia("../pattern_profiler_MTA.nadia",
+```{r loading-nadia, eval = have_data && file.exists("../../pattern_profiler_MTA.nadia")}
+nadia_raw <- loading_nadia("../../pattern_profiler_MTA.nadia",
                            logFC = 0.26, # as in https://doi.org/10.3390/cells15191720
                            adj.Pvalue = 0.05)
 nadia_DEPs <- processing_DEPs(nadia_raw, data_type = "NADIA")
+
+head(nadia_DEPs)
 ```
 
 The rest of this vignette uses the Spectronaut example.
@@ -119,14 +136,16 @@ The example is a Spectronaut candidates table, `Spectronaut_PLC_MTA_candidates_a
 The function `loading_spectronaut()` reads the table. Its arguments `logFC` and `adj.Pvalue` set the thresholds that define a differential protein. The log fold change threshold of 0.26 follows <https://doi.org/10.3390/cells15191720>.
 
 ```{r loading, eval = have_data}
-spect_raw <- loading_spectronaut("../Spectronaut_PLC_MTA_candidates_all.tsv",
+spect_raw <- loading_spectronaut(spect_file,
                                  logFC = 0.26, # as in https://doi.org/10.3390/cells15191720
                                  adj.Pvalue = 0.05)
+
+head(spect_raw)
 ```
 
 | Argument | Definition | Value used here |
 |:--|:--|:--|
-| First argument | Path to the Spectronaut table | `"../Spectronaut_PLC_MTA_candidates_all.tsv"` |
+| First argument | Path to the Spectronaut table | `"../../Spectronaut_PLC_MTA_candidates_all.tsv"` |
 | `logFC` | Minimum absolute log2 fold change of a DEP | `0.26` |
 | `adj.Pvalue` | Maximum adjusted p-value of a DEP | `0.05` |
 
@@ -152,6 +171,11 @@ The function `processing_DEPs()` takes the table returned by a loading function,
 
 ```{r processing, eval = have_data}
 spectronaut_DEPs <- processing_DEPs(spect_raw, data_type = "spectronaut")
+
+head(spectronaut_DEPs)
+
+# Up and down proteins in each comparison
+table(spectronaut_DEPs$Comparison, spectronaut_DEPs$Change)
 ```
 
 | Argument | Definition | Default |
@@ -227,6 +251,9 @@ gsea_spectronaut <- GSEA_analysis(data          = spectronaut_DEPs,
                                   specie        = "Homo sapiens",
                                   PvalCutOff    = 0.05,
                                   adjPvalMethod = "BH")
+
+# First terms of the KEGG result
+head(as.data.frame(gsea_spectronaut[[grep("^KEGG_", names(gsea_spectronaut))[1]]]))
 ```
 
 | Argument | Definition | ORA | GSEA |
@@ -290,6 +317,9 @@ The record of the analysis can be retrieved from the output.
 
 ```{r se-track, eval = have_data}
 se_track <- attr(funct_ora_spectronaut, "se_track")
+
+# Steps recorded during the analysis
+names(S4Vectors::metadata(se_track)$steps)
 ```
 
 ## Output
@@ -307,6 +337,12 @@ results/
 ```
 
 FIX ME (perdón): if the zip is not generated, a temporary file is saved in the location indicated in the R code. The problem lies in the zip generation and in permissions, and it is being worked on
+
+The files of the zip generated by this vignette are listed below.
+
+```{r zip-content, eval = have_data && file.exists("results/res_ora_spectronaut.zip")}
+unzip("results/res_ora_spectronaut.zip", list = TRUE)$Name
+```
 
 The report contains:
 
@@ -338,6 +374,7 @@ kegg_plots <- plot_all_enrichment(ora_spectronaut[[kegg_name]],
                                   plots   = c("dotplot", "barplot"),
                                   palette = c("#12908E", "#BFE6E2"))
 kegg_plots$dotplot
+kegg_plots$barplot
 ```
 
 | Argument | Definition | Default |
@@ -396,6 +433,15 @@ maps <- plot_all_enrichment(ora_spectronaut[[kegg_name]],
 
 # The updated se_track keeps the pathway tables and the record of this run
 se_track <- attr(maps, "se_track")
+
+svg_files <- list.files("results/kegg_maps", pattern = "[.]svg$", full.names = TRUE)
+basename(svg_files)
+```
+
+The first of the saved maps looks like this.
+
+```{r kegg-map-figure, echo = FALSE, out.width = "100%", eval = have_data && length(list.files("results/kegg_maps", pattern = "[.]svg$")) > 0}
+knitr::include_graphics(svg_files[1])
 ```
 
 A colour describes the change in abundance of a protein, not whether the pathway is active.
