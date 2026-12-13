@@ -15,6 +15,8 @@ params:
   ppi_svgs: NULL
   comparison: NULL
   kegg_svgs: NULL
+  kegg_plots: NULL
+  shared_kegg_plots: NULL
   n_terms: 10
   font: "Montserrat"
 ---
@@ -61,6 +63,16 @@ if (length(font) == 1 && nzchar(font)){
   cat("<style>body, h1, h2, h3, h4, h5, h6, button, input, select, textarea, .Reactable, .dataTables_wrapper {",
       " font-family: '", font, "', 'Segoe UI', Helvetica, Arial, sans-serif !important; }</style>\n", sep = "")
 }
+```
+
+```{r details-js, results='asis', echo=FALSE}
+# The tables are inside <details> that are closed. A DT table that is drawn while it is hidden has the columns badly sized,
+# so its columns are adjusted every time its <details> is opened (the event 'toggle' does not bubble: it is caught in the capture phase)
+cat("<script>document.addEventListener('toggle', function(e){",
+    " var d = e.target; if (!d || d.tagName !== 'DETAILS' || !d.open) return;",
+    " try { if (window.jQuery && jQuery.fn.dataTable) {",
+    "   jQuery(d).find('table.dataTable').each(function(){ jQuery(this).DataTable().columns.adjust(); }); } } catch(err) {}",
+    " }, true);</script>\n", sep = "")
 ```
 
 ```{r setup, include=FALSE}
@@ -187,13 +199,13 @@ box_go_sub   <- intersect(c("BP", "MF", "CC"), enr_index$ontology[enr_index$db =
 
 # Results with the svg of their most significant pathway (kegg_svgs: named vector annotation -> file,
 # built by functional_analysis())
-kegg_idx <- enr_index[enr_index$name %in% names(params$kegg_svgs), , drop = FALSE]
+kegg_idx <- enr_index[enr_index$name %in% union(names(params$kegg_svgs), names(params$kegg_plots)), , drop = FALSE]
 
 # Heading of level 'lvl'
 h <- function(txt, lvl) cat("\n\n", strrep("#", lvl), " ", txt, "\n\n", sep = "")
 
-# Collapsible block: the title is always shown and the content (expr) can be folded and unfolded
-fold <- function(title, expr, open = TRUE){
+# Collapsible block: the title is always shown and the content (expr) can be folded and unfolded.
+fold <- function(title, expr, open = FALSE){  # Closed by default -> the plots are opened with open = TRUE
   cat("\n\n<details", if (open) " open", "><summary><strong>", title, "</strong></summary>\n\n", sep = "")
   force(expr)
   cat("\n\n</details>\n\n")
@@ -204,44 +216,41 @@ small_img <- function(file, width = "60%"){
   cat("\n\n<img src='", knitr::image_uri(file), "' style='max-width:", width, ";'/>\n\n", sep = "")
 }
 
-# Prints the svg of the most significant pathway (or module) of each result of one db, embedded in the html
+# Map of a KEGG pathway or module. It is interactive (ggiraph, see PROA::pathway_interactive()): the gene name, the protein and the exact logFC
+# appear when the mouse is over a box. 'p' is the plot drawn by pathways_graphs() (params$kegg_plots / params$shared_kegg_plots).
+# If there is no plot, or ggiraph is not installed, the saved svg is shown
+show_kegg_map <- function(p = NULL, svg = NA_character_, width = "70%"){
+  widget <- if (!is.null(p)) suppressWarnings(PROA::pathway_interactive(p)) else NULL
+  if (!is.null(widget)){
+    print(htmltools::tagList(htmltools::div(style = "max-width:100%;", widget)))
+  } else if (!is.na(svg) && file.exists(svg)){
+    small_img(svg, width)
+  } else {
+    cat("<div class='alert alert-warning'>The map could not be drawn.</div>\n")
+  }
+}
+
+# Prints the map of the most significant pathway (or module) of each result of one db (interactive, or the svg embedded in the html)
 kegg_svg_block <- function(db){
   rows <- kegg_idx[kegg_idx$db == db, , drop = FALSE]
   h(paste("Most significant", if (db == "KEGG") "pathway" else "module"), 3)
 
   for (i in seq_len(nrow(rows))){
     nm  <- rows$name[i]
-    svg <- params$kegg_svgs[[nm]]
-    if (is.na(svg) || !file.exists(svg)) next
+    svg <- if (nm %in% names(params$kegg_svgs)) params$kegg_svgs[[nm]] else NA_character_
+    p   <- params$kegg_plots[[nm]]
+    if (is.null(p) && (is.na(svg) || !file.exists(svg))) next
 
-    # ID and description of the term, read from the result (the file is named after the ID)
-    id   <- sub("\\.[^.]+$", "", basename(svg))
+    # ID and description of the term (the plot and the file are named after the ID)
+    id   <- if (!is.null(attr(p, "pathway_id"))) attr(p, "pathway_id") else sub("\\.[^.]+$", "", basename(svg))
     res  <- as.data.frame(get_res(rows$analysis[i], nm))
-    desc <- res$Description[gsub("[^A-Za-z0-9_.-]", "_", res$ID) == id]
+    desc <- res$Description[gsub("[^A-Za-z0-9_.-]", "_", res$ID) == gsub("[^A-Za-z0-9_.-]", "_", id)]
     desc <- if (length(desc) > 0) paste0(" - ", desc[1]) else ""
 
-    fold(paste0(rows$comparison[i], ": ", id, desc), small_img(svg, "70%"))
+    fold(paste0(rows$comparison[i], ": ", id, desc), show_kegg_map(p, svg, "70%"), open = TRUE)
   }
 }
 
-# One data.frame with the terms of all the comparisons of one db and analysis, with a Comparison column
-# (the other columns are the ones of the result: ID, Description, GeneRatio, p.adjust...)
-results_df <- function(db, analysis){
-  rows <- enr_index[enr_index$db == db & enr_index$analysis == analysis, , drop = FALSE]
-  dfs  <- lapply(seq_len(nrow(rows)), function(i){
-    d <- as.data.frame(get_res(analysis, rows$name[i]))
-    if (nrow(d) == 0) return(NULL)
-    data.frame(Comparison = rows$comparison[i], d, check.names = FALSE,
-               stringsAsFactors = FALSE, row.names = NULL)
-  })
-  dfs <- dfs[!vapply(dfs, is.null, logical(1))]
-  if (length(dfs) == 0) return(NULL)
-
-  # ORA and GSEA have different columns, so every analysis has its own table; here only the missing
-  # columns between comparisons are filled with NA
-  cols <- unique(unlist(lapply(dfs, names)))
-  do.call(rbind, lapply(dfs, function(d){ d[setdiff(cols, names(d))] <- NA; d[, cols, drop = FALSE] }))
-}
 
 # Download button for the tables
 dl_env <- new.env()
@@ -261,25 +270,6 @@ rtable <- function(d, file = "table", ...){
 }
 # Same for the tables that already have an id (enrichment_reactable)
 with_download <- function(w, id, file) htmltools::tagList(dl_button(id, paste0(make.names(file), ".csv")), w)
-
-# Interactive table (reactable) with the report of one db, unfolded (it can be folded with the title)
-results_table <- function(db){
-  analyses <- unique(enr_index$analysis[enr_index$db == db])
-
-  for (a in analyses){
-    d <- results_df(db, a)
-    if (is.null(d)) next
-
-    digits <- intersect(c("pvalue", "p.adjust", "qvalue", "qvalues", "NES", "enrichmentScore"), names(d))
-    cols   <- stats::setNames(lapply(digits, function(x) reactable::colDef(format = reactable::colFormat(digits = 4))), digits)
-    long   <- intersect(c("geneID", "core_enrichment", "Description"), names(d))
-    cols   <- c(cols, stats::setNames(lapply(long, function(x) reactable::colDef(minWidth = 300)), long))
-
-    fold(paste0(db, " report", if (length(analyses) > 1) paste0(" (", a, ")")),
-         print(rtable(d, file = paste0(db, "_report_", a),
-                      filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE, columns = cols)))
-  }
-}
 
 # Interactive barplot with BP, MF and CC in the same chart (only for comparing with the three separate barplots)
 go_barplot_combined <- function(rr, a, n_terms, names_onto){
@@ -419,6 +409,11 @@ section <- function(db, title = TRUE){
       for (i in seq_len(nrow(rr))){
         h(rr$comparison[i], lvl_o)
         # enrichment_widget is not used due to with_download() is
+        # FIX ME: a result without enriched terms has no table (enrichment_reactable() stops): a note is shown instead
+        if (nrow(as.data.frame(get_res(a, rr$name[i]))) == 0){
+          cat("<div class='alert alert-info'>No enriched terms in this result.</div>\n")
+          next
+        }
         tid <- paste0("tbl_", make.names(rr$name[i]))
         fold("Table", print(with_download(
           PROA::enrichment_reactable(get_res(a, rr$name[i]), element_id = tid),
@@ -436,6 +431,9 @@ section <- function(db, title = TRUE){
 deps_widgets <- list(reactable::reactable(data.frame(x = 1)), DT::datatable(data.frame(x = 1), extensions = "Buttons", options = list(dom = "B", buttons = list("csv"))))
 if (requireNamespace("highcharter", quietly = TRUE)){
   deps_widgets <- c(deps_widgets, list(highcharter::highchart()))
+}
+if (requireNamespace("ggiraph", quietly = TRUE)){
+  deps_widgets <- c(deps_widgets, list(tryCatch(ggiraph::girafe(ggobj = ggplot2::ggplot()), error = function(e) NULL)))
 }
 htmltools::tagList(htmltools::div(style = "display:none;", do.call(htmltools::tagList, deps_widgets)))
 ```
@@ -532,7 +530,7 @@ if (is.null(volcano_fun) || !all(need %in% names(deps_df))){
                         })
   for (cmp in names(volcanoes)){
     fold(paste("Volcano plot:", cmp),
-         print(htmltools::tagList(htmltools::div(style = "max-width:760px;", volcanoes[[cmp]]))))
+         print(htmltools::tagList(htmltools::div(style = "max-width:760px;", volcanoes[[cmp]]))), open = TRUE)
   }
 }
 ```
@@ -562,7 +560,6 @@ section("GO", title = FALSE)
 
 ```{r kegg-section, results='asis', eval = "KEGG" %in% enr_index$db}
 section("KEGG")
-results_table("KEGG")
 ```
 
 ```{r kegg-svg, results='asis', eval = "KEGG" %in% kegg_idx$db}
@@ -574,7 +571,6 @@ kegg_svg_block("KEGG")
 
 ```{r mkegg-section, results='asis', eval = "MKEGG" %in% enr_index$db}
 section("MKEGG")
-results_table("MKEGG")
 ```
 
 ```{r mkegg-svg, results='asis', eval = "MKEGG" %in% kegg_idx$db}
@@ -610,7 +606,8 @@ for (a in unique(enr_index$analysis)){
     }
 
     res <- stats::setNames(lapply(rows$name, function(nm) get_res(a, nm)), rows$name)
-    v <- tryCatch(PROA::enrichment_venn(res, DEPs = deps_df, comparison = cmp),
+    # Interactive: each region shows up to 5 gene names (it needs ggiraph; without it the static plot is drawn)
+    v <- tryCatch(PROA::enrichment_venn(res, DEPs = deps_df, comparison = cmp, interactive = TRUE, max_items = 5),
                   error = function(e){
                     cat("<div class='alert alert-warning'>The Venn diagram could not be drawn: ",
                         htmltools::htmlEscape(conditionMessage(e)), "</div>\n", sep = "")
@@ -618,7 +615,15 @@ for (a in unique(enr_index$analysis)){
                   })
     if (is.null(v) || is.null(v$plot)) next
 
-    print(v$plot)
+    if (!is.null(v$interactive)){
+      print(htmltools::tagList(htmltools::div(style = "max-width:760px;", v$interactive)))
+    } else {
+      print(v$plot)
+    }
+    # Proteins in the enriched terms of each annotation (a 0 means that no protein of the data was found in its terms)
+    set_cols <- setdiff(names(v$proteins), c("ID", "Gene.Names", "n_sets"))
+    cat("<p>Proteins in enriched terms: ",
+        paste0(set_cols, " (<strong>", colSums(v$proteins[, set_cols, drop = FALSE]), "</strong>)", collapse = ", "), ".</p>\n", sep = "")
     cat("<p><strong>", length(v$shared), "</strong> proteins belong to enriched terms of all the annotations.</p>\n", sep = "")
     fold("Proteins of each annotation", print(rtable(v$proteins, file = paste0("venn_proteins_", a, "_", cmp),
                                                     filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE)),
@@ -660,35 +665,6 @@ for (nm in names(do_items)){
 }
 ```
 
-# Plot generation report
-
-```{r plot-report, results='asis'}
-# plot_report comes from plot_all_enrichment, one row per plot and annotation.
-# If it cannot be generated because of the nature of the data it will appear as not_applicable
-# If the fail is real, an error will appear or a missing_package message
-rep_df <- meta$plot_report
-
-if (is.null(rep_df) || nrow(rep_df) == 0){
-  cat("<div class='alert alert-warning'>No information about the plots is available.</div>\n")
-} else {
-  n_err <- sum(rep_df$status %in% c("error", "missing_package"))
-  n_na  <- sum(rep_df$status == "not_applicable")
-  n_ok  <- sum(rep_df$status == "ok")
-
-  cat("<div class='alert alert-", if (n_err > 0) "danger" else "info", "'>",
-      n_ok, " plots generated, ", n_na, " not applicable to these data and ", n_err, " failed.</div>\n", sep = "")
-
-  problems <- rep_df[rep_df$status != "ok", , drop = FALSE]
-  if (nrow(problems) > 0){
-    print(rtable(
-      problems, file = "plots_report", filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
-      columns = list(status = reactable::colDef(
-        style = function(v) list(color = if (v == "not_applicable") "#5F5E5A" else "#B2182B",
-                                 fontWeight = "bold")))))
-  }
-}
-```
-
 # Analysis of significant proteins not associated to enriched terms
 
 ```{r not-associated, results='asis'}
@@ -712,12 +688,12 @@ for (cmp in names(na_list)){
   }
   cols <- intersect(c("Protein.IDs", "Gene.Names", "ProteinDescriptions", "logFC", "adj.P.Val",
                       "Change", "Relevance"), names(d))
-  print(rtable(
+  fold(paste0("Proteins without enriched terms (", cmp, ")"), print(rtable(
     d[, cols, drop = FALSE], file = paste0("proteins_without_term_", cmp),
     filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
     columns = list(logFC = reactable::colDef(format = reactable::colFormat(digits = 3)),
                    adj.P.Val = reactable::colDef(format = reactable::colFormat(digits = 4)),
-                   Relevance = reactable::colDef(format = reactable::colFormat(digits = 3)))))
+                   Relevance = reactable::colDef(format = reactable::colFormat(digits = 3))))))
 }
 ```
 
@@ -773,7 +749,7 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
                     else r$HPP_portal_info$FE,
                stringsAsFactors = FALSE)
   }))
-  print(rtable(summ, file = paste0("PPIs_summary_", cmp), compact = TRUE))
+  fold(paste0("Summary of the proteins (", cmp, ")"), print(rtable(summ, file = paste0("PPIs_summary_", cmp), compact = TRUE)))
 
   n_without <- sum(!summ$PPIs)
   if (n_without > 0){
@@ -827,9 +803,9 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
         htmltools::tags$button(class = "btn btn-default btn-sm", type = "button",
                                onclick = sprintf("Reactable.setFilter('%s', 'In_data', undefined)", tbl_id),
                                "All the interactors"))
-      print(htmltools::tagList(buttons, dl_button(tbl_id, paste0(make.names(paste0("interactors_", nm)), ".csv")), w))
+      fold("Interactors", print(htmltools::tagList(buttons, dl_button(tbl_id, paste0(make.names(paste0("interactors_", nm)), ".csv")), w)))
 
-      # Network
+      # Network (a plot: visible)
       svg <- if (nm %in% names(ppi_svgs)) ppi_svgs[[nm]] else NA_character_
       if (!is.na(svg) && file.exists(svg)){
         small_img(svg, "70%")
@@ -849,12 +825,16 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
                                    "They are included in the same KEGG pathway or module:", htmltools::tags$ul(items))
         cat("\n\n", gsub("\n\\s*", "", as.character(box_kegg)), "\n\n", sep = "")
 
-        files <- meta$shared_kegg_svgs[[nm]]
-        if (length(files) == 0){
+        # The maps are interactive (params$shared_kegg_plots) or, if there is no plot, the saved svg
+        files    <- meta$shared_kegg_svgs[[nm]]
+        plots_sh <- params$shared_kegg_plots[[nm]]
+        ids_sh   <- union(names(plots_sh), names(files))
+        if (length(ids_sh) == 0){
           cat("<div class='alert alert-info'>The map could not be drawn (the proteins of the data have few direct interactions in it).</div>\n")
         }
-        for (id in names(files)){
-          if (file.exists(files[[id]])) small_img(files[[id]], "70%")
+        for (id in ids_sh){
+          svg_sh <- if (id %in% names(files)) files[[id]] else NA_character_
+          show_kegg_map(if (id %in% names(plots_sh)) plots_sh[[id]] else NULL, svg_sh, "70%")
         }
       }
     } else {
@@ -863,14 +843,12 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
 
     # HPP information (PE and FE)
     if (!is.null(r$HPP_portal_info)){
-      cat("\n\n**HPP Portal**\n\n")
-      print(rtable(r$HPP_portal_info, file = paste0("HPP_", nm), compact = TRUE))
+      fold("HPP Portal (PE and FE)", print(rtable(r$HPP_portal_info, file = paste0("HPP_", nm), compact = TRUE)))
     }
 
     # Most specific GO terms
     if (!is.null(r$GO_term) && nrow(r$GO_term) > 0){
-      cat("\n\n**Least general GO term of each subontology (BP, MF, CC)**\n\n")
-      tbl(r$GO_term, file = paste0("GO_terms_", nm))
+      fold("Least general GO term of each subontology (BP, MF, CC)", tbl(r$GO_term, file = paste0("GO_terms_", nm)))
     }
 
     # AlphaFun (only if the FE of the HPP Portal says the protein needs it)
@@ -879,7 +857,7 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
       if (identical(r$AlphaFun$status, "AlphaFun")){
         af <- do.call(rbind, lapply(c("BP", "MF"), function(o) r$AlphaFun[[o]]))
         if (!is.null(af)){
-          tbl(af, file = paste0("AlphaFun_", nm))
+          fold("AlphaFun table", tbl(af, file = paste0("AlphaFun_", nm)))
         } else {
           cat("<div class='alert alert-info'>The protein is not in the AlphaFun BP or MF tables.</div>\n")
         }
@@ -907,7 +885,7 @@ terms_all <- do.call(rbind, lapply(names(ppi), function(nm){
 if (is.null(terms_all) || nrow(terms_all) == 0){
   cat("None of the interactors belongs to an enriched term.\n")
 } else {
-  print(rtable(
+  fold("Interactors in enriched terms", print(rtable(
     terms_all, file = "interactors_enriched_terms", filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
     columns = list(Enriched_terms = reactable::colDef(
       minWidth = 300,
@@ -915,7 +893,7 @@ if (is.null(terms_all) || nrow(terms_all) == 0){
       cell = function(v){
         items <- trimws(strsplit(as.character(v), ";", fixed = TRUE)[[1]])
         htmltools::tags$ul(style = "margin: 0; padding-left: 18px;", lapply(items, htmltools::tags$li))
-      }))))
+      })))))
 }
 ```
 
@@ -931,6 +909,38 @@ steps_df <- data.frame(
   }, character(1))
 )
 # DT buttons (csv and excel) for the tracking table
-print(htmltools::tagList(DT::datatable(steps_df, rownames = FALSE, extensions = "Buttons",
-                                       options = list(dom = "Bfrtip", buttons = list("csv", "excel")))))
+fold("Steps recorded in se_track", print(htmltools::tagList(DT::datatable(steps_df, rownames = FALSE, extensions = "Buttons",
+                                       options = list(dom = "Bfrtip", buttons = list("csv", "excel"))))))
+```
+
+```{r plot-report, results='asis'}
+# At the end of the report and closed. plot_report comes from plot_all_enrichment, one row per plot and annotation.
+# If it cannot be generated because of the nature of the data it will appear as not_applicable
+# If the fail is real, an error will appear or a missing_package message
+cat("\n\n# Plot generation report\n\n")
+rep_df <- meta$plot_report
+
+if (is.null(rep_df) || nrow(rep_df) == 0){
+  cat("<div class='alert alert-warning'>No information about the plots is available.</div>\n")
+} else {
+  # The rows are numbered 1, 2, 3... (they had the name of the annotation plus a number)
+  rep_df <- as.data.frame(rep_df)
+  rownames(rep_df) <- NULL
+
+  n_err <- sum(rep_df$status %in% c("error", "missing_package"))
+  n_na  <- sum(rep_df$status == "not_applicable")
+  n_ok  <- sum(rep_df$status == "ok")
+  title <- paste0(n_ok, " plots generated, ", n_na, " not applicable to these data and ", n_err, " failed")
+
+  problems <- rep_df[rep_df$status != "ok", , drop = FALSE]
+  if (nrow(problems) > 0){
+    fold(title, print(rtable(
+      problems, file = "plots_report", filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
+      columns = list(status = reactable::colDef(
+        style = function(v) list(color = if (v == "not_applicable") "#5F5E5A" else "#B2182B",
+                                 fontWeight = "bold"))))), open = FALSE)
+  } else {
+    cat("<div class='alert alert-info'>", title, ".</div>\n", sep = "")
+  }
+}
 ```
