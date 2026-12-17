@@ -19,6 +19,13 @@
 #'  * `file_path` (path of the .rds file WITHOUT the extension).
 #'   By default the latest version is downloaded.
 #' 
+#' @param strain strain of the species, only for GO and for the species that have several (e.g. `"K12"` or `"Sakai"` for *Escherichia coli*, see 
+#'   [go_species()]). `NA` (default) if it has none. If it is not indicated and the species has several, GO is skipped, with a warning with the strains.
+#' @param ortholog_search how to search an ortholog if the species does not have annotation in all the databases asked (GO, KEGG and/or WP) at the same time (see
+#'   `update_available_species()`). `"sameSpecies"` (default) searches ONE species that has all of them, in the lowest level of the lineage
+#'   of the species of the data, and the analysis of all the annotations is made with it (if there are several candidates, the one that keeps more
+#'   proteins is chosen). `"closestSpecies"` (the closest species of each annotation) is not implemented yet. `NULL`: no ortholog is searched, 
+#'   the annotations that the species has are analysed and the other ones are skipped, with a warning. The search is saved in the step `finded_ortholog` of the se_track.
 #' @param ... other arguments passed to the enrichment functions.
 #'
 #' @return A list with the results (one per ontology, subontology and comparison, named `<ontology>_<subontology>_<comparison>`).
@@ -29,7 +36,8 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
                          specie, keyType_GO = "ENTREZID", keyType_KEGG = "uniprot",
                          PvalCutOff = 0.05, adjPvalMethod = "BH", qvalCutOff = 0.2, 
                          TERM2GENE = NULL, TERM2NAME = NULL,
-                         pc_options = list(save_pc_version = FALSE, fixed_pc_version = FALSE, file_path = NULL), ... ){
+                         pc_options = list(save_pc_version = FALSE, fixed_pc_version = FALSE, file_path = NULL), 
+                         ortholog_search = "sameSpecies", strain = NA, ... ){
   
   ######################
   # CHECKING PARAMETERS
@@ -42,6 +50,9 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   }
   
   ontology  <- .check_analysis_args(data, data_name, comparison, ontology, subontology, specie, TERM2GENE, TERM2NAME)
+  
+  # NULL, "sameSpecies" or "closestSpecies"
+  ortholog_search <- .check_ortholog_search(ortholog_search)
   
   # Getting SE associated object
   se_track <- .get_se(data, data_name)
@@ -62,9 +73,19 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   
   results <- list()
   
-  # The species and the ortholog are searched once for each annotation.
+  ###########
+  # ORTHOLOG
+  ###########
+  
+  # NULL if the species has annotation in GO, KEGG and WP at the same time or if no ortholog is searched.
+  # Otherwise, the same ortholog for all the annotations
+  orth <- .get_shared_ortholog(data, se_track, specie, ontology, keyType_GO, ortholog_search, TERM2GENE)
+  
+  # The table of the data with the genes of the ortholog is saved once in the steps of the se_track
+  se_track <- .add_ortholog_step(se_track, data, orth)
+  
+  # The species is searched once for each annotation
   sp_shared   <- list()
-  orth_shared <- list()
   
   # Annotations found for the species. If there is none, the analysis stops 
   n_annot     <- 0
@@ -77,12 +98,11 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
     
     db_group <- if (onto == "MKEGG") "KEGG" else onto
     sp_res   <- sp_shared[[db_group]]
-    orth     <- orth_shared[[db_group]]
     
     for (subont in subs){
       
       # Getting annotation for each annotation 
-      annot <- get_annotation(data, specie, onto, subont, keyType, TERM2GENE, TERM2NAME, pc_options = pc_options, orth = orth, sp_res = sp_res)
+      annot <- get_annotation(data, specie, onto, subont, keyType, TERM2GENE, TERM2NAME, pc_options = pc_options, orth = orth, sp_res = sp_res, strain = strain)
       
       # get_annotation() returns NULL, with a warning, if the species is not in this annotation.
       # That annotation is skipped
@@ -91,14 +111,8 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
       }
       n_annot <- n_annot + 1
       
-      # With an ortholog, the table of the data with the gene of the ortholog is saved once in the steps of the se_track
-      se_track <- .add_ortholog_step(se_track, data, annot)
-      sp_res   <- annot$sp_res
-      if (!is.null(annot$ortholog)){
-        orth <- list(result = annot$ortholog, pairs = annot$pairs)
-      }
-      sp_shared[[db_group]]   <- sp_res
-      orth_shared[[db_group]] <- orth
+      sp_res                <- annot$sp_res
+      sp_shared[[db_group]] <- sp_res
       
       # If there are more than one comparision to analyze
       for (comp in comparison){
@@ -119,10 +133,6 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
         
         # Each result is saved without the SE (the final list carries the se_track)
         attr(result, "se_track") <- NULL
-        
-        # FIX ME: the copy of the result saved in the se_track does not have it yet: put the same line
-        # in .run_ora() before .save_result() (as it is in .run_gsea()). I have not seen .run_ora()
-        result <- .set_result_keytype(result, annot)
         
         results[[paste(c(onto, if (!is.na(subont)) subont, comp), collapse = "_")]] <- result
         
