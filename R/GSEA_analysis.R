@@ -32,8 +32,10 @@
 #'  * `fixed_pc_version` (use the version saved in `file_path`) 
 #'  * `file_path` (path of the .rds file WITHOUT the extension).
 #'   By default the latest version is downloaded.
-#' @param ortholog_search how to search an ortholog if the species does not have annotation in GO, KEGG and WP at the same time (see
-#'   `update_available_species()`). `"sameSpecies"` (default) searches ONE species that has all of them, in the lowest level of the lineage
+#' @param strain strain of the species, only for GO and for the species that have several (e.g. `"K12"` or `"Sakai"` for *Escherichia coli*, see 
+#'   [go_species()]). `NA` (default) if it has none. If it is not indicated and the species has several, it stops with an error with the strains.
+#' @param ortholog_search how to search an ortholog if the species does not have annotation in all the databases asked (GO, KEGG and/or WP) at the same time (see
+#'   `get_available_species()`). `"sameSpecies"` (default) searches ONE species that has all of them, in the lowest level of the lineage
 #'   of the species of the data, and the analysis of all the annotations is made with it (if there are several candidates, the one that keeps more
 #'   proteins is chosen). `"closestSpecies"` (the closest species of each annotation) is not implemented yet. `NULL`: no ortholog is searched, 
 #'   the annotations that the species has are analysed and the other ones are skipped, with a warning. The search is saved in the step `finded_ortholog` of the se_track.
@@ -52,7 +54,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
                           ranking_method = "logFC", repeated_genes = "drop",
                           TERM2GENE = NULL, TERM2NAME = NULL, 
                           pc_options = list(save_pc_version = FALSE, fixed_pc_version = FALSE, file_path = NULL), 
-                          ortholog_search = "sameSpecies", ...){
+                          ortholog_search = "sameSpecies", strain = NA, ...){
   
   ######################
   # CHECKING PARAMETERS
@@ -139,7 +141,7 @@ GSEA_analysis <- function(data, comparison, ontology, subontology = c("BP", "MF"
     for (subont in subs){
       
       # The annotation does not depend on the comparison, it is obtained once (need_gson: GSEA works with the GSON object)
-      annot <- get_annotation(data, specie, onto, subont, keyType, TERM2GENE, TERM2NAME, need_gson = TRUE, pc_options = pc_options, orth = orth, sp_res = sp_res)
+      annot <- get_annotation(data, specie, onto, subont, keyType, TERM2GENE, TERM2NAME, need_gson = TRUE, pc_options = pc_options, orth = orth, sp_res = sp_res, strain = strain)
       
       # get_annotation() returns NULL, with a warning, if the species is not in this annotation.
       # That annotation is skipped

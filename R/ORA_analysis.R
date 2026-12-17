@@ -22,7 +22,7 @@
 #' @param strain strain of the species, only for GO and for the species that have several (e.g. `"K12"` or `"Sakai"` for *Escherichia coli*, see 
 #'   [go_species()]). `NA` (default) if it has none. If it is not indicated and the species has several, GO is skipped, with a warning with the strains.
 #' @param ortholog_search how to search an ortholog if the species does not have annotation in all the databases asked (GO, KEGG and/or WP) at the same time (see
-#'   `update_available_species()`). `"sameSpecies"` (default) searches ONE species that has all of them, in the lowest level of the lineage
+#'   `get_available_species()`). `"sameSpecies"` (default) searches ONE species that has all of them, in the lowest level of the lineage
 #'   of the species of the data, and the analysis of all the annotations is made with it (if there are several candidates, the one that keeps more
 #'   proteins is chosen). `"closestSpecies"` (the closest species of each annotation) is not implemented yet. `NULL`: no ortholog is searched, 
 #'   the annotations that the species has are analysed and the other ones are skipped, with a warning. The search is saved in the step `finded_ortholog` of the se_track.
