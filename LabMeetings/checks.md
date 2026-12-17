@@ -30,6 +30,122 @@ In go_species(species) :
   The specie was not found. If the species indicated has a strain, search the help to indicate it well.
 ```
 
+## Cheking that species shared between annotations and fixing different names for each ones
+
+```r
+#' Species shared by the annotations (for the sameSpecie option)
+#'
+#' Check 1: how many species of GO and WikiPathways are the same.
+#' Check 2: if the species shared by GO and WP have annotation in KEGG (and how many KEGG organism codes each one has,
+#'          because get_annotation() needs a unique one).
+#'
+#' LIBRARIES (the package is already loaded)
+library(orthogene)
+library(clusterProfiler)
+
+#' INTERNAL FUNCTIONS OF THE PACKAGE (they are not exported)
+pkg              <- "PROA"
+.go_orgdb_table  <- utils::getFromNamespace(".go_orgdb_table", pkg)
+.get_org_lists   <- utils::getFromNamespace(".get_org_lists", pkg)
+.get_KEGG_species <- utils::getFromNamespace(".get_KEGG_species", pkg)
+
+#################
+# SPECIES BY NAME
+#################
+
+# The names are not written in the same way in each database (GO: "Canis familiaris", WP and KEGG: "Canis lupus familiaris"),
+# so each one is also translated to its name in g:Profiler before comparing
+to_gprofiler <- function(x){
+  vapply(x, function (sp){
+    res <- tryCatch(suppressMessages(orthogene::map_species(species = sp, method = "gprofiler", verbose = FALSE)),
+                    error = function(e) NULL)
+    if (is.null(res) || length(res) == 0 || is.na(res[[1]])) NA_character_ else as.character(unname(res))[1]
+  }, character(1), USE.NAMES = FALSE)
+}
+
+# There are species that cant be resolved by map_species, they will be going to be added to synonyms manually. FIX ME never fixed. 
+synonyms <- c("Canis familiaris" = "Canis lupus familiaris")
+
+species_table <- function(x){
+  x <- unique(x[!is.na(x)])
+  used <- ifelse(x %in% names(synonyms), unname(synonyms[x]), x)
+  data.frame(species = x, gprofiler = to_gprofiler(used), stringsAsFactors = FALSE)
+}
+
+GO <- species_table(.go_orgdb_table()$species)
+WP <- species_table(clusterProfiler::get_wp_organisms())
+
+# Name used to compare
+# The one of g:Profiler and, if it is not known, the given one
+GO$key <- tolower(ifelse(is.na(GO$gprofiler), GO$species, GO$gprofiler))
+WP$key <- tolower(ifelse(is.na(WP$gprofiler), WP$species, WP$gprofiler))
+
+##################################
+# CHECK 1: GO AND WP SHARE SPECIES
+##################################
+
+shared    <- intersect(GO$key, WP$key)
+only_GO   <- setdiff(GO$key, WP$key)
+only_WP   <- setdiff(WP$key, GO$key)
+
+cat("Species in GO:", length(unique(GO$key)), "| in WP:", length(unique(WP$key)), "\n")
+cat("Shared:", length(shared), "(", round(100 * length(shared) / length(unique(WP$key)), 1), "% of WP,",
+    round(100 * length(shared) / length(unique(GO$key)), 1), "% of GO )\n")
+cat("Only in WP (not in GO):", paste(only_WP, collapse = ", "), "\n")
+cat("Only in GO (not in WP):", paste(only_GO, collapse = ", "), "\n")
+
+# Names that g:Profiler did not know are compared as they are written, so a synonym could be counted as different
+cat("Not known by g:Profiler -> GO:", paste(GO$species[is.na(GO$gprofiler)], collapse = ", "),
+    "| WP:", paste(WP$species[is.na(WP$gprofiler)], collapse = ", "), "\n")
+
+######################################
+# CHECK 2: THE SHARED ONES ARE IN KEGG
+######################################
+
+orgs_kegg <- .get_org_lists("https://rest.kegg.jp/list/genome")        # one call to KEGG
+kegg      <- .get_KEGG_species(orgs_kegg, length(orgs_kegg))
+
+# Binomial name (two first words), so strains of KEGG ("Escherichia coli K-12 MG1655") are found
+binomial <- function(x) tolower(sub("^([^ ]+ +[^ ]+).*", "\\1", trimws(x)))
+kegg$binomial <- binomial(kegg$species)
+
+# First the complete name is looked for ("Canis lupus familiaris" -> cfa, not also "Canis lupus dingo" -> clud).
+# Only if the complete name is not in KEGG, the binomial name is used (strains: "Escherichia coli K-12 MG1655")
+kegg$full <- tolower(trimws(kegg$species))
+
+kegg_check <- do.call(rbind, lapply(shared, function (sp){
+  # The name of g:Profiler and the names given in GO and WP for that species
+  names_sp <- unique(c(sp, tolower(GO$species[GO$key == sp]), tolower(WP$species[WP$key == sp])))
+  hits     <- kegg[kegg$full %in% names_sp, ]
+  how      <- "complete name"
+  if (nrow(hits) == 0){
+    hits <- kegg[kegg$binomial %in% binomial(names_sp), ]
+    how  <- "binomial name"
+  }
+  data.frame(species = sp,
+             n_kegg_codes = nrow(hits),
+             kegg_codes   = paste(hits$kegg_code, collapse = ", "),
+             found_with   = if (nrow(hits) > 0) how else NA_character_,
+             stringsAsFactors = FALSE)
+}))
+
+kegg_check$in_KEGG <- kegg_check$n_kegg_codes > 0
+kegg_check$unique_code <- kegg_check$n_kegg_codes == 1
+
+print(kegg_check, row.names = FALSE)
+
+cat("\nShared species:", nrow(kegg_check), "| in KEGG:", sum(kegg_check$in_KEGG),
+    "| with a unique KEGG code:", sum(kegg_check$unique_code), "\n")
+cat("Shared species NOT in KEGG:", paste(kegg_check$species[!kegg_check$in_KEGG], collapse = ", "), "\n")
+cat("Shared species with several KEGG codes:", paste(kegg_check$species[kegg_check$n_kegg_codes > 1], collapse = ", "), "\n")
+
+# Species available for all the annotations (GO, WP and KEGG)
+available_all <- kegg_check$species[kegg_check$in_KEGG]
+available_all # To see it 
+```
+
+
+
 ## Checking that protein orthologs are useful
 
 ```r
@@ -361,6 +477,16 @@ write.table(deps_entrez, file = "spectronaut_DEPs_EntrezID.tsv",
             sep = "\t", quote = FALSE, row.names = FALSE, na = "")
 
 ```
+
+## Differnt species
+
+### E.coli
+https://www.ebi.ac.uk/pride/archive/projects/PXD086419
+### A.thailiana
+https://www.ebi.ac.uk/pride/archive/projects/PXD058194 
+### S.cerevisiae
+
+### M.musculus
 
 # Implement clusters -> Comparing multiple gene lists
 
