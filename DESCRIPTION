@@ -50,7 +50,6 @@ Imports:
     scales,
     showtext,
     stats,
-    STRINGdb,
     SummarizedExperiment,
     svglite,
     sysfonts,
