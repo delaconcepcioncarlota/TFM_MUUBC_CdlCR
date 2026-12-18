@@ -3,19 +3,14 @@
 # Species that have annotation in the databases asked (GO, WP and KEGG) at the same time (available_all). They are the ones whose
 # annotation can be used for all the databases of an analysis, so they are the candidates of ortholog_search = "sameSpecies".
 
-# Nothing is kept between calls: what is downloaded (species of g:Profiler, of the databases, list of organisms of KEGG, lineages...) 
-# is passed from one function to the next as an argument (see the attribute "gprofiler_species" of .get_available_all()) and it is 
-# deleted when the analysis ends. There is no cache.
-
-
 #' Species that have annotation in the databases asked
 #'
-#' The species that have annotation in GO, WikiPathways and KEGG at the same time (or in the databases of `sources`). It needs internet 
+#' The species that have annotation in the databases of sources parameters (GO, WikiPathways and/or KEGG). It needs internet 
 #' (Bioconductor, WikiPathways, KEGG, g:Profiler and UniProt). Everything is downloaded in every call.
 #'
-#' @param sources databases that have to have the species: any of `"GO"`, `"KEGG"` and `"WP"`. All of them by default.
+#' @param sources databases that have to have the specie. Any of "GO", "KEGG" and "WP" (All of them by default).
 #'
-#' @return A data.frame with one row per species and the names and codes that each database uses (see `.get_available_all()`).
+#' @return A data.frame with one row per species and the names and codes that each database uses.
 #'
 #' @export
 get_available_species <- function(sources = c("GO", "KEGG", "WP")){
@@ -27,11 +22,10 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 }
 
 
-#' Species with annotation in the databases asked at the same time (internal)
+#' Species with annotation in the databases asked at the same time
 #'
-#' GO and WP have their own table of species (`.available_go()` and `.available_wp()`), obtained only when they 
-#' are asked. They are crossed by the name of the species in g:Profiler, so synonyms are the same species (e.g. *Canis familiaris* 
-#' in GO and *Canis lupus familiaris* in WP). KEGG is only checked for those species (`.available_kegg()`): the candidates
+#' GO and WP have their own table of species (.available_go() and .available_wp()). They are crossed by the name of the species in g:Profiler, 
+#' so synonyms are the same species (e.g. *Canis familiaris* in GO and *Canis lupus familiaris* in WP). KEGG is only checked for those species (.available_kegg()): the candidates
 #' have to have ONE organism code before they compete, otherwise the analysis would fail after the search. Only if KEGG is the only database asked, the
 #' species of g:Profiler are checked.
 #'
