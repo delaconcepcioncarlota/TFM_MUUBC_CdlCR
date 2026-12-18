@@ -61,6 +61,11 @@
   # SAVING
   ########
   
+  # The keytype is set before saving, so the copy of the result in the se_track has it too (NULL: no enrichment)
+  if (!is.null(res)){
+    res <- .set_result_keytype(res, annot)
+  }
+  
   # The subontology is part of the name of the result only for GO
   return(.save_result(se_track, res, annot, comp, annot$onto, 
                       specification = if (annot$onto == "GO") annot$subont))
@@ -99,15 +104,17 @@
   ort <- annot$ortholog
   
   res_name <- .res_names(method = method, annot = annotation, specification = specification, comparison = comp,
-                         ortholog = !is.null(ort), ortholog_sp = if (is.null(ort)) NULL else annot$organism)
+                         ortholog = !is.null(ort), ortholog_sp = if (is.null(ort)) NULL else ort$orth_candidate)
   
   # Name given, name used and whether the synonym of g:Profiler was needed
   sp_info <- annot$species_info
   
-  params <- list(species_input = sp_info$species_input,
+  params <- list(annotation_source = annot$source_info,
+                 species_input = sp_info$species_input,
                  species_used = sp_info$species,
                  species_name_changed = sp_info$name_changed,
-                 ortholog_sp = if (is.null(ort)) NULL else annot$organism, 
+                 ortholog_search = ort$ortholog_search,
+                 ortholog_sp = if (is.null(ort)) NULL else ort$orth_candidate, 
                  tax_level = ort$tax_level,
                  conserved = ort$conserved, 
                  loss_rate = ort$loss_rate)
@@ -132,30 +139,33 @@
 }
 
 
-#' Table of the data with the gene of the ortholog, saved as a step of the se_track (internal)
+#' Table of the data with the genes of the ortholog, saved as a step of the se_track (internal)
 #'
-#' Only if an ortholog was used. The table is saved once for each annotation, in the step `finded_ortholog_<annotation>`
-#' (e.g. `finded_ortholog_GO`), with all the columns of `data` (logFC, adj.P.Val...) and the new column `Ortholog.Gene.Names`
-#' (the gene of the ortholog of each protein, `NA` if it has none). The three subontologies of GO share the step.
+#' Only if an ortholog was used. The table is saved once, in the step `finded_ortholog`, for all the annotations (the ortholog is the
+#' same for all of them). It has all the columns of `data` (logFC, adj.P.Val...) and the new columns `Ortholog.Protein.IDs` (UniProt),
+#' `Ortholog.Gene.Names` and `Ortholog.EntrezID` (the ones of the ortholog of each protein, `NA` if it has none). The columns are only saved in the 
+#' metadata, because the functional analysis already returns its results for the genes of the ortholog.
 #'
 #' @param se_track the SummarizedExperiment object.
 #' @param data the table of the analysis (all the comparisons).
-#' @param annot annotation obtained with `get_annotation()`.
+#' @param orth what `find_shared_ortholog()` returns, or `NULL` if no ortholog was used.
 #' @return The SummarizedExperiment object, with the new step if an ortholog was used.
 #' @keywords internal
 #' @noRd
-.add_ortholog_step <- function(se_track, data, annot){
+.add_ortholog_step <- function(se_track, data, orth){
   
   ###############
   # CHECKING ARGS
   ###############
   
-  stopifnot(is.data.frame(data), "Protein.IDs" %in% names(data), is.list(annot))
+  stopifnot(is.data.frame(data), "Protein.IDs" %in% names(data), is.null(orth) || is.list(orth))
   
   # Only if an ortholog was used
-  if (is.null(annot$ortholog) || is.null(annot$pairs)){
+  if (is.null(orth)){
     return(se_track)
   }
+  
+  stopifnot(all(c("pairs", "orth_candidate", "ortholog_search") %in% names(orth)))
   
   ##########################
   # TABLE WITH THE ORTHOLOG
@@ -166,16 +176,19 @@
   # The attribute se_track is not copied inside the step
   attr(finded_ortholog, "se_track") <- NULL
   
-  # The same pairs that were used to build the identifiers of the annotation (one ortholog per protein)
-  finded_ortholog$Ortholog.Gene.Names <- annot$pairs$ortholog_gene[match(finded_ortholog$Protein.IDs, annot$pairs$input_gene)]
+  # The same pairs that were used to build the identifiers of the annotations (one ortholog per protein)
+  idx <- match(finded_ortholog$Protein.IDs, orth$pairs$input_gene)
+  finded_ortholog$Ortholog.Protein.IDs <- orth$pairs$ortholog_uniprot[idx]
+  finded_ortholog$Ortholog.Gene.Names  <- orth$pairs$ortholog_gene[idx]
+  finded_ortholog$Ortholog.EntrezID    <- orth$pairs$ortholog_entrez[idx]
   
   ############
   # SAVING STEP
   ############
   
-  step <- paste0("finded_ortholog_", annot$onto)
+  step <- "finded_ortholog"
   
-  # If the step is already there with the same table (the other subontologies of GO), nothing is done.
+  # If the step is already there with the same table (a second analysis of the same object), nothing is done.
   old <- metadata(se_track)$steps[[step]]
   if (!is.null(old) && identical(old$params$finded_ortholog, finded_ortholog)){
     return(se_track)
@@ -184,11 +197,17 @@
   from <- if ("DEPs" %in% SummarizedExperiment::assayNames(se_track)) "DEPs" else SummarizedExperiment::assayNames(se_track)[1]
   
   metadata(se_track) <- add_steps(se = se_track, step = step, from = from,
-                                  params = list(ortholog_sp = annot$organism,
-                                                tax_level = annot$ortholog$tax_level,
-                                                conserved = annot$ortholog$conserved,
-                                                loss_rate = annot$ortholog$loss_rate,
-                                                finded_ortholog = finded_ortholog))
+                                  params = list(ortholog_search    = orth$ortholog_search,
+                                                species_input      = orth$species_input,
+                                                input_annotation   = orth$input_annotation,
+                                                identifiers        = orth$id_cols,
+                                                ortholog_sp        = orth$orth_candidate,
+                                                tax_level          = orth$tax_level,
+                                                conserved          = orth$conserved,
+                                                loss_rate          = orth$loss_rate,
+                                                available_species  = orth$available_species,
+                                                versions           = orth$versions,
+                                                finded_ortholog    = finded_ortholog))
   
   return(se_track)
 }

@@ -6,6 +6,7 @@
 #'
 #' @param species scientific name of the species, e.g. `"Homo sapiens"`.
 #' @param onto annotations supported are `"GO"`, `"KEGG"`, `"MKEGG"`, `"WP"` and `"PC"`.
+#' @param strain strain of the species, only for GO and for the species that have several (see [go_species()]). `NA` (default) if it has none.
 #'
 #' @return `NULL` if the species is not in the annotation. Otherwise, what its lookup returns:
 #' 
@@ -25,13 +26,13 @@
 #' }
 #'
 #' @export
-species_in_db <- function(species, onto){
+species_in_db <- function(species, onto, strain = NA){
   
   stopifnot(is.character(species), length(species) == 1, !is.na(species),
             onto %in% c("GO", "KEGG", "MKEGG", "WP", "PC"))
   
   switch(onto,
-         GO    = go_species(species),
+         GO    = go_species(species, strain),
          KEGG  = ,
          MKEGG = kegg_species(species),
          WP    = wp_species(species),
@@ -47,6 +48,7 @@ species_in_db <- function(species, onto){
 #'
 #' @param species scientific name of the species.
 #' @param onto `"GO"`, `"KEGG"`, `"MKEGG"`, `"WP"` or `"PC"`.
+#' @param strain strain of the species, only for GO and for the species that have several (see [go_species()]). `NA` if it has none.
 #'
 #' @return A list with:
 #'
@@ -58,7 +60,7 @@ species_in_db <- function(species, onto){
 #'
 #' @keywords internal
 #' @noRd
-.resolve_species <- function(species, onto){
+.resolve_species <- function(species, onto, strain = NA){
   
   ###############
   # CHECKING ARGS
@@ -73,7 +75,7 @@ species_in_db <- function(species, onto){
   
   # The warning about several strains is shown again, it is not a "not found"
   warns <- character(0)
-  hit   <- withCallingHandlers(species_in_db(species, onto),
+  hit   <- withCallingHandlers(species_in_db(species, onto, strain),
                                warning = function (w){
                                  warns <<- c(warns, conditionMessage(w))
                                  invokeRestart("muffleWarning")
@@ -85,12 +87,13 @@ species_in_db <- function(species, onto){
                 species_mapped = NA_character_))
   }
   
+  # A species with several strains needs the argument strain: it is an error, not a species that is not in the annotation
   several_strains <- grep("several strains", warns, value = TRUE)
-  for (w in several_strains) warning(w, call. = FALSE)
-  
-  if (length(several_strains) == 0){
-    message("'", species, "' was not found in ", onto, " annotation with this name.")
+  if (length(several_strains) > 0){
+    stop(several_strains[1], call. = FALSE)
   }
+  
+  message("'", species, "' was not found in ", onto, " annotation with this name.")
   
   ###########################
   # SEARCHING THE SYNONYM
@@ -102,13 +105,18 @@ species_in_db <- function(species, onto){
     mapped <- tryCatch(suppressMessages(orthogene::map_species(species = species, method = "gprofiler", verbose = FALSE)),
                        error = function (e) NULL)
     mapped <- if (length(mapped) > 0) as.character(unname(mapped))[1] else NULL
+    
+    # map_species() gives the closest name, which can be another species (Escherichia coli -> Echinococcus oligarthrus): see .accept_mapped()
+    if (!is.null(mapped) && !is.na(mapped) && !.accept_mapped(species, mapped)){
+      mapped <- NULL
+    }
   }
   
   # Only if the name is a different one
   if (!is.null(mapped) && !is.na(mapped) && tolower(mapped) != tolower(species)){
     
     # Warnings of the second search are hidden, the messages of this function already say what happened
-    hit <- suppressWarnings(species_in_db(mapped, onto))
+    hit <- suppressWarnings(species_in_db(mapped, onto, strain))
     
     if (!is.null(hit)){
       message("'", species, "' was found in ", onto, " annotation as '", mapped, "' (its name in g:Profiler). ",
@@ -132,8 +140,9 @@ species_in_db <- function(species, onto){
 
 #' For Gene Ontology (GO) annotation 
 #' 
-#' Looks for the species in the table of the OrgDb packages that are supported for GO (availables in .go_orgdb_table()). 
-#' It does not need internet neither checks whether the package is installed.
+#' Looks for the species in the table of the OrgDb packages that are supported for GO (availables in .go_orgdb_table()) and that are 
+#' published in Bioconductor (`BiocManager::available()`, it is asked in every call; if Bioconductor can not be reached, the 
+#' whole table is used). It does not check whether the package is installed.
 #'
 #' @param species scientific name of the species.
 #' @param strain strain of the species, only for the ones that have several (e.g. `"K12"` or `"Sakai"` for *Escherichia coli*). 
@@ -164,9 +173,12 @@ go_species <- function(species, strain = NA){
   # LOOKUP TABLE
   ###############
   
-  orgdb_availables <- .go_orgdb_table()
+  # Table of the OrgDb packages that exist in Bioconductor (the complete table if Bioconductor can not be reached)
+  orgdb_availables <- .go_available_table()
   
-  species <- tolower(species)
+  # The name is written in the warnings as it was given
+  species_given <- species
+  species       <- tolower(species)
   
   ############
   # SEARCHING
@@ -188,7 +200,7 @@ go_species <- function(species, strain = NA){
   }
   
   if (nrow(hit) > 1){
-    warning("The species ", species, " has several strains (", 
+    warning("The species ", species_given, " has several strains (", 
             paste(hit$strain, collapse = ", "), "). ",
             "Indicate one with the argument strain; see the help of go_species.")
     rownames(hit) <- NULL
@@ -452,4 +464,62 @@ wp_species <- function(species){
                 "DK 1622", NA, NA, NA,
                 NA, NA, NA),
     stringsAsFactors = FALSE)
+}
+
+
+#' OrgDb packages published in Bioconductor
+#'
+#' Asks Bioconductor for the OrgDb packages (`BiocManager::available("^org\\.")`). Nothing is kept: it is asked in every call.
+#'
+#' @param warn if `TRUE`, the warnings are shown. They are asked only by `.available_go()`, which is called once in each analysis, so
+#'   they appear once and not in every call to Bioconductor.
+#' @return A character vector with the names of the packages. `NULL`, with a warning if `warn = TRUE`, if `BiocManager` is not installed 
+#'   or Bioconductor can not be reached.
+#' @keywords internal
+#' @noRd
+.bioc_orgdb_packages <- function(warn = FALSE){
+  
+  stopifnot(is.logical(warn), length(warn) == 1, !is.na(warn))
+  
+  if (!requireNamespace("BiocManager", quietly = TRUE)){
+    if (warn) warning("Package BiocManager is not installed, so the OrgDb packages of Bioconductor can not be checked. ",
+            "Install it with install.packages(\"BiocManager\")", call. = FALSE)
+    return(NULL)
+  }
+  
+  pkgs <- tryCatch(suppressMessages(BiocManager::available("^org\\.")),
+                   error = function (e) NULL)
+  
+  if (is.null(pkgs)){
+    if (warn) warning("Bioconductor could not be reached, so the OrgDb table of PROA is used without checking it", call. = FALSE)
+    return(NULL)
+  }
+  
+  # FIX ME: the OrgDb packages of Bioconductor that are not in .go_orgdb_table() are not used (their species can be added there)
+  extra <- setdiff(pkgs, .go_orgdb_table()$package)
+  if (warn && length(extra) > 0){
+    warning(length(extra), " OrgDb packages of Bioconductor are not in the table of PROA (.go_orgdb_table()), so they are not used: ",
+            paste(extra, collapse = ", "), call. = FALSE)
+  }
+  
+  return(pkgs)
+}
+
+
+#' Table of the OrgDb packages supported for GO that exist in Bioconductor
+#'
+#' @param warn passed to `.bioc_orgdb_packages()`.
+#' @return `.go_orgdb_table()` without the packages that Bioconductor does not publish. The whole table if Bioconductor can not be asked.
+#' @keywords internal
+#' @noRd
+.go_available_table <- function(warn = FALSE){
+  
+  tab  <- .go_orgdb_table()
+  pkgs <- .bioc_orgdb_packages(warn = warn)
+  
+  if (is.null(pkgs)){
+    return(tab)
+  }
+  
+  return(tab[tab$package %in% pkgs, , drop = FALSE])
 }
