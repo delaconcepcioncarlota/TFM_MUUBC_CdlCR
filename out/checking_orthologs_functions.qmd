@@ -1,0 +1,576 @@
+---
+title: "Checks for the ortholog search (sameSpecies)"
+author: "Carlota de la Concepción"
+date: today
+format:
+  html:
+    toc: true
+    toc-location: left-body
+    toc-depth: 3
+    number-sections: true
+    embed-resources: true
+    code-fold: true
+execute:
+  eval: false          # FIX ME: the outputs are the ones of the session of 2026-12-17, put eval: true to run them again
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+# FIX ME: change "PROA" for the name of the package (it is only used to reach internal functions)
+devtools::load_all(".")
+ns <- function(f) getFromNamespace(f, "PROA")
+```
+
+# Why these checks
+
+::: {.panel-tabset}
+
+## Castellano
+
+Estas comprobaciones salen del cambio en la búsqueda de ortólogos (`ortholog_search = "sameSpecies"`). Antes de seguir tocando código quería saber seis cosas: si los nombres de g:Profiler coinciden con los que usan GO, WP y KEGG, si g:Profiler conoce el sinónimo del perro, cuántos códigos tiene cada especie en KEGG, si UniProt sirve para saber si una especie es una bacteria, qué pasa con las especies que tienen varias cepas en GO y qué especies quedan disponibles según las bases que se pidan. Los resultados que aparecen son los reales de mi sesión.
+
+## English
+
+These checks come from the change in the ortholog search (`ortholog_search = "sameSpecies"`). Before touching more code I wanted to know six things: whether the names in g:Profiler match the ones used by GO, WP and KEGG, whether g:Profiler knows the synonym of the dog, how many codes each species has in KEGG, whether UniProt can tell if a species is a bacterium, what happens with the species that have several strains in GO, and which species stay available depending on the databases asked. The results shown are the real ones of my session.
+
+:::
+
+# Names in g:Profiler
+
+::: {.panel-tabset}
+
+## Castellano
+
+Comparé dos maneras de obtener el nombre de una especie en g:Profiler: buscarlo tal cual en la tabla de `orthogene::all_species()` (`own`) y preguntárselo a `orthogene::map_species()` (`map`). Solo salen seis especies con alguna diferencia o con `NA`. *Bos taurus* está exacta en la tabla, pero `map_species()` devuelve el híbrido *Bos indicus x Bos taurus*. *Plasmodium falciparum* solo existe como la cepa 3D7. *Canis familiaris*, *Myxococcus xanthus* y *Xenopus laevis* no las encuentra ninguna de las dos. El caso que más me preocupó es *Escherichia coli*: `map_species()` la cambia por *Echinococcus oligarthrus*, un parásito que no tiene nada que ver.
+
+## English
+
+I compared two ways of getting the name of a species in g:Profiler: looking it up as it is in the table of `orthogene::all_species()` (`own`) and asking `orthogene::map_species()` (`map`). Only six species show a difference or an `NA`. *Bos taurus* is exact in the table, but `map_species()` returns the hybrid *Bos indicus x Bos taurus*. *Plasmodium falciparum* only exists as the 3D7 strain. *Canis familiaris*, *Myxococcus xanthus* and *Xenopus laevis* are not found by either of them. The case that worried me most is *Escherichia coli*: `map_species()` changes it to *Echinococcus oligarthrus*, an unrelated parasite.
+
+:::
+
+```{r}
+#| label: names-gprofiler
+
+sp <- as.data.frame(orthogene::all_species(method = "gprofiler", verbose = FALSE))
+
+names_check <- unique(c(ns(".go_orgdb_table")()$species, clusterProfiler::get_wp_organisms()))
+
+own_lookup <- function(x){
+  i <- match(tolower(x), tolower(sp$scientific_name))
+  if (is.na(i)) i <- match(tolower(x), tolower(sp$display_name))
+  if (is.na(i)) NA_character_ else as.character(sp$scientific_name[i])
+}
+map_lookup <- function(x){
+  r <- tryCatch(suppressMessages(orthogene::map_species(x, method = "gprofiler", verbose = FALSE)), error = function(e) NULL)
+  if (length(r) == 0 || is.na(r[[1]])) NA_character_ else as.character(unname(r))[1]
+}
+
+x1 <- data.frame(name = names_check, stringsAsFactors = FALSE)
+x1$own  <- vapply(x1$name, own_lookup, character(1))
+x1$map  <- vapply(x1$name, map_lookup, character(1))
+x1$same <- tolower(x1$own) == tolower(x1$map)
+
+x1[is.na(x1$same) | !x1$same, ]
+```
+
+```
+                    name        own                       map  same
+3             Bos taurus Bos taurus  Bos indicus x Bos taurus FALSE
+5       Canis familiaris       <NA>                      <NA>    NA
+8       Escherichia coli       <NA>  Echinococcus oligarthrus    NA
+14    Myxococcus xanthus       <NA>                      <NA>    NA
+15 Plasmodium falciparum       <NA> Plasmodium falciparum 3D7    NA
+20        Xenopus laevis       <NA>                      <NA>    NA
+```
+
+::: {.panel-tabset}
+
+## Castellano
+
+Que `same` valga `NA` no quiere decir que coincidan, sino que no se puede comparar porque uno de los dos nombres no existe. Lo que decidí a partir de aquí: se busca primero en la tabla de g:Profiler y solo después se pregunta a `map_species()`, y el nombre que devuelve esta función se acepta únicamente si comparte género o epíteto con el nombre de entrada (*Plasmodium falciparum* → *Plasmodium falciparum 3D7*, *Magnaporthe oryzae* → *Pyricularia oryzae*). Con esa regla *E. coli* se queda en `NA`, que es lo correcto. Es una regla heurística: un sinónimo antiguo con otro género y otro epíteto no pasaría y habría que añadirlo a la tabla de sinónimos.
+
+## English
+
+An `NA` in `same` does not mean that the names match, but that they cannot be compared because one of them does not exist. What I decided from here: the name is looked up first in the g:Profiler table and only then `map_species()` is asked, and the name this function returns is accepted only if it shares the genus or the epithet with the input name (*Plasmodium falciparum* → *Plasmodium falciparum 3D7*, *Magnaporthe oryzae* → *Pyricularia oryzae*). With this rule *E. coli* stays as `NA`, which is right. It is a heuristic rule: an old synonym with a different genus and a different epithet would not pass and it would have to be added to the table of synonyms.
+
+:::
+
+# Synonym of the dog
+
+::: {.panel-tabset}
+
+## Castellano
+
+GO usa *Canis familiaris* y g:Profiler, *Canis lupus familiaris*. `map_species()` no resuelve el nombre antiguo, así que lo cambia una tabla interna de sinónimos antes de buscar. Comprobé las dos cosas: que el nombre nuevo existe en g:Profiler (entrada `clfamiliaris`, taxonomía 9615) y que `.to_gprofiler()` convierte el sinónimo. Las nueve especies de prueba dan lo esperado, también con *Magnaporthe oryzae*, que acaba en *Pyricularia oryzae*. Lo hice con el paquete cargado y también llamando a la función desde el paquete con `getFromNamespace()`, y en los dos casos el resultado es el mismo.
+
+## English
+
+GO uses *Canis familiaris* and g:Profiler uses *Canis lupus familiaris*. `map_species()` does not resolve the old name, so an internal table of synonyms changes it before the search. I checked both things: that the new name exists in g:Profiler (entry `clfamiliaris`, taxonomy 9615) and that `.to_gprofiler()` converts the synonym. The nine test species give what was expected, also *Magnaporthe oryzae*, which ends as *Pyricularia oryzae*. I did it with the package loaded and also calling the function from the package with `getFromNamespace()`, and the result is the same in both cases.
+
+:::
+
+```{r}
+#| label: synonym-dog
+
+sp <- .gprofiler_species()
+sp[tolower(sp$scientific_name) == "canis lupus familiaris", c("id", "scientific_name", "display_name", "taxonomy_id")]
+
+x <- c("Canis familiaris", "Canis lupus familiaris", "Bos taurus", "Plasmodium falciparum",
+       "Magnaporthe oryzae", "Escherichia coli", "Myxococcus xanthus", "Xenopus laevis", "Homo sapiens")
+data.frame(given = x, gprofiler = .to_gprofiler(x))
+
+getFromNamespace(".to_gprofiler", "PROA")(c("Canis familiaris", "Canis lupus familiaris"))
+```
+
+```
+              id        scientific_name display_name taxonomy_id
+158 clfamiliaris Canis lupus familiaris          Dog        9615
+
+                   given                 gprofiler
+1       Canis familiaris    Canis lupus familiaris
+2 Canis lupus familiaris    Canis lupus familiaris
+3             Bos taurus                Bos taurus
+4  Plasmodium falciparum Plasmodium falciparum 3D7
+5     Magnaporthe oryzae        Pyricularia oryzae
+6       Escherichia coli                      <NA>
+7     Myxococcus xanthus                      <NA>
+8         Xenopus laevis                      <NA>
+9           Homo sapiens              Homo sapiens
+
+[1] "Canis lupus familiaris" "Canis lupus familiaris"
+```
+
+# Organism codes in KEGG
+
+::: {.panel-tabset}
+
+## Castellano
+
+`get_annotation()` necesita un único código de KEGG por especie, y con ortólogos esto importa más: si elijo un candidato y luego KEGG le da dos códigos, el análisis falla cuando ya se ha hecho toda la búsqueda. Contando las especies de g:Profiler que aparecen en la lista de genomas de KEGG con su nombre completo, 283 tienen un código, 380 no tienen ninguno y solo una tiene dos: *Pteropus vampyrus*. Solo conté el nombre completo; los casos que se resuelven con el nombre binomial (cepas) no están en esta cuenta. Los dos conflictos que vimos antes (*Canis lupus familiaris* con `cfa` y `clud`, *Bos taurus* con `bta` y `biu`) venían de buscar solo por el binomial, no del nombre completo.
+
+## English
+
+`get_annotation()` needs a unique KEGG code per species, and with orthologs this matters more: if I choose a candidate and KEGG then gives it two codes, the analysis fails when the whole search is already done. Counting the species of g:Profiler that appear in the KEGG genome list with their complete name, 283 have one code, 380 have none and only one has two: *Pteropus vampyrus*. I only counted the complete name; the cases solved with the binomial name (strains) are not in this count. The two conflicts we saw before (*Canis lupus familiaris* with `cfa` and `clud`, *Bos taurus* with `bta` and `biu`) came from searching only by the binomial, not from the complete name.
+
+:::
+
+```{r}
+#| label: kegg-codes
+
+kegg <- ns(".get_KEGG_species")(ns(".get_org_lists")("https://rest.kegg.jp/list/genome"),
+                                length(ns(".get_org_lists")("https://rest.kegg.jp/list/genome")))
+gp_names <- unique(as.character(sp$scientific_name))
+n_full   <- vapply(gp_names, function(nm) sum(tolower(trimws(kegg$species)) == tolower(nm)), numeric(1))
+
+table(n_full)
+gp_names[n_full > 1]
+```
+
+```
+n_full
+  0   1   2
+380 283   1
+
+[1] "Pteropus vampyrus"
+```
+
+# Bacteria in UniProt
+
+::: {.panel-tabset}
+
+## Castellano
+
+Para saber si la especie del usuario es una bacteria uso el linaje de UniProt (`lineage_ids`) y busco el identificador taxonómico 2, que es el de Bacteria. El campo existe en mi versión de `UniProt.ws` con el nombre `Taxonomic.lineage..Ids.` y el formato es `"2 (domain)"`. Probé tres bacterias, una arquea y tres eucariotas. Las bacterias dan `TRUE` y el resto `FALSE`; la arquea (*Methanocaldococcus jannaschii*) cuelga del taxón 2157, así que no se confunde con una bacteria.
+
+## English
+
+To know if the species of the user is a bacterium I use the lineage of UniProt (`lineage_ids`) and look for taxonomy ID 2, which is Bacteria. The field exists in my version of `UniProt.ws` with the name `Taxonomic.lineage..Ids.` and the format is `"2 (domain)"`. I tried three bacteria, one archaeon and three eukaryotes. The bacteria give `TRUE` and the rest `FALSE`; the archaeon (*Methanocaldococcus jannaschii*) belongs to taxon 2157, so it is not mistaken for a bacterium.
+
+:::
+
+```{r}
+#| label: bacteria-uniprot
+
+options(progress_enabled = FALSE)
+
+is_bact <- function(sp_name){
+  lin <- tryCatch(UniProt.ws::queryUniProt(query = paste0('organism_name:"', sp_name, '"'),
+                                           fields = c("accession", "organism_id", "lineage_ids"), n = 1),
+                  error = function(e) NULL)
+  if (is.null(lin) || nrow(lin) == 0) return(data.frame(species = sp_name, rows = 0, col = NA, bacteria = NA, first_ids = NA))
+  col <- "Taxonomic.lineage..Ids."
+  ids <- sub(" \\(.*", "", strsplit(lin[[col]], ",\\s*")[[1]])
+  data.frame(species = sp_name, rows = nrow(lin), col = col %in% names(lin),
+             bacteria = "2" %in% ids, first_ids = paste(head(strsplit(lin[[col]], ",\\s*")[[1]], 3), collapse = " | "))
+}
+
+do.call(rbind, lapply(c("Escherichia coli", "Bacillus subtilis", "Myxococcus xanthus",
+                        "Methanocaldococcus jannaschii",
+                        "Homo sapiens", "Canis lupus familiaris", "Saccharomyces cerevisiae"), is_bact))
+```
+
+```
+                        species rows  col bacteria                                            first_ids
+1              Escherichia coli    1 TRUE     TRUE    131567 (no rank) | 2 (domain) | 3379134 (kingdom)
+2             Bacillus subtilis    1 TRUE     TRUE    131567 (no rank) | 2 (domain) | 1783272 (kingdom)
+3            Myxococcus xanthus    1 TRUE     TRUE    131567 (no rank) | 2 (domain) | 3379134 (kingdom)
+4 Methanocaldococcus jannaschii    1 TRUE    FALSE 131567 (no rank) | 2157 (domain) | 3366610 (kingdom)
+5                  Homo sapiens    1 TRUE    FALSE     131567 (no rank) | 2759 (domain) | 33154 (clade)
+6        Canis lupus familiaris    1 TRUE    FALSE     131567 (no rank) | 2759 (domain) | 33154 (clade)
+7      Saccharomyces cerevisiae    1 TRUE    FALSE     131567 (no rank) | 2759 (domain) | 33154 (clade)
+```
+
+# Species with several strains
+
+::: {.panel-tabset}
+
+## Castellano
+
+En la tabla de OrgDb solo *Escherichia coli* tiene dos cepas (K12 y Sakai). Sin indicar la cepa, `go_species()` avisa con las cepas disponibles y devuelve `NULL`; con la cepa devuelve el paquete correcto. Dentro del análisis, que falte la cepa no debe interpretarse como "la especie no está en GO", así que `.resolve_species()` ahora para con ese mismo mensaje. `go_species()` por sí sola sigue avisando, porque también se usa suelta. El aviso salía con el nombre en minúsculas y ya se escribe como lo da el usuario.
+
+## English
+
+In the OrgDb table only *Escherichia coli* has two strains (K12 and Sakai). Without the strain, `go_species()` warns with the strains available and returns `NULL`; with the strain it returns the right package. Inside the analysis, a missing strain must not be read as "the species is not in GO", so `.resolve_species()` now stops with that same message. `go_species()` alone still warns, because it is also used by itself. The warning showed the name in lower case and it is now written as the user gave it.
+
+:::
+
+```{r}
+#| label: strains
+
+res_no_strain <- withCallingHandlers(ns(".resolve_species")("Escherichia coli", "GO"),
+                                     warning = function(w){ message("WARNING: ", conditionMessage(w)); invokeRestart("muffleWarning") })
+is.null(res_no_strain$hit)
+
+go_species("Escherichia coli", strain = "K12")
+go_species("Escherichia coli", strain = "Sakai")
+```
+
+```
+WARNING: The species escherichia coli has several strains (K12, Sakai). Indicate one with the argument strain; see the help of go_species.
+[1] TRUE
+[1] "org.EcK12.eg.db"
+[1] "org.EcSakai.eg.db"
+```
+
+# Species available by databases
+
+::: {.panel-tabset}
+
+## Castellano
+
+Probé la tabla de especies disponibles con tres combinaciones: GO y WP, GO, WP y KEGG, y solo KEGG. Con GO y WP salen 14 especies, y el perro aparece como una sola fila aunque GO lo llame *Canis familiaris* y WP también; el cruce funciona a través del nombre de g:Profiler. Al añadir KEGG se queda en 13, y las que faltan se avisan: *Pteropus vampyrus* y *Trypanosoma brucei* tienen dos códigos. Con solo KEGG la tabla pasa de 280 filas. Hay un detalle que no cuadra: *Saccharomyces cerevisiae* está en la primera tabla y desaparece en la segunda sin ningún aviso. Además, los avisos de *Pteropus* y *Trypanosoma* no deberían salir en la segunda llamada, porque ninguna de las dos está en GO ni en WP. Creo que esta salida es de la versión anterior de la función (la que cruzaba KEGG con todas las especies de g:Profiler), así que hay que repetirla con la última.
+
+## English
+
+I tried the table of available species with three combinations: GO and WP, GO, WP and KEGG, and KEGG alone. With GO and WP there are 14 species, and the dog appears as a single row even though GO calls it *Canis familiaris* and WP does too; the match works through the g:Profiler name. When KEGG is added it goes down to 13, and the ones left out are warned about: *Pteropus vampyrus* and *Trypanosoma brucei* have two codes. With KEGG alone the table has more than 280 rows. One detail does not fit: *Saccharomyces cerevisiae* is in the first table and disappears in the second one without any warning. Also, the warnings for *Pteropus* and *Trypanosoma* should not appear in the second call, because neither of them is in GO or WP. I think this output comes from the previous version of the function (the one that crossed KEGG with all the species of g:Profiler), so it has to be repeated with the latest one.
+
+:::
+
+```{r}
+#| label: available-species
+
+# Only the first rows are shown
+head(.get_available_all(c("GO", "WP")), 5)
+head(.get_available_all(c("GO", "WP", "KEGG")), 5)
+head(.get_available_all("KEGG"), 5)
+```
+
+```
+                    key               gprofiler                    name                 go_name     go_package go_strains                 wp_name
+1     anopheles gambiae       Anopheles gambiae       Anopheles gambiae       Anopheles gambiae   org.Ag.eg.db                  Anopheles gambiae
+2  arabidopsis thaliana    Arabidopsis thaliana    Arabidopsis thaliana    Arabidopsis thaliana org.At.tair.db               Arabidopsis thaliana
+3            bos taurus              Bos taurus              Bos taurus              Bos taurus   org.Bt.eg.db                         Bos taurus
+4  caenorhabditis elegans  Caenorhabditis elegans  Caenorhabditis elegans  Caenorhabditis elegans   org.Ce.eg.db             Caenorhabditis elegans
+5  canis lupus familiaris  Canis lupus familiaris  Canis lupus familiaris        Canis familiaris   org.Cf.eg.db                    Canis familiaris
+
+                    key               gprofiler                    name                 go_name     go_package go_strains               kegg_name kegg_code                 wp_name
+1     anopheles gambiae       Anopheles gambiae       Anopheles gambiae       Anopheles gambiae   org.Ag.eg.db                  Anopheles gambiae       aga       Anopheles gambiae
+2  arabidopsis thaliana    Arabidopsis thaliana    Arabidopsis thaliana    Arabidopsis thaliana org.At.tair.db               Arabidopsis thaliana       ath    Arabidopsis thaliana
+3            bos taurus              Bos taurus              Bos taurus              Bos taurus   org.Bt.eg.db                         Bos taurus       bta              Bos taurus
+4  caenorhabditis elegans  Caenorhabditis elegans  Caenorhabditis elegans  Caenorhabditis elegans   org.Ce.eg.db             Caenorhabditis elegans       cel  Caenorhabditis elegans
+5  canis lupus familiaris  Canis lupus familiaris  Canis lupus familiaris        Canis familiaris   org.Cf.eg.db             Canis lupus familiaris       cfa        Canis familiaris
+Warning: These species have several organism codes in KEGG, so they are not used as ortholog: Pteropus vampyrus (2 codes), Trypanosoma brucei (2 codes)
+
+                  key              gprofiler                   name              kegg_name kegg_code
+1 acyrthosiphon pisum Acyrthosiphon pisum    Acyrthosiphon pisum    Acyrthosiphon pisum       api
+2       aedes aegypti          Aedes aegypti          Aedes aegypti          Aedes aegypti       aag
+3    aedes albopictus       Aedes albopictus       Aedes albopictus       Aedes albopictus      aalb
+4 ailuropoda melanoleuca Ailuropoda melanoleuca Ailuropoda melanoleuca Ailuropoda melanoleuca       aml
+5   amborella trichopoda   Amborella trichopoda   Amborella trichopoda   Amborella trichopoda       atr
+```
+
+# How this changes the search
+
+::: {.panel-tabset}
+
+## Castellano
+
+El flujo queda así. Primero se comprueba, solo con las bases pedidas, si la especie tiene anotación en todas a la vez; si la tiene, no se busca nada y cada base usa la especie tal cual. Si no la tiene, se mira si es una bacteria con el linaje de UniProt: en ese caso tampoco se busca ortólogo y se usan sus anotaciones propias (hoy solo *E. coli*, con el argumento `strain`). Para el resto se buscan candidatos en el nivel más bajo del linaje que tenga alguno, y solo entran los que g:Profiler conoce y que tienen un único código de KEGG. De ellos se elige el que conserva más proteínas.
+
+Esto trae tres consecuencias que conviene tener presentes. La primera, que una especie que g:Profiler no conoce no puede ser origen ni destino de la búsqueda con `orthogene`: *Myxococcus xanthus* es bacteria y entra por la regla anterior, pero *Xenopus laevis* tiene GO y no está en g:Profiler (solo *X. tropicalis*), así que si sus datos no tienen anotación completa la búsqueda se detiene con un error. La segunda, que los nombres de `map_species()` ya no se aceptan sin filtro. La tercera, que *Pteropus vampyrus* queda fuera de los candidatos por tener dos códigos en KEGG.
+
+## English
+
+The flow is now as follows. First it is checked, only with the databases asked, whether the species has annotation in all of them at once; if it has, nothing is searched and each database uses the species as it is. If it has not, it is checked whether it is a bacterium with the UniProt lineage: in that case no ortholog is searched either and its own annotations are used (today only *E. coli*, with the argument `strain`). For the rest, candidates are searched in the lowest level of the lineage that has any, and only the ones that g:Profiler knows and that have a single KEGG code can enter. Among them, the one that keeps more proteins is chosen.
+
+This has three consequences worth keeping in mind. First, a species that g:Profiler does not know cannot be the source or the target of the search with `orthogene`: *Myxococcus xanthus* is a bacterium and goes through the previous rule, but *Xenopus laevis* has GO and is not in g:Profiler (only *X. tropicalis*), so if its data has no complete annotation the search stops with an error. Second, the names from `map_species()` are no longer accepted without a filter. Third, *Pteropus vampyrus* is out of the candidates because it has two codes in KEGG.
+
+:::
+
+| Check | What I saw | What changed in the code |
+|:--|:--|:--|
+| Names in g:Profiler | `map_species()` gives *Echinococcus oligarthrus* for *E. coli* and a hybrid for *Bos taurus* | Table first, `map_species()` second, with the filter of genus or epithet |
+| Synonym of the dog | `clfamiliaris` exists; the table of synonyms converts *Canis familiaris* | Internal function `.species_synonyms()` |
+| KEGG codes | 283 species with one code, 380 with none, 1 with two | Only candidates with exactly one code; KEGG is checked only for the species of GO and WP |
+| Bacteria | Taxon 2 separates bacteria from archaea and eukaryotes | `.is_bacteria()`: no ortholog search for bacteria |
+| Strains | Without strain `go_species()` returns `NULL` | Error in `.resolve_species()` if the strain is missing |
+
+# What each function returns
+
+::: {.panel-tabset}
+
+## Castellano
+
+Hasta aquí he comprobado hechos sueltos (nombres, códigos, cepas), pero no lo que devuelve cada función de la búsqueda. Lo hago de dos maneras. La primera es ir llamando a las funciones una a una, en el orden del flujo, y mirar su resultado con una función auxiliar (`show()`). Sirve para entender qué entra y qué sale en cada paso. La segunda es dejar que una llamada normal a `ORA_analysis()` se registre sola: con `trace()` se engancha un registro a las funciones relevantes y al terminar queda una tabla con el orden de las llamadas, lo que tardó cada una, la clase y el tamaño de lo que devolvió. De paso cuenta cuántas veces se descarga algo (por ejemplo `.gprofiler_species()` o `.bioc_orgdb_packages()`), que es lo que quiero vigilar ahora que no hay caché.
+
+## English
+
+So far I have checked separate facts (names, codes, strains), but not what each function of the search returns. I do it in two ways. The first is calling the functions one by one, in the order of the flow, and looking at their result with a helper (`show()`). It shows what goes in and what comes out at each step. The second is letting a normal call to `ORA_analysis()` record itself: with `trace()` a log is attached to the relevant functions and, when it ends, a table is left with the order of the calls, the time each took, and the class and size of what it returned. It also counts how many times something is downloaded (for example `.gprofiler_species()` or `.bioc_orgdb_packages()`), which is what I want to watch now that there is no cache.
+
+:::
+
+## Step by step
+
+::: {.panel-tabset}
+
+## Castellano
+
+Cada bloque llama a una función con los mismos argumentos con los que la llama el flujo. `available` y `orth` se guardan porque los usan los pasos siguientes. El último paso es `get_annotation()` con el ortólogo, que es donde se ve qué anotación y qué versiones acaban en el análisis.
+
+## English
+
+Each block calls a function with the same arguments the flow uses. `available` and `orth` are kept because the next steps use them. The last step is `get_annotation()` with the ortholog, where it can be seen which annotation and which versions end up in the analysis.
+
+:::
+
+```{r}
+#| label: show-helper
+
+# Short description of any object: class, size and the first rows or the structure
+show <- function(x, n = 5){
+  cat("class:", paste(class(x), collapse = "/"), "| size:",
+      if (!is.null(dim(x))) paste(dim(x), collapse = " x ") else length(x), "\n")
+  if (is.data.frame(x)) print(utils::head(x, n)) else utils::str(x, max.level = 1, vec.len = 4)
+  invisible(x)
+}
+```
+
+```{r}
+#| label: step-by-step
+
+# FIX ME: data and species of the check (the data must be of this species)
+data     <- spectronaut_DEPs
+specie   <- "Canis lupus familiaris"
+ontology <- c("GO", "KEGG", "WP")
+keyType_GO <- "ENTREZID"
+
+se_track <- ns(".get_se")(data, "data")
+
+# 1. ortholog_search
+show(ns(".check_ortholog_search")("sameSpecies"))
+
+# 2. Databases asked and columns of the data that they need
+sources <- ns(".annotation_sources")(ontology);                show(sources)
+id_cols <- ns(".annotation_id_cols")(ontology, keyType_GO);    show(id_cols)
+input_col <- ns(".input_annotation_col")(se_track);            show(input_col)
+
+# 3. Species with annotation in all the databases asked (and the table of g:Profiler that it carries)
+available <- ns(".get_available_all")(sources);                show(available)
+show(attr(available, "gprofiler_species"))
+
+# 4. Is the species there? Is it a bacterium?
+show(ns(".species_in_available")(specie, available))
+show(ns(".is_bacteria")(specie))
+
+# 5. Name in g:Profiler and lineage in UniProt
+gp         <- ns(".available_gp")(available)
+species_gp <- ns(".to_gprofiler")(specie, gp);                 show(species_gp)
+lineage    <- UniProt.ws::queryUniProt(query = paste0('organism_name:"', species_gp, '"'),
+                                       fields = c("accession", "organism_id", "lineage_ids"), n = 1)
+rings      <- ns(".get_rings")(lineage);                       show(rings)
+
+# 6. Candidates in the lowest level of the lineage (the same filter as find_shared_ortholog())
+candidates <- available[!is.na(available$gprofiler) &
+                          !(tolower(available$name) %in% tolower(c(specie, species_gp))), ]
+closest    <- ns(".closest_available")(rings, candidates)
+show(closest$level);  show(closest$candidates)
+
+# 7. Orthologs of one candidate with one identifier column
+input_names <- ns(".input_species_names")(specie, species_gp, gp);   show(input_names)
+ids         <- unique(unlist(strsplit(as.character(data[[input_col]]), ";", fixed = TRUE)))
+conv        <- ns(".convert_ids")(ids, input_names, closest$candidates$gprofiler[1])
+show(conv$df);  show(conv$error)
+
+# 8. The complete search
+orth <- ns("find_shared_ortholog")(data, specie, id_cols = id_cols, input_col = input_col,
+                                   ortholog_search = "sameSpecies", available = available)
+show(orth)
+show(orth$conserved)
+show(orth$tax_level)
+show(orth$pairs)
+show(orth$versions)
+
+# 9. What is saved in the se_track
+se_orth <- ns(".add_ortholog_step")(se_track, data, orth)
+# FIX ME: check the names of the steps and results in this object
+utils::str(S4Vectors::metadata(se_orth), max.level = 2)
+
+# 10. Annotation of the ortholog for one database
+annot <- get_annotation(data, specie, "GO", "BP", keyType_GO, NULL, NULL, orth = orth)
+show(annot)
+show(annot$id_map)
+show(annot$source_info)
+```
+
+## Automatic trace
+
+::: {.panel-tabset}
+
+## Castellano
+
+Aquí no llamo a las funciones yo: lanzo `ORA_analysis()` y el registro apunta lo que pasa. `start_trace()` engancha el registro con `trace()` (el paquete no se modifica y `stop_trace()` lo deshace), `trace_summary()` da la tabla de llamadas y `trace_value()` devuelve lo que devolvió una llamada concreta para mirarlo con `show()`. Si el análisis falla, el `finally` quita igualmente el registro, y el error queda en `res` para revisarlo. Una función que falla aparece con valor `NULL`. Las llamadas aparecen ordenadas por el momento en que empezaron, así que una función llamada por otra sale justo después de ella.
+
+## English
+
+Here I do not call the functions myself: I run `ORA_analysis()` and the log notes what happens. `start_trace()` attaches the log with `trace()` (the package is not modified and `stop_trace()` undoes it), `trace_summary()` gives the table of calls and `trace_value()` returns what a given call returned, to look at it with `show()`. If the analysis fails, the `finally` removes the log anyway, and the error stays in `res` to be checked. A function that fails appears with value `NULL`. The calls are ordered by the moment they started, so a function called by another one comes right after it.
+
+:::
+
+```{r}
+#| label: trace-helpers
+
+trace_env <- new.env()
+trace_env$log <- list()
+trace_env$n   <- 0
+
+# Functions of the ortholog search and the ones that download something (to count the downloads)
+trace_funs <- c(".get_shared_ortholog", ".annotation_sources", ".get_available_all",
+                ".available_go", ".available_wp", ".available_kegg",
+                ".gprofiler_species", ".bioc_orgdb_packages", ".get_org_lists",
+                ".species_in_available", ".is_bacteria", "find_shared_ortholog",
+                ".closest_available", ".get_candidate_rings", ".convert_ids",
+                ".add_ortholog_step", "get_annotation")
+
+start_trace <- function(funs = trace_funs){
+  trace_env$log <- list()
+  trace_env$n   <- 0
+  for (f in funs){
+    trace(what = f, where = asNamespace("PROA"), print = FALSE,
+          tracer = quote({
+            trace_env$n <- trace_env$n + 1
+            .proa_id    <- trace_env$n
+            .proa_t0    <- Sys.time()
+          }),
+          exit = bquote({
+            trace_env$log[[length(trace_env$log) + 1]] <- list(
+              id      = .proa_id,
+              fun     = .(f),
+              call    = deparse(sys.call())[1],
+              seconds = round(as.numeric(difftime(Sys.time(), .proa_t0, units = "secs")), 2),
+              value   = returnValue())
+          }))
+  }
+  invisible(NULL)
+}
+
+stop_trace <- function(funs = trace_funs){
+  for (f in funs){
+    untrace(f, where = asNamespace("PROA"))
+  }
+  invisible(NULL)
+}
+
+# One row per call, in the order they started
+trace_summary <- function(){
+  rows <- lapply(trace_env$log, function (x){
+    data.frame(id = x$id, fun = x$fun, seconds = x$seconds, class = class(x$value)[1],
+               size = if (!is.null(dim(x$value))) paste(dim(x$value), collapse = " x ") else as.character(length(x$value)),
+               stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  out[order(out$id), ]
+}
+
+# What the n-th call of a function returned
+trace_value <- function(fun, n = 1){
+  calls <- Filter(function (x) x$fun == fun, trace_env$log)
+  calls <- calls[order(vapply(calls, function (x) x$id, numeric(1)))]
+  calls[[n]]$value
+}
+```
+
+```{r}
+#| label: trace-run
+
+start_trace()
+
+# FIX ME: data, species and databases of the run
+res <- tryCatch(ORA_analysis(data = data, comparison = comp, ontology = c("GO", "KEGG", "WP"),
+                             specie = "Canis lupus familiaris"),
+                error = function (e) e,
+                finally = stop_trace())
+
+calls <- trace_summary()
+calls
+
+# Downloads: how many times each one was called in the analysis
+table(calls$fun[calls$fun %in% c(".gprofiler_species", ".bioc_orgdb_packages", ".get_org_lists", ".available_kegg")])
+
+# Look at one call (the first of find_shared_ortholog)
+show(trace_value("find_shared_ortholog"))
+
+# To keep the log of this run
+# saveRDS(trace_env$log, "trace_ora_dog.rds")
+```
+
+# Still to check
+
+::: {.panel-tabset}
+
+## Castellano
+
+Falta ejecutar el flujo completo. Tengo que repetir la tabla de especies disponibles con la última versión de la función, entender por qué desaparece *Saccharomyces cerevisiae* al añadir KEGG, y ejecutar un `ORA_analysis()` con una especie sin anotación completa. Lo dejo escrito para ejecutarlo; los resultados se añaden aquí cuando los tenga.
+
+## English
+
+The complete flow still has to be run. I have to repeat the table of available species with the latest version of the function, understand why *Saccharomyces cerevisiae* disappears when KEGG is added, and run an `ORA_analysis()` with a species without complete annotation. I leave it written to run it; the results will be added here when I have them.
+
+:::
+
+```{r}
+#| label: pending
+
+# FIX ME: run and paste the outputs here
+# 1. Repeat the three calls of the section "Species available by databases" with the latest available_species.R
+#    (the columns must go go_name, go_package, go_strains, wp_name, kegg_name, kegg_code, and Pteropus must not be warned in the second call)
+
+# 2. Why does Saccharomyces cerevisiae disappear when KEGG is added?
+kegg <- ns(".get_KEGG_species")(ns(".get_org_lists")("https://rest.kegg.jp/list/genome"),
+                                length(ns(".get_org_lists")("https://rest.kegg.jp/list/genome")))
+kegg[grepl("cerevisiae", kegg$species), c("kegg_code", "species", "conventional_name")]
+
+ora_dog <- ORA_analysis(data = <DEPs object>, comparison = comp, ontology = c("GO", "KEGG", "WP"),
+                        specie = "Canis lupus familiaris")
+ora_ecoli <- ORA_analysis(data = <DEPs object>, comparison = comp, ontology = c("GO", "KEGG"),
+                          specie = "Escherichia coli", strain = "K12")
+```
+
+```{r}
+#| label: session
+
+sessionInfo()
+```
