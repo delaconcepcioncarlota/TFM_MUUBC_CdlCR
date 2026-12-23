@@ -662,3 +662,37 @@ for (k in c("all", "diff")) {
 venns$all     # todas las proteínas, Spectronaut vs NADIA
 venns$diff    # solo las diferenciales (Up o Down)
 
+# Two comparisons for one functional analysis
+
+```r
+comparisons <- c("C.48H.50MTA-48H.0MTA", "C.24H.50MTA-24H.0MTA")
+out_dir     <- "C:/Users/Administrador/Desktop/Master/UAM_MUBBC/CNB/Practicas/tfm_cdlcr/TFM_MUUBC_CdlCR/results"
+options(pathways_graphs.font_dir = "C:/ruta/Montserrat")
+
+ora_spectronaut_2comp <- ORA_analysis(data          = spectronaut_DEPs,
+                                      comparison    = comparisons,
+                                      ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
+                                      subontology   = c("BP", "MF", "CC"),       # used only for GO
+                                      specie        = "Homo sapiens",
+                                      PvalCutOff    = 0.05,
+                                      adjPvalMethod = "BH",
+                                      qvalCutOff    = 0.2)
+
+gsea_spectronaut_2comp <- GSEA_analysis(data          = spectronaut_DEPs,
+                                        comparison    = comparisons,
+                                        ontology      = c("GO", "KEGG", "MKEGG", "WP", "PC"),
+                                        subontology   = c("BP", "MF", "CC"),     # used only for GO
+                                        specie        = "Homo sapiens",
+                                        PvalCutOff    = 0.05,
+                                        adjPvalMethod = "BH")
+
+funct_ora_spectronaut_2comp <- functional_analysis(ORA_results = ora_spectronaut_2comp,
+                                                   comparison  = comparisons,
+                                                   export_dir  = out_dir,
+                                                   file_name   = "res_ora_spectronaut_2comp")
+
+funct_gsea_spectronaut_2comp <- functional_analysis(GSEA_results = gsea_spectronaut_2comp,
+                                                    comparison   = comparisons,
+                                                    export_dir   = out_dir,
+                                                    file_name    = "res_gsea_spectronaut_2comp")
+```
