@@ -25,16 +25,16 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 #' Species with annotation in the databases asked at the same time
 #'
 #' GO and WP have their own table of species (.available_go() and .available_wp()). They are crossed by the name of the species in g:Profiler, 
-#' so synonyms are the same species (e.g. *Canis familiaris* in GO and *Canis lupus familiaris* in WP). KEGG is only checked for those species (.available_kegg()): the candidates
-#' have to have ONE organism code before they compete, otherwise the analysis would fail after the search. Only if KEGG is the only database asked, the
+#' so synonyms are the same species (e.g. *Canis familiaris* in GO and *Canis lupus familiaris* in WP). KEGG is only checked for those species (.available_kegg()). The candidates
+#' have to have just one organism om KEGG (to avoid fails). Only if KEGG is the only database asked, the
 #' species of g:Profiler are checked.
 #'
-#' @param sources databases that have to have the species: any of `"GO"`, `"KEGG"` and `"WP"` (KEGG also stands for MKEGG).
+#' @param sources databases that have to have the species( "GO", "KEGG", also "MKEGG", and "WP").
 #' @return A data.frame with one row per species and the columns `key` (lower case name used to cross the tables), `gprofiler` (name in
 #'   g:Profiler, `NA` if it is not known, and then it can not be used as ortholog), `name` (the name in g:Profiler or, if there is
-#'   none, the first one of the databases) and the ones of the databases asked: `go_name`, `go_package` and `go_strains` (GO), 
-#'   `wp_name` (WP), `kegg_name` and `kegg_code` (KEGG). The table of species of g:Profiler that was used is in its attribute
-#'   `gprofiler_species`, so the next functions do not download it again (see `.available_gp()`).
+#'   none, the first one of the databases) and the ones of the databases asked, `go_name`, `go_package` and `go_strains` (for GO), 
+#'   `wp_name` (for WP), `kegg_name` and `kegg_code` (for KEGG). The table of species of g:Profiler that was used is in its attribute
+#'   `gprofiler_species`, so the next functions do not download it again (see .available_gp()).
 #' @keywords internal
 #' @noRd
 .get_available_all <- function(sources = c("GO", "KEGG", "WP")){
@@ -80,9 +80,9 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
             else merge(out, kegg[, c("key", "kegg_name", "kegg_code")], by = "key")
     }
 
-    ##########
+    ########
     # NAMES
-    ##########
+    ########
 
     # The name in g:Profiler is the one used for UniProt and for the results. Without it, the first one that there is
     out$name <- out$gprofiler
@@ -102,9 +102,9 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 }
 
 
-#' Table of species of g:Profiler used to obtain the species available (internal)
+#' Table of species of g:Profiler used to obtain the species available
 #'
-#' @param available data.frame returned by `.get_available_all()`.
+#' @param available data.frame returned by .get_available_all() function.
 #' @return The table of species of g:Profiler saved in its attribute. If it does not have it, it is downloaded.
 #' @keywords internal
 #' @noRd
@@ -120,11 +120,15 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 }
 
 
-#' Species with GO annotation (internal)
+#' Species with GO annotation
 #'
-#' @param gp table of species of g:Profiler (`.gprofiler_species()`).
-#' @return A data.frame with `go_name`, `go_package` (OrgDb package; the first one if the species has several strains, as an ortholog
-#'   the strain does not matter), `go_strains` (the strains separated by ";", empty if there is none), `gprofiler` and `key`.
+#' @param gp table of species of g:Profiler (with .gprofiler_species() function).
+#' @return A data.frame with 
+#'  * go_name
+#'  * go_package: OrgDb package (the first one if the species has several strains, as an ortholog the strain does not matter)
+#'  * go_strains: the strains separated by ";" or empty if there is none
+#'  * gprofiler
+#'  * key
 #' @keywords internal
 #' @noRd
 .available_go <- function(gp){
@@ -145,10 +149,10 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 }
 
 
-#' Species with WikiPathways annotation (internal)
+#' Species with WikiPathways annotation
 #'
-#' @param gp table of species of g:Profiler (`.gprofiler_species()`).
-#' @return A data.frame with `wp_name`, `gprofiler` and `key`.
+#' @param gp table of species of g:Profiler (.gprofiler_species() function).
+#' @return A data.frame with wp_name, gprofiler and key columns.
 #' @keywords internal
 #' @noRd
 .available_wp <- function(gp){
@@ -164,15 +168,14 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 }
 
 
-#' Species with KEGG annotation (internal)
+#' Species with KEGG annotation
 #'
-#' Only the species of `pool` are looked for in the list of organisms of KEGG (`list/genome`, one call) and only the ones 
-#' with ONE organism code are kept (`get_annotation()` needs a unique one). The complete name is looked for first and, if it is not there and a 
-#' name has two words, the binomial name.
+#' The species which appear on pool parameter and just have one organism KEGG code are kept. The complete name 
+#' is looked for first and, if it is not there and a name has two words, the binomial name.
 #'
-#' @param pool `NULL` or a data.frame with the species to check: `key` and any of `gprofiler`, `go_name` and `wp_name` (the names that the species 
-#'   has in the other databases). If it is `NULL`, the species of g:Profiler are checked.
-#' @param gp table of species of g:Profiler (`.gprofiler_species()`).
+#' @param pool `NULL` or a data.frame with the species to check. Columns `key` and any of `gprofiler`, `go_name` and `wp_name` (the names that the species 
+#'   has in the other databases) will be recieved. If it is `NULL`, the species of g:Profiler are checked.
+#' @param gp table of species of g:Profiler (.gprofiler_species() function).
 #' @return A data.frame with `key`, `gprofiler`, `kegg_name` and `kegg_code`, one row per species of `pool` that has ONE organism code.
 #' @keywords internal
 #' @noRd
@@ -226,12 +229,12 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 }
 
 
-#' Is the species a bacterium? (internal)
+#' Is the species a bacterium?
 #'
 #' The lineage of the species is asked to UniProt (lineage_ids) and it is looked for the taxonomy ID of Bacteria (2).
 #'
 #' @param species scientific name of the species.
-#' @return `TRUE` or `FALSE`. If UniProt gives no lineage, `FALSE` with a warning .
+#' @return `TRUE` or `FALSE`. If UniProt gives no lineage, just `FALSE` with a warning .
 #' @keywords internal
 #' @noRd
 .is_bacteria <- function(species){
@@ -255,10 +258,10 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 }
 
 
-#' Is the species in the species available? (internal)
+#' Is the species in the species available?
 #'
 #' @param specie scientific name of the species.
-#' @param available data.frame returned by `.get_available_all()`.
+#' @param available data.frame returned by .get_available_all() function.
 #' @return `TRUE` or `FALSE`. The name is compared as it is, as its synonym and as its name in g:Profiler, with all the names of the table.
 #'   The strain does not matter.
 #' @keywords internal
@@ -278,12 +281,14 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 }
 
 
-#' Names that g:Profiler does not know and their synonym (internal)
+#' Names that g:Profiler does not know and their synonym
 #'
 #' `orthogene::map_species()` does not resolve old names (*Canis familiaris* is not found in g:Profiler). Add here the ones that
 #' appear in the checks of the species. 
 #' FIX ME if another specie has to be added
-#' @return Named character vector: names = the name that is not found, values = the name that is used instead.
+#' @return Named character vector:
+#'  * names = the name that is not found
+#'  * values = the name that is used instead.
 #' @keywords internal
 #' @noRd
 .species_synonyms <- function(){
@@ -306,7 +311,7 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 }
 
 
-#' Species of g:Profiler (internal)
+#' Species of g:Profiler
 #'
 #' @return The table of `orthogene::all_species(method = "gprofiler")` as a data.frame. It is downloaded in every call, so the functions
 #'   that need it receive it as an argument. It stops if it can not be obtained.
@@ -325,9 +330,9 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 }
 
 
-#' Versions of what was downloaded or used to search the ortholog (internal)
+#' Versions of what was downloaded or used to search the ortholog
 #'
-#' @param gp table of species of g:Profiler (`.gprofiler_species()`), where the version is.
+#' @param gp table of species of g:Profiler (.gprofiler_species() function), where the version is.
 #' @return A list with the version of the species table of g:Profiler (column `version`), the versions of the
 #'   packages `orthogene`, `UniProt.ws` and `clusterProfiler`, the version of Bioconductor and the date and time. `NA` for what can not be known.
 #'   It is saved in the se_track, in the step `finded_ortholog`.
@@ -346,13 +351,13 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 }
 
 
-#' Name of the species in g:Profiler (internal)
+#' Name of the species in g:Profiler
 #'
 #' The name is looked for in the table of species of g:Profiler (scientific name and display name) and, if it is not there,
 #' with `orthogene::map_species()`, after changing the known synonyms.
 #'
 #' @param x character vector with scientific names.
-#' @param gp table of species of g:Profiler (`.gprofiler_species()`). It is downloaded if it is not given.
+#' @param gp table of species of g:Profiler (.gprofiler_species() function). It is downloaded if it is not given.
 #' @return A character vector of the same length with the name in g:Profiler. `NA` where g:Profiler does not know the species.
 #' @keywords internal
 #' @noRd
@@ -376,15 +381,17 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 
     res <- tryCatch(suppressMessages(orthogene::map_species(species = sp, method = "gprofiler", verbose = FALSE)),
                     error = function (e) NULL)
-    res <- if (is.null(res) || length(res) == 0 || is.na(res[[1]])) NA_character_ else as.character(unname(res))[1]
+    res <- if (is.null(res) || length(res) == 0 || is.na(res[[1]])) NA_character_ 
+           else as.character(unname(res))[1]
     
     # map_species() can give a different species for a name it does not know (e.g. Escherichia coli -> Echinococcus oligarthrus)
-    if (!is.na(res) && !.accept_mapped(sp, res)) NA_character_ else res
+    if (!is.na(res) && !.accept_mapped(sp, res)) NA_character_ 
+    else res
   }, character(1), USE.NAMES = FALSE)
 }
 
 
-#' Is the name that `orthogene::map_species()` gave a name of the same species? (internal)
+#' Is the name that `orthogene::map_species()` gave a name of the same species? 
 #'
 #' `map_species()` looks for the closest name, so for a species that g:Profiler does not have it can give another one. The name is accepted 
 #' only if it has the same genus (e.g. *Plasmodium falciparum* -> *Plasmodium falciparum 3D7*) or the same epithet 
