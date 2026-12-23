@@ -56,7 +56,9 @@
 #'       If the three annotations were in the file, it counts the ones given by the user.
 #'     \item params: the parameters used (logFC, the threshold used
 #'       for Change; `adj.Pvalue`, `filtered`, `annotation`, 
-#'       `taxId` and `file_format`).
+#'       `taxId`, `file_format` and comparison_name).
+#'       comparison_name is a data.frame with the columns Old and New for the comparison names that were modified, 
+#'       or NULL if none was.
 #'   }
 #'
 #'
@@ -213,10 +215,13 @@ loading_spectronaut <- function(spectronaut_path,
   # Valid R names (see .fix_comparison_names())
   fixed <- .fix_comparison_names(original)
   
-  # Warn about the names that have been modified
-  changed <- original != fixed
+  # Warn about the names that have been modified. The table Old / New is saved in the params (NULL if no name was modified)
+  changed         <- original != fixed
+  comparison_name <- NULL
   if (any(changed)) {
     changes     <- unique(data.frame(Old = original[changed], New = fixed[changed], stringsAsFactors = FALSE))
+    rownames(changes) <- NULL
+    comparison_name   <- changes
     changes_txt <- paste(utils::capture.output(print(changes, row.names = FALSE, right = FALSE)), collapse = "\n")
     
     # A warning is cut at 1000 characters by default: a longer limit is used here, so the table is not cut
@@ -262,7 +267,8 @@ loading_spectronaut <- function(spectronaut_path,
                                                      "annotation"  = annotation,
                                                      "annotations_obtained" = resolved$derived,
                                                      "taxId"       = if (annotation == "Symbol") taxId else NA,
-                                                     "file_format" = file_format
+                                                     "file_format" = file_format,
+                                                     "comparison_name" = comparison_name
                                                    )))
   # Adding se_track as object attribute
   attr(spectronaut_output, "se_track") <- se_track

@@ -31,7 +31,7 @@
 #'   "generic". Its metadata store data_type ("generic"), raw_data (the table as read, with the
 #'   comparison names already modified and adj.P.Val if it was calculated), protein_annotations,
 #'   annotation_summary and params (path, `annotation`, `taxId`, `filtered`,
-#'   logFC, `adj.Pvalue` and `file_format`).
+#'   logFC, `adj.Pvalue`, `file_format` and comparison_name).
 #'
 #' @examples
 #' \dontrun{
@@ -210,10 +210,13 @@ loading_generic_DEPs <- function(generic_path,
   # Valid R names (see .fix_comparison_names())
   fixed <- .fix_comparison_names(original)
   
-  # Warn about the names that have been modified
-  changed <- original != fixed
+  # Warn about the names that have been modified. The table Old / New is saved in the params (NULL if no name was modified)
+  changed         <- original != fixed
+  comparison_name <- NULL
   if (any(changed)) {
     changes     <- unique(data.frame(Old = original[changed], New = fixed[changed], stringsAsFactors = FALSE))
+    rownames(changes) <- NULL
+    comparison_name   <- changes
     changes_txt <- paste(utils::capture.output(print(changes, row.names = FALSE, right = FALSE)), collapse = "\n")
     
     # A warning is cut at 1000 characters by default: a longer limit is used here, so the table is not cut
@@ -265,7 +268,8 @@ loading_generic_DEPs <- function(generic_path,
                                                      "filtered"    = filtered,
                                                      "logFC"       = if (recompute) abs(logFC_th) else NA,
                                                      "adj.Pvalue"  = if (recompute) adj.Pvalue else NA,
-                                                     "file_format" = file_format
+                                                     "file_format" = file_format,
+                                                     "comparison_name" = comparison_name
                                                    )))
   
   # Adding se_track as object attribute
