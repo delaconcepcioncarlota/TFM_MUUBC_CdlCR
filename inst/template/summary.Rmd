@@ -766,6 +766,32 @@ htmltools::tagList(htmltools::div(style = "display:none;", do.call(htmltools::ta
 
 # Introduction
 
+```{r intro-text, results='asis'}
+# Text of the Introduction: analyses and annotations of the report
+analysis_txt <- if (length(box_analyses) > 1){
+  "ORA and GSEA enrichment analyses were carried out for"
+} else if (identical(box_analyses, "GSEA")){
+  "A GSEA enrichment analysis was carried out for"
+} else {
+  "An ORA enrichment analysis was carried out for"
+}
+
+cat("\n\n", analysis_txt, " ", join_txt(ann_labels), " functional annotations. These results can be seen in the ",
+    "[Enrichment analysis](#enrichment-analysis) section. Also, significant proteins which are not associated to any enriched term ",
+    "were analysed in order to see which functions can be related to them (see [Significant proteins not associated to enriched ",
+    "terms](#significant-proteins-not-associated-to-enriched-terms)).\n\n", sep = "")
+
+if (use_ortholog){
+  cat("In order to carry out the analysis, an ortholog had to be searched. To select the closest one with annotation in all of the ",
+      "given functional annotations, following the lineage, the closest species with more ortholog proteins was selected. ",
+      "The details are in the [Warnings](#warnings) section.\n\n", sep = "")
+}
+
+# FIX ME: paragraph of the option ortholog_search = "closestSpecies", which is not implemented yet (get_annotation() stops with "EN DESARROLLO"),
+# so it is not shown. When it is implemented, the text is: "This option is given by default, it can be changed to NULL, closestSpecie (...)"
+# (complete it with the text of the options and show it only if that option was used)
+```
+
 ```{r intro-box, results='asis'}
 # Summary of the analysis: numbers of proteins, cut-offs of the DEPs, type of enrichment, comparisons and annotations
 tg    <- htmltools::tags
@@ -818,32 +844,6 @@ box <- tg$div(
 )
 
 cat("\n\n", gsub("\n\\s*", "", as.character(box)), "\n\n", sep = "")
-```
-
-```{r intro-text, results='asis'}
-# Text of the Introduction: analyses and annotations of the report
-analysis_txt <- if (length(box_analyses) > 1){
-  "ORA and GSEA enrichment analyses were carried out for"
-} else if (identical(box_analyses, "GSEA")){
-  "A GSEA enrichment analysis was carried out for"
-} else {
-  "An ORA enrichment analysis was carried out for"
-}
-
-cat("\n\n", analysis_txt, " ", join_txt(ann_labels), " functional annotations. These results can be seen in the ",
-    "[Enrichment analysis](#enrichment-analysis) section. Also, significant proteins which are not associated to any enriched term ",
-    "were analysed in order to see which functions can be related to them (see [Significant proteins not associated to enriched ",
-    "terms](#significant-proteins-not-associated-to-enriched-terms)).\n\n", sep = "")
-
-if (use_ortholog){
-  cat("In order to carry out the analysis, an ortholog had to be searched. To select the closest one with annotation in all of the ",
-      "given functional annotations, following the lineage, the closest species with more ortholog proteins was selected. ",
-      "The details are in the [Warnings](#warnings) section.\n\n", sep = "")
-}
-
-# FIX ME: paragraph of the option ortholog_search = "closestSpecies", which is not implemented yet (get_annotation() stops with "EN DESARROLLO"),
-# so it is not shown. When it is implemented, the text is: "This option is given by default, it can be changed to NULL, closestSpecie (...)"
-# (complete it with the text of the options and show it only if that option was used)
 ```
 
 ```{r deps-table, results='asis', eval = exists("deps_df")}
