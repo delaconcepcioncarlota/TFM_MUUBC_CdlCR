@@ -22,11 +22,8 @@ Imports:
     enrichplot,
     GO.db,
     ggiraph,
-    ggarchery,
     ggkegg,
     ggplot2,
-    ggridges,
-    ggupset,
     ggVennDiagram,
     graphics,
     grDevices,
@@ -62,9 +59,13 @@ Imports:
     readxl
 Suggests:
     BiocManager,
+    BiocStyle,
+    ggarchery,
+    ggHoriPlot,
+    ggridges,
+    ggupset,
     org.Hs.eg.db,
-    testthat (>= 3.0.0),
-    BiocStyle
+    testthat (>= 3.0.0)
 VignetteBuilder: knitr
 Roxygen: list(markdown = TRUE)
 Config/roxygen2/version: 8.1.2
