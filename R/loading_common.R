@@ -353,7 +353,9 @@
 #'
 #' Common step of the loading functions. The identifiers of the column of the input annotation are used as they are. 
 #' The other two annotations are read from their columns if they are in the table, and only the ones that are not in it are 
-#' obtained with `.annotate_groups()`. If the three of them are in the table nothing is searched.
+#' obtained with `.annotate_groups()`. If the three of them are in the table nothing is searched, except the missing values (NA or empty) of
+#' the columns of the table when the input is UniProt. Those rows are searched in UniProt and completed, the values of the user are never
+#' changed. A value that is still missing is left as NA (the row is not removed here).
 #'
 #' @param raw data.frame read from the file.
 #' @param annotation input annotation: "UniProt", "EntrezID" or "Symbol".
@@ -362,10 +364,13 @@
 #' @param ... further arguments passed to `.annotate_groups()` (and from it to `.query_uniprot()`).
 #' @param symbol_required if TRUE and `annotation = "UniProt"`, the column of the gene names is compulsory (NADIA always has it).
 #'
-#' @return list with values (list with the vectors Protein.IDs, Gene.Names and EntrezID, one value per row of `raw`), 
-#'   derived (names of the output columns that were obtained and are not in `raw`), table (one row per unique input identifier group,
-#'   with the columns Protein.IDs, Gene.Names and EntrezID, plus Gene.Names.by_accession and EntrezID.by_accession when they were obtained from UniProt 
-#'   accessions: one value per accession, NA where there is none, e.g. "Gene1;NA;Gene3") and summary (as in `.annotate_groups()`).
+#' @return A list with:
+#'   * values: vectors Protein.IDs, Gene.Names and EntrezID, one value per row of `raw`
+#'   * derived: columns that were not in `raw` and were obtained
+#'   * table: one row per unique input group, with the three columns; and the columns `Gene.Names.by_accession` and `EntrezID.by_accession`
+#'   if they were searched, e.g. "Gene1;NA;Gene3". If only missing values were completed, they are NA for the groups that were not searched,
+#'   * summary: coverage, as in .annotate_groups() function
+#'   * filled: completed columns. Groups with missing values, groups completed and groups still missing. NULL if nothing was completed. 
 #' @keywords internal
 #' @noRd
 .resolve_annotations <- function(raw, annotation, cols, taxId = 9606, symbol_required = FALSE, ...){
@@ -425,6 +430,50 @@
     annotation_summary <- NULL
   }
   
+  ###################
+  # FILLING THE GAPS
+  ###################
+  # Only with UniProt as input
+  
+  # The columns of the user are kept as they are, but their missing values (NA or empty) are searched in UniProt and completed.
+  file_values <- lapply(in_file, function(a){
+    v <- as.character(raw[[cols[[a]]]])
+    v[!is.na(v) & !nzchar(trimws(v))] <- NA_character_
+    v
+  })
+  names(file_values) <- in_file
+  
+  filled  <- list()
+  gap_tbl <- NULL
+  if (annotation == "UniProt" && length(in_file) > 0){
+    gaps     <- lapply(file_values, function(v) !is.na(groups) & is.na(v))
+    gap_cols <- names(gaps)[vapply(gaps, any, logical(1))]
+    
+    if (length(gap_cols) > 0){
+      gap_groups <- unique(groups[Reduce(`|`, gaps[gap_cols])])
+      message(paste(out_names[gap_cols], collapse = " and "), " with missing values in the file (", length(gap_groups), 
+              " protein group(s)): they will be searched in UniProt. The values of the file are not changed.")
+      
+      gap_data <- .annotate_groups(gap_groups, from = "UniProt", add = gap_cols, taxId = taxId, ...)
+      gap_tbl  <- gap_data$table
+      found_in <- match(groups, gap_tbl[[out_names[["UniProt"]]]])
+      
+      for (a in gap_cols){
+        nm        <- out_names[[a]]
+        new_value <- gap_tbl[[nm]][found_in]
+        fill_rows <- gaps[[a]] & !is.na(new_value)
+        file_values[[a]][fill_rows] <- new_value[fill_rows]
+        
+        filled[[nm]] <- list(n_groups_with_gap    = length(unique(groups[gaps[[a]]])),
+                             n_groups_filled      = length(unique(groups[fill_rows])),
+                             groups_still_missing = unique(groups[gaps[[a]] & !fill_rows]))
+        message(nm, ": ", filled[[nm]]$n_groups_filled, " of ", filled[[nm]]$n_groups_with_gap, " protein group(s) completed",
+                if (length(filled[[nm]]$groups_still_missing) > 0) paste0("; ", length(filled[[nm]]$groups_still_missing),
+                                                                           " stay NA (the rows are not removed here)") else "")
+      }
+    }
+  }
+  
   idx <- match(groups, annotation_tbl[[out_names[[annotation]]]])
   
   # One value per row for each of the three annotations 
@@ -436,7 +485,7 @@
     } else if (a %in% add){
       annotation_tbl[[nm]][idx]
     } else {
-      as.character(raw[[cols[[a]]]])
+      file_values[[a]]
     }
   }
   
@@ -462,7 +511,18 @@
     }
   }
   
-  return(list(values = values, derived = unname(out_names[add]), table = annotation_tbl, summary = annotation_summary))
+  # The groups that were completed also have their columns by accession (NA for the groups that were not searched)
+  if (!is.null(gap_tbl)){
+    key <- out_names[["UniProt"]]
+    for (e in grep("\\.by_accession$", names(gap_tbl), value = TRUE)){
+      if (!(e %in% names(annotation_tbl))) annotation_tbl[[e]] <- NA_character_
+      m <- match(annotation_tbl[[key]], gap_tbl[[key]])
+      annotation_tbl[[e]][!is.na(m)] <- gap_tbl[[e]][m[!is.na(m)]]
+    }
+  }
+  
+  return(list(values = values, derived = unname(out_names[add]), table = annotation_tbl, summary = annotation_summary,
+              filled = if (length(filled) > 0) filled else NULL))
 }
 
 
