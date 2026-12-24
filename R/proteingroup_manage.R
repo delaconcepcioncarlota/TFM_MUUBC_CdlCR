@@ -2,10 +2,9 @@
 
 # Rules to manage the identification of the proteins and of the genes.
 #
-# They are used in the step processing_DEPs (through .manage_identification()), so the loading functions
+# They are used in the step processing_DEPs (through .manage_identification() function), so the loading functions
 # keep all the rows (also in raw_data) and the rest of the package (GSEA, ORA...) receives data where
 # every row has an identification which is not ambiguous and does not have to manage it again.
-
 
 # For now they are applied in processing_DEPs (the loaders do not discard anything) with .manage_identification(), which
 # keeps a protein group only when all its accessions match exactly the same gene (and then keeps its first accession) and
@@ -13,17 +12,18 @@
 # using it with real data.
 
 #' A row is kept only if its identification is not ambiguous. The rules are:
-#' \itemize{
-#'   \item Without any gene name: discarded.
-#'   \item One accession and one gene: kept.
-#'   \item One accession and several genes (`multi_gene`): `"drop"` discards it and `"first"` keeps the
+#'
+#'   * One accession without any gene name: kept, with `NA` as gene name (less information is lost).
+#'   * Protein group without any gene name: discarded.
+#'   * One accession and one gene: kept.
+#'   * One accession and several genes (`multi_gene`): `"drop"` discards it and `"first"` keeps the
 #'     first gene.
-#'   \item Protein group (several accessions): kept only if all its accessions match exactly the same gene
+#'   * Protein group (several accessions): kept only if all its accessions match exactly the same gene
 #'     (the identification could be any of the isoforms), and then only its first accession is kept.
 #'     If they match several genes, it is discarded.
-#'   \item A group with an accession without gene name is discarded too: it cannot be known that all its
+#'   * A group with an accession without gene name is discarded too: it cannot be known that all its
 #'     accessions belong to the same gene.
-#' }
+#'
 #' A row has to pass the rule of the genes and the rule of the proteins.
 #'
 #' @param prot_sets List with one element per row, the unique accessions of the row.
@@ -39,7 +39,7 @@
 #'
 #' @return A list with `keep` (logical, one per row), `reason` (why a row is not kept, `"kept"` if it is),
 #'   `protein_ids` (the first accession of each row), `gene_names` (the genes of each row written with `;`,
-#'   `NA` if there is no gene) and `one_gene_rows` (protein groups kept because all their accessions match
+#'   `NA` if there is no gene, which is kept for a single accession) and `one_gene_rows` (protein groups kept because all their accessions match
 #'   one gene).
 #' @keywords internal
 #' @noRd
@@ -79,9 +79,14 @@
   # Every row starts as "kept", the first rule that fails writes the reason
   reason <- rep("kept", n)
   if (use_protein) reason[n_prot == 0]   <- "no protein accession"
-  reason[reason == "kept" & n_gene_names == 0] <- "no gene name"
   
-  # Rows that are still candidates, and the ones with several genes or several accessions
+  # A row without gene name is discarded, except a single accession (no ";"), which is kept with NA as gene name.
+  # The protein groups cannot be checked without genes, and with a gene as input (use_protein = FALSE) the gene is the identifier
+  single_acc <- use_protein & n_prot == 1
+  reason[reason == "kept" & n_gene_names == 0 & !single_acc] <- "no gene name"
+  
+  # Rows that are still candidates (a single accession without gene name is one of them), and the ones with several genes
+  # or several accessions
   cand       <- reason == "kept"
   gene_multi <- cand & n_gene > 1
   prot_multi <- cand & n_prot > 1
@@ -295,7 +300,8 @@
 #' Remove the protein groups and manage the rows with several genes (internal)
 #'
 #' Step of processing_DEPs(). A protein group is kept only if all its accessions match exactly the same gene, and then 
-#' only its first accession is kept; if not, it is removed. The rows without any gene name are removed too. The rows with 
+#' only its first accession is kept; if not, it is removed. A protein group without any gene name is removed too, but a single accession
+#' without gene name is kept, with `NA` as gene name. The rows with 
 #' one accession and several genes follow `multi_gene`: with `"drop"` (default) they are removed, and with `"first"` they are not lost: the table keeps only the 
 #' first gene (and the first Entrez ID), and all the genes of those proteins are saved in the se_track as the result `1prot2multigene`. 
 #' The rows removed are also removed from the SE object (the assay and the data have to keep the same rows), but the
@@ -465,6 +471,7 @@
     n_rows_discarded = sum(!keep),
     n_rows_without_protein = if (use_protein) 0L else sum(keep & is.na(ident$protein_ids)),
     n_rows_multi_gene = sum(multi_rows),
+    n_rows_without_gene = sum(keep & is.na(ident$gene_names)),
     n_proteins_multi_gene = if (is.null(multi_table)) 0L 
     else nrow(multi_table),
     rows_by_reason = table(ident$reason),
@@ -489,6 +496,11 @@
     message(nrow(multi_table), " protein(s) (", sum(multi_rows), " rows) with one accession and several genes: ",
             "only the first gene is kept in the table; ",
             "all of them are saved in metadata(se_track)$results[[\"1prot2multigene\"]]")
+  }
+  
+  # Message with the single accessions kept without gene name (NA)
+  if (use_protein && any(keep & is.na(ident$gene_names))) {
+    message(sum(keep & is.na(ident$gene_names)), " row(s) with one accession kept without gene name (Gene.Names is NA)")
   }
   
   # Message with the kept rows whose gene has no accession in UniProt (only with genes as input)
