@@ -11,7 +11,7 @@
 #' identifiers (ProteinGroups, Gene.Names or EntrezID, depending on `annotation`).
 #' Column names are not changed.
 #'
-#' The other annotations are obtained through UniProt (internet needed) only if their columns are not in the file.
+#' The other annotations are obtained through UniProt (internet needed) only if their columns are not in the file. Missing values (NA or empty) in the columns of the file are also searched, the values of the file are not changed and the ones not found stay NA.
 #' P-values are adjusted with Benjamini-Hochberg within each comparison (the Qvalue is not used) and a warning
 #' is always issued. Comparison names are cleaned (letters, numbers, ".", "_" and "-"; "C." is added if they do not start with a letter) and each change is reported in a warning.
 #' If `filtered = FALSE`, Change is Up or Down when |logFC| >= `logFC_th` and
@@ -266,6 +266,7 @@ loading_spectronaut <- function(spectronaut_path,
                                                      "filtered"    = filtered,
                                                      "annotation"  = annotation,
                                                      "annotations_obtained" = resolved$derived,
+                                                     "annotations_filled" = resolved$filled,
                                                      "taxId"       = if (annotation == "Symbol") taxId else NA,
                                                      "file_format" = file_format,
                                                      "comparison_name" = comparison_name

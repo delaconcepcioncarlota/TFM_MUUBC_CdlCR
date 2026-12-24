@@ -3,7 +3,7 @@
 #' Function to manage NADIA data through SE objects
 #' 
 #' It loads the differential abundance results of NADIA (one row per protein group and comparison), obtains the Entrez IDs of 
-#' the protein groups from UniProt (NADIA already gives the gene symbols) and keeps the tracking in a SummarizedExperiment object.
+#' the protein groups from UniProt (NADIA already gives the gene symbols, and the missing ones are searched too) and keeps the tracking in a SummarizedExperiment object.
 #' 
 #' @param nadia_path file path of the NADIA results
 #' @param annotation annotation of the input identifiers: "UniProt" (default), "EntrezID" or "Symbol". It decides which column is
@@ -169,6 +169,7 @@ loading_nadia <- function(nadia_path, annotation = "UniProt", taxId = 9606, logF
                                                      "path" = nadia_path,
                                                      "annotation" = annotation,
                                                      "annotations_obtained" = resolved$derived,
+                                                     "annotations_filled" = resolved$filled,
                                                      "taxId" = if (annotation == "Symbol") taxId else NA,
                                                      "logFC" = if (recompute) abs(logFC_th) else NA,
                                                      "adj.Pvalue" = if (recompute) adj.Pvalue else NA,

@@ -12,7 +12,7 @@
 #' ProteinDescriptions, UniquePeptides and Change. Other columns are only kept in raw_data.
 #' Column names have to be the already indicated. Then it should be well written in the file if they are different.
 #'
-#' The annotations that are not the input one are obtained through UniProt (internet needed) only if their columns are not in the file.
+#' The annotations that are not the input one are obtained through UniProt (internet needed) only if their columns are not in the file. Missing values (NA or empty) in the columns of the file are also searched, the values of the file are not changed and the ones not found stay NA.
 #'
 #' @param generic_path Path to the file.
 #' @param annotation Annotation of the input identifiers: "UniProt" (default), "EntrezID" or "Symbol".
@@ -264,6 +264,7 @@ loading_generic_DEPs <- function(generic_path,
                                                      "path"        = generic_path,
                                                      "annotation"  = annotation,
                                                      "annotations_obtained" = resolved$derived,
+                                                     "annotations_filled" = resolved$filled,
                                                      "taxId"       = if (annotation == "Symbol") taxId else NA,
                                                      "filtered"    = filtered,
                                                      "logFC"       = if (recompute) abs(logFC_th) else NA,
