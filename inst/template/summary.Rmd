@@ -1054,6 +1054,8 @@ related to them.</p>
 
 ## Proteins without enriched terms
 
+Here here are two hidden tables which contains the significant proteins and its relevance associated. One table per done comparision.
+
 ```{r not-associated, results='asis'}
 # non_annotated is a named list with the significant proteins that are not
 # in any enriched term, ordered by relevance (|logFC| * -log10(adj.P.Val))
@@ -1070,17 +1072,20 @@ for (cmp in names(na_list)){
   h(cmp, 3)
   d <- na_list[[cmp]]
   if (is.null(d) || nrow(d) == 0){
+    # If there are not significant proteins without associated terms
     cat("All the significant proteins of this comparison belong to some enriched term.\n")
     next
   }
   cols <- intersect(c("Protein.IDs", "Gene.Names", "ProteinDescriptions", "logFC", "adj.P.Val",
                       "Change", "Relevance"), names(d))
-  fold_table(paste0("Proteins without enriched terms (", cmp, ")"), print(rtable(
-    d[, cols, drop = FALSE], file = paste0("proteins_without_term_", cmp),
-    filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
-    columns = list(logFC = reactable::colDef(format = reactable::colFormat(digits = 3)),
-                   adj.P.Val = reactable::colDef(format = reactable::colFormat(digits = 4)),
-                   Relevance = reactable::colDef(format = reactable::colFormat(digits = 3))))))
+
+  fold_table(paste0("Proteins without enriched terms (", cmp, ")"), 
+             print(rtable(d[, cols, drop = FALSE], 
+                   file = paste0("proteins_without_term_", cmp),filterable = TRUE, 
+                   searchable = TRUE, defaultPageSize = 10, compact = TRUE,
+                   columns = list(logFC = reactable::colDef(format = reactable::colFormat(digits = 3)),
+                                  adj.P.Val = reactable::colDef(format = reactable::colFormat(digits = 4)),
+                                  Relevance = reactable::colDef(format = reactable::colFormat(digits = 3))))))
 }
 ```
 
@@ -1287,6 +1292,7 @@ terms_all <- do.call(rbind, lapply(names(ppi), function(nm){
 if (is.null(terms_all) || nrow(terms_all) == 0){
   cat("None of the interactors belongs to an enriched term.\n")
 } else {
+  rownames(terms_all) <- NULL
   fold_table("Interactors in enriched terms", print(rtable(
     terms_all, file = "interactors_enriched_terms", filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE,
     columns = list(Enriched_terms = reactable::colDef(
@@ -1305,7 +1311,7 @@ cat("\n\n# Warnings\n\n")
 n_warn <- 0L
 esc    <- htmltools::htmlEscape
 
-#### Ortholog ####
+#### Ortholog
 if (use_ortholog){
   n_warn <- n_warn + 1L
   h("Ortholog", 2)
@@ -1343,7 +1349,7 @@ if (use_ortholog){
   }
 }
 
-#### Names of the comparisons ####
+#### Names of the comparisons
 # The loading functions (loading_spectronaut(), loading_generic_DEPs()) save in params$comparison_name a data.frame Old / New with the names
 # that they modified (NULL if none was; loading_nadia() does not modify them)
 cmp_changes <- meta$params$comparison_name
@@ -1360,7 +1366,7 @@ if (is.data.frame(cmp_changes) && nrow(cmp_changes) > 0){
   print(rtable(cmp_changes[, c("Old", "New")], file = "comparison_names", compact = TRUE))
 }
 
-#### Protein groups discarded ####
+#### Protein groups discarded 
 ident <- meta$identification
 if (!is.null(ident) && isTRUE(ident$n_rows_discarded > 0)){
   n_warn <- n_warn + 1L
