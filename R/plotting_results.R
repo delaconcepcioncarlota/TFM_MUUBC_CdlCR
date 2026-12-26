@@ -47,50 +47,22 @@
 #'   \item 'barplot_nes'
 #' }
 #' 
-#' \itemize{
-#'   \item 'kegg_pathways' (KEGG results only; needs 'se_track' and 'logFC'):
-#'   the 'n_terms' most significant pathways or modules (KEGG IDs like 'hsa04110' or
-#'   'M00002') drawn as networks coloured by logFC, saved
-#'   as SVG in 'dir' (see \code{pathways_graphs()}). It is only generated when it is
-#'   requested in 'plots' or when 'plots' is FALSE and 'se_track' is given.
-#' }
-#' 
 #' To see more details about the plots: \url{https://yulab-smu.top/biomedical-knowledge-mining-book/04-visualization.html}
 #' 
 #' @param palette colour palette applied to all the plots (NULL as default, the enrichplot colours are kept).
 #' It can be a vector of at least two colours (c('#e06663', '#327eba')) or the name of a palette:
 #' a RColorBrewer palette ('Blues', 'RdBu') or a grDevices::hcl.colors palette ('viridis', 'plasma').
-#' In the plots coloured by p.adjust the first colour is for the smallest p.adjust and the last colour for the largest one.
-#' In the plots coloured by logFC or NES the first colour is for the lowest values and the last colour for the highest ones.
-#' In 'gseaplot2' and 'gseaplot2_multi' the colours are used for the running score lines (one colour per gene set).
-#' 'upsetplot', 'gseaplot' and 'gsearank' do not use the palette.
-#' If the palette cannot be applied to a plot, a warning is given and the plot keeps its default colours.
 #' 
-#' @param se_track SummarizedExperiment needed for 'kegg_pathways' (NULL as default). Its
-#' metadata must have 'protein_annotations' (Protein.IDs, Gene.Names, EntrezID...) and may have the
-#' pathway tables stored with kegg_pathway_db(..., se = se_track); the missing ones are downloaded
-#' and stored in the se_track that is returned (see 'return').
+#' @param label name shown in the messages and warnings. 
 #' 
-#' @param protein_annotations data.frame with the columns 'Protein.IDs', 'EntrezID' (and 'Gene.Names') (NULL as default).
-#' It allows 'kegg_pathways' without 'se_track' (see \code{pathways_graphs()}); nothing is stored then.
-#' 
-#' @param comparison name of the comparison (NULL as default). It names the record of the
-#' 'kegg_pathways' run in se_track (see \code{pathways_graphs()}).
-#' 
-#' @param label name shown in the messages and warnings (e.g. the name of the analysis), to know which
-#' result a plot belongs to (NULL as default).
-#' 
-#' @return named list with the plots that could be generated. If 'kegg_pathways' was generated, the
-#' attribute 'se_track' has the updated se_track (with the pathway tables and the record of the run):
-#' keep it with \code{se_track <- attr(result, "se_track")}. The attribute 'plot_status' is a data.frame
+#' @return named list with the plots that could be generated. The attribute 'plot_status' is a data.frame
 #' with one row per plot requested ('plot', 'status' and 'reason'). 'status' is "ok", "not_applicable"
 #' (the plot cannot be generated because of the nature of the data), "missing_package" or "error".
 #'
 #' @export
 
 plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
-                                dir = NULL, plots = "ALL", palette = NULL,
-                                se_track = NULL, comparison = NULL, label = NULL, protein_annotations = NULL){
+                                dir = NULL, plots = "ALL", palette = NULL, label = NULL){
   
   #########
   # CHECKS
@@ -145,23 +117,18 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
   available_plots <- if (is_ora){
     c("dotplot", "dotplot_ratio", "manhattanplot", "upsetplot", "cnetplot",
       "cnetplot_edges", "emapplot", "emapplot_group", "treeplot", "barplot",
-      "heatplot", "ssplot", "volplot", "goplot", "kegg_pathways")
+      "heatplot", "ssplot", "volplot", "goplot")
   } else {
     c("dotplot", "manhattanplot", "upsetplot", "cnetplot", "cnetplot_edges",
       "emapplot", "emapplot_group", "treeplot", "ridgeplot", "gseaplot",
       "gseaplot2", "gseaplot2_multi", "gsearank", "hplot", "heatplot",
-      "barplot_nes", "ssplot", "kegg_pathways")
+      "barplot_nes", "ssplot")
   }
-  
-  # kegg_pathways needs se_track or protein_annotations (to translate the proteins to genes)
-  kegg_inputs <- !is.null(se_track) || !is.null(protein_annotations)
-  se_out <- NULL
   
   # "ALL" is the default
   all_plots <- isFALSE(plots) || (is.character(plots) && length(plots) == 1 && !is.na(plots) && toupper(plots) == "ALL")
   if (all_plots){
     selected <- available_plots
-    if (!kegg_inputs) selected <- setdiff(selected, "kegg_pathways")
   } else {
     if (!is.character(plots)){
       stop("'plots' must be \"ALL\" (all the plots) or a character vector with the names of the plots")
@@ -172,9 +139,6 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
            ". Available: ", paste(available_plots, collapse = ", "))
     }
     selected <- plots
-    if ("kegg_pathways" %in% selected && !kegg_inputs){
-      stop("'kegg_pathways' needs 'se_track' or 'protein_annotations'")
-    }
   }
   
   old_opts <- options(rlang_interactive = FALSE)
@@ -426,41 +390,6 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
              paint = paint_scale(c("color", "fill")))
   }
   
-  ####################
-  # KEGG PATHWAY PLOTS
-  ####################
-  
-  if ("kegg_pathways" %in% selected){
-    if (is.null(logFC)){
-      warning(tag, "'kegg_pathways' needs 'logFC': skipped", call. = FALSE)
-      set_status("kegg_pathways", "error", "'logFC' not given")
-    } else {
-      # they are saved as svg in 'dir' by pathways_graphs()
-      kegg_plots <- tryCatch(
-        pathways_graphs(res, logFC, se_track, n_terms = n_terms,
-                        palette = palette_cols, output_dir = dir,
-                        protein_annotations = protein_annotations),
-        error = function(e){
-          warning(tag, "Plot 'kegg_pathways' failed (error): ", conditionMessage(e),
-                  call. = FALSE)
-          set_status("kegg_pathways", "error", conditionMessage(e))
-          NULL
-        })
-      for (nm in names(kegg_plots)){
-        plot_list[[paste0("kegg_", nm)]] <- kegg_plots[[nm]]
-      }
-      se_out <- attr(kegg_plots, "se_track")
-      if (length(kegg_plots) == 0){
-        failed <- c(failed, "kegg_pathways")
-        if (!("kegg_pathways" %in% plot_status$plot)){
-          set_status("kegg_pathways", "error", "no pathway could be drawn")
-        }
-      } else {
-        set_status("kegg_pathways", "ok")
-      }
-    }
-  }
-  
   ###############
   # ORA PLOTS
   ###############
@@ -541,9 +470,7 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
   }
   
   if (!is.null(dir)){
-    # the KEGG pathway plots are already saved as svg
-    png_plots <- names(plot_list)[!startsWith(names(plot_list), "kegg_")]
-    for (nm in png_plots){
+    for (nm in names(plot_list)){
       file <- file.path(dir, paste0(gsub("[^A-Za-z0-9._-]", "_", nm), ".png"))
       
       # ggsave first. If the object is not supported, draw it in a png device
@@ -582,9 +509,6 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
           if (length(plots_bad) > 0) paste0("\n", length(plots_bad), " failed:", lines_of(plots_bad)))
   
   attr(plot_list, "plot_status") <- plot_status
-  
-  # the updated se_track (tables and record of the KEGG plots), if there is one
-  if (!is.null(se_out)) attr(plot_list, "se_track") <- se_out
   
   return(plot_list)
 }
