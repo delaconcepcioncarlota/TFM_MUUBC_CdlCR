@@ -13,16 +13,20 @@
 
 #' A row is kept only if its identification is not ambiguous. The rules are:
 #'
-#'   * One accession without any gene name: kept, with `NA` as gene name (less information is lost).
+#'   * One accession without any gene name or Entrez ID: kept, with `NA` as gene name (less information is lost).
 #'   * Protein group without any gene name: discarded.
 #'   * One accession and one gene: kept.
-#'   * One accession and several genes (`multi_gene`): `"drop"` discards it and `"first"` keeps the
+#'   * One accession and several genes, but only one Entrez ID: kept, with the shortest gene name (the generic one; the
+#'     others are taken as isoforms), with that Entrez ID. If there are several shortest, the first of them. `multi_gene` is not used.
+#'   * One accession and several genes and several Entrez IDs (`multi_gene`): `"drop"` discards it and `"first"` keeps the
 #'     first gene.
 #'   * Protein group (several accessions): kept only if all its accessions match exactly the same gene
 #'     (the identification could be any of the isoforms), and then only its first accession is kept.
 #'     If they match several genes, it is discarded.
-#'   * A group with an accession without gene name is discarded too: it cannot be known that all its
-#'     accessions belong to the same gene.
+#'   * Protein group with an accession without gene name: kept if the gene name of the row (the one given) is the gene found for another
+#'     accession (compared by position, e.g. `NA;GATD3` for `A0A0B4J2D5;P0DPI2` and the given gene `GATD3`). Then the accession that
+#'     matches is kept, with the Entrez ID of that same position (`NA;8209` gives `8209`). If the genes found do not match the given one, or
+#'     another accession has a different gene, it is discarded: it cannot be known that all its accessions belong to the same gene.
 #'
 #' A row has to pass the rule of the genes and the rule of the proteins.
 #'
@@ -31,6 +35,9 @@
 #' @param entrez_sets List with one element per row, the unique Entrez IDs of the row (`NULL` = not used). A row with several
 #'   Entrez IDs is handled as a row with several genes (same rule, `multi_gene`), as a gene with several Entrez IDs is ambiguous too.
 #' @param n_unmapped Number of accessions of each row without any gene name (`NULL` = none).
+#' @param gene_by_acc,entrez_by_acc Genes and Entrez IDs found for each accession of a row, by position: a list with one element per
+#'   row, and in it one character vector per accession (empty if there is none). An element `NULL` means that the row has no
+#'   information by position. `NULL` (default) = not used.
 #' @param multi_gene `"drop"` or `"first"`.
 #' @param use_protein `TRUE` (default) applies the rules of the accessions (protein groups). `FALSE` is for data whose input annotation 
 #'   is not UniProt (`annotation = "EntrezID"` or `"Symbol"`): the accessions were obtained from the genes, so they are not protein groups 
@@ -39,12 +46,14 @@
 #'
 #' @return A list with `keep` (logical, one per row), `reason` (why a row is not kept, `"kept"` if it is),
 #'   `protein_ids` (the first accession of each row), `gene_names` (the genes of each row written with `;`,
-#'   `NA` if there is no gene, which is kept for a single accession) and `one_gene_rows` (protein groups kept because all their accessions match
-#'   one gene).
+#'   `NA` if there is no gene, which is kept for a single accession), `one_gene_rows` (protein groups kept because all their accessions match
+#'   one gene), `by_position` (protein groups kept because the accession that matches the given gene was chosen by position),
+#'   `entrez_ids` and `entrez_from_pos` (the Entrez ID of the accession chosen by position, and the rows where it has to replace the one of the table).
 #' @keywords internal
 #' @noRd
 .resolve_identification <- function(prot_sets, gene_sets, n_unmapped = NULL, entrez_sets = NULL,
-                                    multi_gene = c("drop", "first"), use_protein = TRUE) {
+                                    multi_gene = c("drop", "first"), use_protein = TRUE,
+                                    gene_by_acc = NULL, entrez_by_acc = NULL) {
   
   ###############
   # CHECKING ARGS
@@ -67,10 +76,13 @@
   
   # Several Entrez IDs count as several genes for the multi_gene and protein group rules (not for "no gene name")
   n_gene_names <- n_gene
+  n_entrez     <- rep(NA_integer_, n)
   if (!is.null(entrez_sets)) {
     stopifnot(length(entrez_sets) == n)
-    n_gene <- pmax(n_gene, lengths(entrez_sets))
+    n_entrez <- lengths(entrez_sets)
+    n_gene   <- pmax(n_gene, n_entrez)
   }
+  stopifnot(is.null(gene_by_acc) || length(gene_by_acc) == n, is.null(entrez_by_acc) || length(entrez_by_acc) == n)
   
   ############
   # THE ROWS
@@ -88,8 +100,28 @@
   # Rows that are still candidates (a single accession without gene name is one of them), and the ones with several genes
   # or several accessions
   cand       <- reason == "kept"
-  gene_multi <- cand & n_gene > 1
   prot_multi <- cand & n_prot > 1
+  
+  # One accession with several gene names but only one Entrez ID: the gene is the shortest name (the generic one), so it is not ambiguous
+  shortest_rows <- cand & use_protein & n_prot == 1 & n_gene_names > 1 & !is.na(n_entrez) & n_entrez == 1
+  gene_multi    <- cand & n_gene > 1 & !shortest_rows
+  
+  # Protein group with an accession without gene name: it is kept if the given gene is the one found for another accession (by position)
+  # and no other accession has a different gene. The first accession that matches is the one kept
+  by_pos   <- rep(FALSE, n)
+  pos_kept <- rep(NA_integer_, n)
+  if (use_protein && !is.null(gene_by_acc)) {
+    for (i in which(prot_multi & n_gene <= 1 & n_unmapped > 0)) {
+      gb <- gene_by_acc[[i]]
+      if (is.null(gb) || length(gb) != n_prot[i]) next
+      has_given <- vapply(gb, function(z) any(z %in% gene_sets[[i]]), logical(1))
+      other     <- vapply(gb, function(z) length(z) > 0 && !any(z %in% gene_sets[[i]]), logical(1))
+      if (any(has_given) && !any(other)) {
+        by_pos[i]   <- TRUE
+        pos_kept[i] <- which(has_given)[1]
+      }
+    }
+  }
   
   # Rule of the genes, rows with several different gene names
   fail_gene <- rep(FALSE, n)
@@ -99,7 +131,7 @@
   
   # Rule of the proteins: a protein group is kept only if all its accessions match exactly the same gene (and none of
   # them is without gene name)
-  fail_prot <- use_protein & prot_multi & (n_gene > 1 | n_unmapped > 0)
+  fail_prot <- use_protein & prot_multi & !by_pos & (n_gene > 1 | n_unmapped > 0)
   
   # The reasons, from the most specific to the most general
   reason[fail_prot & n_gene > 1] <- "protein group with several genes"
@@ -115,25 +147,46 @@
   
   # First accession of each row (a protein group that is kept has only one gene, so its first accession is kept)
   # (if use_protein = FALSE the accessions are not changed)
-  protein_ids <- vapply(prot_sets, function(p) {
+  # (a protein group chosen by position keeps the accession that matches the given gene)
+  protein_ids <- vapply(seq_len(n), function(i) {
+    p <- prot_sets[[i]]
     if (!length(p)) NA_character_ 
-    else if (use_protein) p[1] 
-    else paste(p, collapse = ";")
+    else if (!use_protein) paste(p, collapse = ";")
+    else if (by_pos[i]) p[pos_kept[i]]
+    else p[1] 
   }, character(1))
   
-  # Genes of each row written with ";" (only the first one with "first"), NA if there is no gene
-  gene_names <- vapply(gene_sets, function(g) {
-    if (multi_gene == "first") g <- g[seq_len(min(1L, length(g)))]
+  # Genes of each row written with ";" (only the first one with "first", the shortest one if the row has only one Entrez ID),
+  # NA if there is no gene
+  gene_names <- vapply(seq_len(n), function(i) {
+    g <- gene_sets[[i]]
+    if (shortest_rows[i]) g <- g[which.min(nchar(g))]
+    else if (multi_gene == "first") g <- g[seq_len(min(1L, length(g)))]
     paste(g, collapse = ";")
   }, character(1))
   gene_names[n_gene_names == 0] <- NA_character_
   
+  # Entrez ID of the accession chosen by position (NA if that accession has none); only if the loader saved the Entrez IDs by position
+  entrez_ids      <- rep(NA_character_, n)
+  entrez_from_pos <- rep(FALSE, n)
+  if (!is.null(entrez_by_acc)) {
+    for (i in which(by_pos)) {
+      eb <- entrez_by_acc[[i]]
+      if (is.null(eb) || length(eb) != n_prot[i]) next
+      entrez_from_pos[i] <- TRUE
+      if (length(eb[[pos_kept[i]]])) entrez_ids[i] <- eb[[pos_kept[i]]][1]
+    }
+  }
+  
   # one_gene_rows record rows that could belong to any of their isoforms.
-  list(keep          = keep,
-       reason        = reason,
-       protein_ids   = protein_ids,
-       gene_names    = gene_names,
-       one_gene_rows = keep & n_prot > 1 & use_protein)
+  list(keep            = keep,
+       reason          = reason,
+       protein_ids     = protein_ids,
+       gene_names      = gene_names,
+       one_gene_rows   = keep & n_prot > 1 & use_protein,
+       by_position     = keep & by_pos,
+       entrez_ids      = entrez_ids,
+       entrez_from_pos = keep & entrez_from_pos)
 }
 
 #' One accession and one gene per row when the input is a gene (internal)
@@ -301,9 +354,11 @@
 #'
 #' Step of processing_DEPs(). A protein group is kept only if all its accessions match exactly the same gene, and then 
 #' only its first accession is kept; if not, it is removed. A protein group without any gene name is removed too, but a single accession
-#' without gene name is kept, with `NA` as gene name. The rows with 
-#' one accession and several genes follow `multi_gene`: with `"drop"` (default) they are removed, and with `"first"` they are not lost: the table keeps only the 
-#' first gene (and the first Entrez ID), and all the genes of those proteins are saved in the se_track as the result `1prot2multigene`. 
+#' without gene name (or Entrez ID) is kept, with `NA` as gene name. A protein group with an accession without gene name is kept if the 
+#' given gene is the one found for another accession (by position): that accession and its Entrez ID are kept. The rows with 
+#' one accession and several genes are kept with the shortest gene name if they have only one Entrez ID. If they have several, they follow `multi_gene`: 
+#' with `"drop"` (default) they are removed, and with `"first"` they are not lost: the table keeps only the 
+#' first gene (and the first Entrez ID). All the genes of those proteins are saved in the se_track as the result `1prot2multigene`. 
 #' The rows removed are also removed from the SE object (the assay and the data have to keep the same rows), but the
 #' loading function keeps them in its output and in `raw_data`, and the assays of the SE keep the original accessions and gene names.
 #'
@@ -377,20 +432,32 @@
   # Accessions without gene name in each row, read from the table by position saved by the loader ("Gene1;NA;Gene3" -> 1)
   # If the loader did not make this column (e.g. gene names read from the file) the rule is not applied
   # FIX ME on 20261209: be secure that every laoding function make that column (or not)
-  n_unmapped <- NULL
   pa <- S4Vectors::metadata(se_track)$protein_annotations
-  if (use_protein && !is.null(pa) && all(c("Protein.IDs", "Gene.Names.by_accession") %in% names(pa))) {
-    idx        <- match(as.character(x[[protein_col]]), pa$Protein.IDs)
-    n_unmapped <- vapply(strsplit(pa$Gene.Names.by_accession[idx], ";", fixed = TRUE), 
-                         function(p) sum(p == "NA"), integer(1))
-    n_unmapped[is.na(n_unmapped)] <- 0L
+  
+  # What the loader found for each accession of a row, by position ("NA;GATD3" -> list(character(0), "GATD3")): "|" separates the
+  # several values of one accession and "NA" is no value. NULL for a row (or for all) without that information
+  by_position <- function(col) {
+    if (!(use_protein && !is.null(pa) && all(c("Protein.IDs", col) %in% names(pa)))) return(NULL)
+    idx <- match(as.character(x[[protein_col]]), pa$Protein.IDs)
+    lapply(strsplit(as.character(pa[[col]])[idx], ";", fixed = TRUE), function(p) {
+      if (all(is.na(p))) return(NULL)
+      lapply(strsplit(p, "|", fixed = TRUE), function(z) z[!is.na(z) & z != "NA" & nzchar(z)])
+    })
+  }
+  gene_by_acc   <- by_position("Gene.Names.by_accession")
+  entrez_by_acc <- by_position("EntrezID.by_accession")
+  
+  n_unmapped <- NULL
+  if (!is.null(gene_by_acc)) {
+    n_unmapped <- vapply(gene_by_acc, function(r) if (is.null(r)) 0L else sum(lengths(r) == 0L), integer(1))
   }
   
   # A protein group is kept only if all its accessions match exactly the same gene (with its first accession)
   # If the input is a gene (Symbol or EntrezID), one accession and one gene are chosen with the same rules, seen from the genes
   if (use_protein) {
     ident <- .resolve_identification(prot_sets, gene_sets, n_unmapped = n_unmapped, entrez_sets = .pieces(x[[entrez_col]], names_sep),
-                                     multi_gene = multi_gene, use_protein = use_protein)
+                                     multi_gene = multi_gene, use_protein = use_protein,
+                                     gene_by_acc = gene_by_acc, entrez_by_acc = entrez_by_acc)
   } else {
     ident <- .resolve_gene_identification(x, S4Vectors::metadata(se_track)$protein_annotations, annotation = annotation,
                                           protein_col = protein_col, gene_col = gene_col, entrez_col = entrez_col,
@@ -446,6 +513,12 @@
     x[[entrez_col]][multi_rows] <- first_of(x[[entrez_col]][multi_rows])
   }
   
+  # Protein groups kept by position: the Entrez ID of the accession that was kept
+  if (use_protein && any(ident$entrez_from_pos)) {
+    x[[entrez_col]] <- as.character(x[[entrez_col]])
+    x[[entrez_col]][ident$entrez_from_pos] <- ident$entrez_ids[ident$entrez_from_pos]
+  }
+  
   ########
   # REPORT
   ########
@@ -472,6 +545,7 @@
     n_rows_without_protein = if (use_protein) 0L else sum(keep & is.na(ident$protein_ids)),
     n_rows_multi_gene = sum(multi_rows),
     n_rows_without_gene = sum(keep & is.na(ident$gene_names)),
+    n_rows_group_by_position = if (use_protein) sum(ident$by_position) else 0L,
     n_proteins_multi_gene = if (is.null(multi_table)) 0L 
     else nrow(multi_table),
     rows_by_reason = table(ident$reason),
@@ -494,13 +568,19 @@
   # Message with the proteins that have one accession and several genes (kept)
   if (!is.null(multi_table)) {
     message(nrow(multi_table), " protein(s) (", sum(multi_rows), " rows) with one accession and several genes: ",
-            "only the first gene is kept in the table; ",
+            "only one gene is kept in the table (the shortest one if the protein has only one Entrez ID, if not the first one with multi_gene = \"first\"); ",
             "all of them are saved in metadata(se_track)$results[[\"1prot2multigene\"]]")
   }
   
   # Message with the single accessions kept without gene name (NA)
   if (use_protein && any(keep & is.na(ident$gene_names))) {
     message(sum(keep & is.na(ident$gene_names)), " row(s) with one accession kept without gene name (Gene.Names is NA)")
+  }
+  
+  # Message with the protein groups kept because their given gene matches one accession (by position)
+  if (use_protein && any(ident$by_position)) {
+    message(sum(ident$by_position), " row(s) of protein groups with an accession without gene name kept: the accession that matches the gene name ",
+            "was chosen (and its Entrez ID by position). They are in metadata(se_track)$identification$one_gene_groups")
   }
   
   # Message with the kept rows whose gene has no accession in UniProt (only with genes as input)
