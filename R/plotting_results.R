@@ -2,13 +2,16 @@
 #'
 #' plotting all clusterProfiler enrichplot plots
 #'
+#' It is an independent function to make the plots of a result integrating clusterProfiler functoins .
+#' All of them by default, or only the ones indicated in plots param.
+#'
 #' @param res object from GSEA or ORA analysis
 #' @param logFC named numeric vector use to colour genes
 #' @param n_terms number of terms to show in each plot
 #' @param n_sets number of gene sets for gsea
 #' @param dir directory to save the plots as png (NULL as default, not saved)
-#' @param plots to select some plots (FALSE as default, generates every plot available for the result). 
-#' To choose plots they should be given in a vector(c("dotplot", "cnetplot")).
+#' @param plots plots to make. `"ALL"` (default) generates every plot available for the result (`FALSE` does the same, it is kept for
+#' compatibility). To choose plots they should be given in a vector (`c("dotplot", "cnetplot")`).
 #' Plots available:
 #' 
 #' common (plots that work for both ORA and GSEA):
@@ -40,7 +43,7 @@
 #'   \item 'gseaplot2'
 #'   \item 'gseaplot2_multi'
 #'   \item 'gsearank'
-#'   \item 'hplot'
+#'   \item 'hplot' (needs ggHoriPlot, in Suggests)
 #'   \item 'barplot_nes'
 #' }
 #' 
@@ -86,7 +89,7 @@
 #' @export
 
 plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
-                                dir = NULL, plots = FALSE, palette = NULL,
+                                dir = NULL, plots = "ALL", palette = NULL,
                                 se_track = NULL, comparison = NULL, label = NULL, protein_annotations = NULL){
   
   #########
@@ -154,12 +157,14 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
   kegg_inputs <- !is.null(se_track) || !is.null(protein_annotations)
   se_out <- NULL
   
-  if (isFALSE(plots)){
+  # "ALL" is the default
+  all_plots <- isFALSE(plots) || (is.character(plots) && length(plots) == 1 && !is.na(plots) && toupper(plots) == "ALL")
+  if (all_plots){
     selected <- available_plots
     if (!kegg_inputs) selected <- setdiff(selected, "kegg_pathways")
   } else {
     if (!is.character(plots)){
-      stop("'plots' must be FALSE (all the plots) or a character vector")
+      stop("'plots' must be \"ALL\" (all the plots) or a character vector with the names of the plots")
     }
     unknown <- setdiff(plots, available_plots)
     if (length(unknown) > 0){
@@ -175,8 +180,7 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
   old_opts <- options(rlang_interactive = FALSE)
   on.exit(options(old_opts), add = TRUE)
   
-  # Packages needed by some plots (checked now, to say it clearly)
-  needed_pkgs  <- c(upsetplot = "ggupset", ridgeplot = "ggridges", goplot = "ggarchery")
+  needed_pkgs  <- c(upsetplot = "ggupset", ridgeplot = "ggridges", goplot = "ggarchery", hplot = "ggHoriPlot")
   needed_pkgs  <- needed_pkgs[names(needed_pkgs) %in% selected]
   missing_pkgs <- needed_pkgs[!vapply(needed_pkgs, requireNamespace, logical(1), quietly = TRUE)]
   if (length(missing_pkgs) > 0){
@@ -200,48 +204,9 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
   # PALETTE
   ##########
   
-  palette_cols <- NULL
+  palette_cols <- .palette_colours(palette)
   
   if (!is.null(palette)){
-    
-    if (!is.character(palette) || anyNA(palette)){
-      stop("'palette' must be NULL, a palette name or a vector of colours")
-    }
-    
-    if (length(palette) == 1){
-      
-      # A single value must be the name of a palette
-      brewer_info <- NULL
-      if (requireNamespace("RColorBrewer", quietly = TRUE)){
-        brewer_info <- RColorBrewer::brewer.pal.info
-      }
-      hcl_names <- grDevices::hcl.pals()
-      
-      if (!is.null(brewer_info) && palette %in% rownames(brewer_info)){
-        if (brewer_info[palette, "category"] == "qual"){
-          warning("'", palette, "' is a qualitative palette: it is not ideal for ",
-                  "continuous colour scales", call. = FALSE)
-        }
-        palette_cols <- RColorBrewer::brewer.pal(brewer_info[palette, "maxcolors"], palette)
-      } else if (tolower(palette) %in% tolower(hcl_names)){
-        hcl_name     <- hcl_names[tolower(hcl_names) == tolower(palette)][1]
-        palette_cols <- grDevices::hcl.colors(9, hcl_name)
-      } else {
-        stop("'palette' has only one value and it is not the name of a palette (RColorBrewer ",
-             "or grDevices::hcl.pals()): ", palette, ". To give colours use a vector ",
-             "with at least two colours")
-      }
-      
-    } else {
-      
-      valid <- vapply(palette, function(x){
-        !inherits(try(grDevices::col2rgb(x), silent = TRUE), "try-error")
-      }, logical(1))
-      if (!all(valid)){
-        stop("'palette' has invalid colours: ", paste(palette[!valid], collapse = ", "))
-      }
-      palette_cols <- palette
-    }
     
     # enrichplot function used to colour the plots
     if (!("set_enrichplot_color" %in% getNamespaceExports("enrichplot"))){
@@ -266,13 +231,7 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
     invisible(NULL)
   }
   
-  # FIX ME for 20261209: un plot "no aplicable" es uno que no se puede dibujar por cómo son los datos (por ejemplo, muy pocos términos
-  # enriquecidos, o términos con el mismo nombre), y no por un fallo del código ni por falta de un paquete. Se reconoce
-  # porque el texto del error contiene alguno de estos patrones; si no contiene ninguno, se cuenta como "error".
-  # Los últimos cuatro patrones se han añadido a partir de los fallos de MKEGG (treeplot con 2 términos) y de
-  # Pathway Commons (términos repetidos como "Glycolysis"). Se pueden cambiar sin tocar el código con
-  # options(PROA.not_applicable_patterns = c("...", "...")); para ver los mensajes reales usa collect_plot_failures()
-  # (dev_refine_not_applicable.R)
+  # FIX ME for 20261209: un plot "no aplicable" es uno que no se puede dibujar por cómo son los datos
   not_applicable_patterns <- getOption("PROA.not_applicable_patterns",
                                        c("no (enriched )?term", "no gene", "not enough", "at least",
                                          "only one", "only 1", "too few", "empty", "zero",
@@ -282,7 +241,9 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
                                          "must be between 1 and",
                                          "non-unique value when setting 'row.names'",
                                          "row.names. duplicados", "duplicate 'row.names'",
-                                         "Length of new attribute value"))
+                                         "Length of new attribute value",
+                                         # FIX ME: treeplot of a result whose terms do not form clusters (data.frame() error)
+                                         "arguments imply differing number of rows"))
   classify_failure <- function(msg){
     if (length(not_applicable_patterns) > 0 &&
         any(vapply(not_applicable_patterns, grepl, logical(1), x = msg, ignore.case = TRUE))){
@@ -300,7 +261,7 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
     selected <- setdiff(selected, names(missing_pkgs))
   }
   
-  # Muffling the message of geom_line() ("Each group consists of only one observation...") 
+  # Muffling the message of geom_line()
   quiet_ggplot <- function(expr){
     withCallingHandlers(expr, message = function(m){
       if (grepl("Each group consists of only one observation|group aesthetic", conditionMessage(m))){
@@ -630,25 +591,23 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
 
 #' Venn diagram of two to seven sets
 #'
-#' @param sets named list of vectors, e.g. `list(Spectronaut = a, NADIA = b)`
+#' @param sets named list of vectors, e.g. `list(Spectronaut = vector_a, NADIA = vector_b)`
 #' @param title title of the plot
-#' @param font font family of the texts, which has to be installed in the computer (nothing is downloaded).
-#'   By default it is taken from `getOption("PROA.font")`; if it is `NULL`, the font of the graphics device is used
-#' @param low,high colours of the regions with the lowest and the highest counts. The border of each region is
-#'   a darker tone of its fill
+#' @param font font family of the texts (which has to be installed in the computer).
+#'   By default it is taken from `getOption("PROA.font")`. If it is `NULL`, the font of the graphics device is used.
+#' @param low,high colours of the regions with the lowest and the highest counts. FIX ME: specify which colours are allowed.
 #' @param file path of the file to export the plot to. `NULL` (default) does not export it
 #' @param format format of the exported file: `"svg"` (default), `"png"`, `"pdf"` or `"tiff"`
 #' @param width,height size of the exported file, in inches
 #' @param dpi resolution of the `"png"` and `"tiff"` files
-#' @param interactive if `TRUE` an interactive widget (`ggiraph`) is returned: when the mouse is over a region it shows the
-#'   elements of the region (`max_items` at most). If `ggiraph` is not installed, a warning says how to install it and the
-#'   static plot is returned. The exported `file` is always the static plot
+#' @param interactive if `TRUE` an interactive widget is returned. If ggiraph package is not installed, a static plot is returned. 
+#'   The exported `file` is always the static plot.
 #' @param items named character vector used to write the elements in the tooltips (names: the elements of `sets`, values: what is
 #'   shown, e.g. the gene names). By default, the elements themselves
 #' @param max_items maximum number of elements written in the tooltip of each region
+#' @param click only with `interactive = TRUE`. 
 #'
-#' @return a `ggplot` object (a `girafe` widget if `interactive = TRUE`). If `font` is not `NULL`, `showtext` is left
-#'   activated so the font is also used when the object is printed
+#' @return a `ggplot` object (a `girafe` widget if `interactive = TRUE`).
 #'
 #' @examples
 #' # The font can be set once for the whole session
@@ -659,7 +618,7 @@ plot_all_enrichment <- function(res, logFC = NULL, n_terms = 5, n_sets = 5,
 venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "#E3F4F1", high = "#3A9E9B",
                       file = NULL, format = c("svg", "png", "pdf", "tiff"),
                       width = 7, height = 5.5, dpi = 300,
-                      interactive = FALSE, items = NULL, max_items = 5){
+                      interactive = FALSE, items = NULL, max_items = 5, click = NULL){
 
   ################
   # CHECKING ARGS
@@ -673,10 +632,12 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
               is.null(file) || (is.character(file) && length(file) == 1),
             "'interactive' has to be TRUE or FALSE" = isTRUE(interactive) || isFALSE(interactive),
             "'max_items' has to be a number greater than 0" =
-              is.numeric(max_items) && length(max_items) == 1 && max_items >= 1)
+              is.numeric(max_items) && length(max_items) == 1 && max_items >= 1,
+            "'click' has to be NULL or a single character string" =
+              is.null(click) || (is.character(click) && length(click) == 1 && !is.na(click)))
   format <- match.arg(format)
 
-  # FIX ME: without ggiraph the static plot is returned
+  # Without ggiraph the static plot is returned
   if (interactive && !requireNamespace("ggiraph", quietly = TRUE)){
     warning("Package 'ggiraph' is needed for the interactive Venn diagram and it is not installed: ",
             "install it with install.packages(\"ggiraph\"). The static plot is returned", call. = FALSE)
@@ -756,13 +717,18 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
     if (interactive){
       region_items <- tryCatch(as.data.frame(ggVennDiagram::venn_region(venn_data)), error = function(e) NULL)
       esc <- function(x) htmltools::htmlEscape(as.character(x))
+      # Name of a region: the names of its sets joined with "/"
+      region_nm <- function(i){
+        k <- if (is.null(region_items)) NA_integer_ else match(i, region_items$id)
+        if (!is.na(k) && "name" %in% names(region_items)) region_items$name[k]
+        else if ("name" %in% names(regions)) regions$name[regions$id == i][1] else as.character(i)
+      }
       tip <- vapply(unique(regions$id), function(i){
         k     <- if (is.null(region_items)) NA_integer_ else match(i, region_items$id)
         elems <- if (is.na(k)) character(0) else as.character(unlist(region_items$item[[k]]))
         shown <- if (is.null(items)) elems else ifelse(is.na(items[elems]), elems, items[elems])
         shown <- sort(unique(as.character(shown)))
-        nm    <- if (!is.na(k) && "name" %in% names(region_items)) region_items$name[k]
-                 else if ("name" %in% names(regions)) regions$name[regions$id == i][1] else as.character(i)
+        nm    <- region_nm(i)
         paste0("<b>", esc(gsub("/", " & ", nm, fixed = TRUE)), "</b><br/>", length(elems), " in this region",
                if (length(shown) > 0) paste0("<br/>", esc(paste(utils::head(shown, max_items), collapse = ", ")),
                                              if (length(shown) > max_items) paste0("<br/>... and ", length(shown) - max_items, " more")))
@@ -771,9 +737,27 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
       count_id        <- if ("id" %in% names(counts)) counts$id else regions$id[match(counts$name, regions$name)]
       counts$tooltip  <- tip[match(count_id, unique(regions$id))]
       counts$id       <- count_id
+
+      # JavaScript of the click (the sets of the region, in alphabetical order and joined with " & "; the quotes and the
+      # backslashes are escaped, because the text is written between single quotes)
+      if (!is.null(click)){
+        key <- vapply(unique(regions$id), function(i){
+          key <- paste(sort(strsplit(region_nm(i), "/", fixed = TRUE)[[1]]), collapse = " & ")
+          key <- gsub("\\", "\\\\", key, fixed = TRUE)
+          gsub("'", "\\'", key, fixed = TRUE)
+        }, character(1))
+        js              <- vapply(key, function(k) gsub("{region}", k, click, fixed = TRUE), character(1))
+        regions$onclick <- js[match(regions$id, unique(regions$id))]
+        counts$onclick  <- js[match(counts$id, unique(regions$id))]
+      }
     }
 
-    polygon_layer <- if (interactive){
+    polygon_layer <- if (interactive && !is.null(click)){
+      ggiraph::geom_polygon_interactive(ggplot2::aes(x = .data$X, y = .data$Y, group = .data$id, fill = .data$count,
+                                                     colour = .data$border, tooltip = .data$tooltip,
+                                                     data_id = .data$id, onclick = .data$onclick),
+                                        data = regions, linewidth = 0.9)
+    } else if (interactive){
       ggiraph::geom_polygon_interactive(ggplot2::aes(x = .data$X, y = .data$Y, group = .data$id, fill = .data$count,
                                                      colour = .data$border, tooltip = .data$tooltip,
                                                      data_id = .data$id),
@@ -783,7 +767,11 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
                                          fill = .data$count, colour = .data$border),
                             data = regions, linewidth = 0.9)
     }
-    count_layer <- if (interactive){
+    count_layer <- if (interactive && !is.null(click)){
+      ggiraph::geom_text_interactive(ggplot2::aes(x = .data$X, y = .data$Y, label = .data$count,
+                                                  tooltip = .data$tooltip, onclick = .data$onclick),
+                                     data = counts, family = family, size = 4.5)
+    } else if (interactive){
       # no data_id: the tooltip works but the text is not highlighted when the mouse is over it
       ggiraph::geom_text_interactive(ggplot2::aes(x = .data$X, y = .data$Y, label = .data$count,
                                                   tooltip = .data$tooltip),
@@ -843,8 +831,10 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
                            ggiraph::opts_tooltip(css = paste0("background:#FFFFFF;color:#2C2C2A;border:1px solid #12908E;",
                                                               "border-radius:4px;padding:6px 8px;font-size:12px;"),
                                                  use_fill = FALSE),
-                           ggiraph::opts_hover(css = "stroke:#0B6E6B;stroke-width:3px;"),
-                           ggiraph::opts_sizing(rescale = TRUE, width = 1)))
+                           ggiraph::opts_hover(css = paste0("stroke:#0B6E6B;stroke-width:3px;", if (!is.null(click)) "cursor:pointer;")),
+                           ggiraph::opts_sizing(rescale = TRUE, width = 1),
+                           # no PNG button: FIX ME: activate it!!! the figures are downloaded only as svg (button of the report)
+                           ggiraph::opts_toolbar(saveaspng = FALSE, hidden = "saveaspng")))
   }
 
   p
@@ -871,7 +861,8 @@ venn_plot <- function(sets, title = NULL, font = getOption("PROA.font"), low = "
 #' @param interactive if `TRUE`, the list also has the interactive Venn (`interactive`, a `ggiraph` widget) that shows, for
 #'   each region, up to `max_items` gene names (`Gene.Names` of `DEPs`; the IDs if they are not given). It needs `ggiraph`
 #' @param max_items maximum number of genes written in the tooltip of each region
-#' @param ... other arguments of `venn_plot()` (`title`, `font`, `low`, `high`, `file`, `format`, `width`, `height`, `dpi`)
+#' @param ... other arguments of `venn_plot()` (`title`, `font`, `low`, `high`, `file`, `format`, `width`, `height`, `dpi`, and `click`, the
+#'   JavaScript that is run when a region of the interactive diagram is clicked)
 #'
 #' @return A list with:
 #' \itemize{
@@ -1043,4 +1034,60 @@ enrichment_venn <- function(results, DEPs = NULL, comparison = NULL, interactive
   if ("label_format_cladelab" %in% fm) args$label_format_cladelab <- wrap
   
   args
+}
+
+#' Colours of a palette
+#'
+#' Converts the `palette` argument (a palette name of RColorBrewer or of [grDevices::hcl.pals()], or a vector of at least
+#' two colours) into a vector of colours.
+#'
+#' @param palette `NULL`, the name of a palette or a vector of colours.
+#' @return A vector of colours, or `NULL` if `palette` is `NULL`.
+#' @noRd
+.palette_colours <- function(palette){
+  palette_cols <- NULL
+  
+  if (!is.null(palette)){
+    
+    if (!is.character(palette) || anyNA(palette)){
+      stop("'palette' must be NULL, a palette name or a vector of colours")
+    }
+    
+    if (length(palette) == 1){
+      
+      # A single value must be the name of a palette
+      brewer_info <- NULL
+      if (requireNamespace("RColorBrewer", quietly = TRUE)){
+        brewer_info <- RColorBrewer::brewer.pal.info
+      }
+      hcl_names <- grDevices::hcl.pals()
+      
+      if (!is.null(brewer_info) && palette %in% rownames(brewer_info)){
+        if (brewer_info[palette, "category"] == "qual"){
+          warning("'", palette, "' is a qualitative palette: it is not ideal for ",
+                  "continuous colour scales", call. = FALSE)
+        }
+        palette_cols <- RColorBrewer::brewer.pal(brewer_info[palette, "maxcolors"], palette)
+      } else if (tolower(palette) %in% tolower(hcl_names)){
+        hcl_name     <- hcl_names[tolower(hcl_names) == tolower(palette)][1]
+        palette_cols <- grDevices::hcl.colors(9, hcl_name)
+      } else {
+        stop("'palette' has only one value and it is not the name of a palette (RColorBrewer ",
+             "or grDevices::hcl.pals()): ", palette, ". To give colours use a vector ",
+             "with at least two colours")
+      }
+      
+    } else {
+      
+      valid <- vapply(palette, function(x){
+        !inherits(try(grDevices::col2rgb(x), silent = TRUE), "try-error")
+      }, logical(1))
+      if (!all(valid)){
+        stop("'palette' has invalid colours: ", paste(palette[!valid], collapse = ", "))
+      }
+      palette_cols <- palette
+    }
+    
+  }
+  palette_cols
 }
