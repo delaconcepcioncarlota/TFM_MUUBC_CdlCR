@@ -10,8 +10,9 @@
 #'
 #' If ortholog, it should be warning at the begining of the html report on orange (also in R console with warning).
 #' The tissue quality control with PaGenBase: 10.1371/journal.pone.0080747n will be included at the beginig taking DEPs in count.
-#' For each functional annotation (ORA or GSEA result) every plot available is generated (see [plot_all_enrichment()]),
-#' including the KEGG coloured pathways.
+#' The report shows the tables and plots of each functional annotation (ORA or GSEA result) and the KEGG coloured pathways
+#' (the most significant ones, see `n_kegg_maps`). The rest of the plots of an annotation (dotplot, cnetplot, emapplot...) are not
+#' generated here: they can be made with [plot_all_enrichment()], that is an independent function.
 #'
 #' The significant proteins which are not associated to any enriched term are analyzed individually, for each comparison
 #' (see [relevance_significant_proteins()] and [protein_interactors()]): they are searched in STRING following their relevance
@@ -31,7 +32,8 @@
 #' `"functional_analysis"` is used. If the name has the extension `.zip` or `.html` it is removed.
 #' @param include_tracking if `TRUE` the steps of `se_track` are shown at the end of the report.
 #' @param n_terms number of terms shown in each plot.
-#' @param n_sets number of gene sets shown in the GSEA plots.
+#' @param n_kegg_maps number of KEGG pathways (or MKEGG modules) shown in the report for each result (5 by default): the ones with the
+#' lowest adjusted p-value that could be drawn. It cannot be higher than `n_terms`, the number of maps that are drawn.
 #' @param n_ppi_proteins number of proteins of the PPIs result of each comparison: the proteins with PPIs and,
 #' if there are less than `n_ppi_proteins`, the most relevant ones without PPIs (with their GO terms and, if the species is
 #' Homo sapiens, their PE and FE of the HPP Portal).
@@ -41,10 +43,9 @@
 #' same genes, universe and cut-offs as the GO (or WikiPathways) ORA result of the comparison, and the GSEA analysis the same ranked
 #' list as the GO (or WikiPathways) GSEA result. It is only done for the analyses (ORA / GSEA) that are given. The results are saved in
 #' `metadata(se_track)$results` as `DO_ORA_<comparison>` and `DO_GSEA_<comparison>`.
-#' @param palette colour palette of the plots (`NULL`, the default colours of each plot). A vector of at least two
+#' @param palette colour palette of the KEGG pathway maps (`NULL`, the default colours). A vector of at least two
 #' colours (`c("#e06663", "#327eba")`) or the name of a RColorBrewer palette (`"Blues"`, `"RdBu"`) or of a
-#' [grDevices::hcl.colors()] palette (`"viridis"`). It is passed to [plot_all_enrichment()], which gives a warning
-#' for the plots that cannot use it. It also colours the KEGG pathway maps (`pathways_graphs()`).
+#' [grDevices::hcl.colors()] palette (`"viridis"`). It colours the KEGG pathway maps (`pathways_graphs()`).
 #' @section Font of the report:
 #' The report uses the Montserrat font if it is installed in the computer that opens the html (it is not downloaded),
 #' and the default sans-serif font of the system if not. To use another font, set it before the call:
@@ -52,14 +53,8 @@
 #'
 #' @param hpp_table table downloaded from the HPP Portal with the FE scores (see [HPP_portal_info()]).
 #'
-#' @return Invisibly, the path of the zip file (`<export_dir>/<file_name>.zip`, by default `functional_analysis.zip`) with:
-#' \itemize{
-#'   \item `<file_name>.html`, the report
-#'   \item `pics/<annotation>/`, the plots of each annotation, and `pics/PPIs/`, the PPI networks (svg)
-#'   \item `pics/GO_barplots/`, the GO barplots of the report as png (one per subontology and the three together)
-#'   \item `tables/`, `plots_report.tsv`, the non annotated proteins, and in `tables/PPIs/` the interactions
-#'   downloaded from STRING and the tables of each protein
-#' }
+#' @return Invisibly, the path of the zip file (`<export_dir>/<file_name>.zip`, by default `functional_analysis.zip`) with the
+#' report `<file_name>.html`. The plots and the tables are inside the html (they can be exported from it).
 #' The updated `se_track` is in `attr(x, "se_track")`: do `se_track <- attr(x, "se_track")` to keep it.
 #'
 #' Review: Publication-ready and specialized views (34) and Reproducibility record (35)
@@ -70,7 +65,7 @@
 
 functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, comparison = "ALL",
                                 export_dir = getwd(), file_name = NULL, include_tracking = FALSE,
-                                n_terms = 10, n_sets = 5, n_ppi_proteins = 5, DO_ont = "HDO",
+                                n_terms = 10, n_ppi_proteins = 5, n_kegg_maps = 5, DO_ont = "HDO",
                                 palette = NULL, hpp_table = getOption("PROA.hpp_table")){
 
   #########
@@ -78,12 +73,21 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   #########
 
   if (!rmarkdown::pandoc_available()){
-  stop("Pandoc is needed to generate the report and it was not found. It is included with RStudio; ",
-       "otherwise install it from https://pandoc.org/installing.html")
+  stop("Pandoc is needed to generate the report and it was not found. It is included with RStudio. ",
+       "Otherwise install it from https://pandoc.org/installing.html")
   }
 
   if (!is.numeric(n_ppi_proteins) || length(n_ppi_proteins) != 1 || n_ppi_proteins < 1){
     stop("'n_ppi_proteins' must be a number greater than 0")
+  }
+
+  # Number of KEGG maps shown in the report
+  if (!is.numeric(n_kegg_maps) || length(n_kegg_maps) != 1 || is.na(n_kegg_maps) || n_kegg_maps < 1){
+    stop("'n_kegg_maps' must be a number greater than 0")
+  }
+  if (n_kegg_maps > n_terms){
+    warning("'n_kegg_maps' (", n_kegg_maps, ") is higher than 'n_terms' (", n_terms, "), the number of maps that are drawn: ",
+            "at most ", n_terms, " will be shown", call. = FALSE)
   }
 
   # DO_ont: HDO (default) or HPO
@@ -295,13 +299,12 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   # TEMPORARY FOLDER
   ##################
 
-  # Everything is built in a temporary folder and only the zip is left in export_dir.
+  # Everything is built in a temporary folder and only the zip (with the html) is left in export_dir.
+  # pics/ is only a working folder: the svg of the KEGG maps and of the PPI networks are embedded in the html
   # If something fails, the folder is NOT deleted (the path is shown) so the plots already made are not lost
   tmp_dir    <- file.path(tempdir(), paste0("functional_analysis_", format(Sys.time(), "%Y%m%d%H%M%S")))
   pics_dir   <- file.path(tmp_dir, "pics")
-  tables_dir <- file.path(tmp_dir, "tables")
   dir.create(pics_dir, recursive = TRUE)
-  dir.create(file.path(tables_dir, "PPIs"), recursive = TRUE)
 
   success <- FALSE
   on.exit({
@@ -331,131 +334,61 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
     fc[!is.na(names(fc)) & names(fc) != "" & !duplicated(names(fc))]
   }
 
-  # One folder per annotation inside pics/. All the plots available for each type of result are generated
-  all_plots   <- list()
-  plot_report <- list()
-  kegg_svgs   <- character(0) # svg of the most significant pathway of each KEGG / MKEGG result
-  kegg_plots  <- list()       # the same plot (ggplot) of each result, for the interactive version of the report
+  # Only the KEGG / MKEGG maps are drawn here (the plot_all_enrichment() plots are not part of the report). One folder per result inside pics/
+  palette_cols <- .palette_colours(palette)
+  kegg_svgs    <- list()       # svg of the n_kegg_maps most significant pathways of each KEGG / MKEGG result (named with the ID of the term)
+  kegg_plots   <- list()       # the same plots (ggplot) of each result, for the interactive version of the report
 
-  for (i in seq_len(nrow(enr_index))){
+  kegg_rows <- which(vapply(enr_index$name, function(nm) isTRUE(.res_ontology(enrichment_data[[nm]]) %in% c("KEGG", "MKEGG")), logical(1)))
+
+  for (i in kegg_rows){
     nm  <- enr_index$name[i]
     res <- enrichment_data[[nm]]
 
     # Every functional analysis is separated by a line, with its name in bold
     message("\n", strrep("-", 60))
-    message("Plotting ", crayon::bold(nm), " (", i, "/", nrow(enr_index), ")")
+    message("Drawing the KEGG maps of ", crayon::bold(nm))
 
-    # kegg_pathways is only requested for KEGG and MKEGG results (pathways_graphs draws pathways and modules)
-    is_kegg <- isTRUE(.res_ontology(res) %in% c("KEGG", "MKEGG"))
-
-    plots_nm <- tryCatch(
-      plot_all_enrichment(res,
-                          logFC      = fc_for(res, enr_index$comparison[i]),
-                          n_terms    = n_terms,
-                          n_sets     = n_sets,
-                          dir        = file.path(pics_dir, gsub("[^A-Za-z0-9._-]", "_", nm)),
-                          plots      = FALSE,
-                          palette    = palette,
-                          se_track   = if (is_kegg) se else NULL,
-                          comparison = enr_index$comparison[i],
-                          label      = nm),
-      error = function(e){
-        warning("[", nm, "] plots failed (error): ", conditionMessage(e), call. = FALSE)
-        structure(list(), plot_status = data.frame(plot = "all", status = "error",
-                                                   reason = conditionMessage(e),
-                                                   stringsAsFactors = FALSE))
-      }
-    )
-
-    # The KEGG plots update se_track (pathway tables and record of the run)
-    if (!is.null(attr(plots_nm, "se_track"))){
-      se <- attr(plots_nm, "se_track")
-    }
-
-    all_plots[[nm]] <- plots_nm
-
-    # pathways_graphs() function saves one svg per pathway (named after its ID) in the folder of the annotation.
-    if (is_kegg){
-      kegg_res   <- as.data.frame(res)
-      kegg_res   <- kegg_res[order(kegg_res$p.adjust), , drop = FALSE]
-      kegg_files <- file.path(pics_dir, gsub("[^A-Za-z0-9._-]", "_", nm),
-                              paste0(gsub("[^A-Za-z0-9_.-]", "_", kegg_res$ID), ".svg"))
-      kegg_files <- kegg_files[file.exists(kegg_files)]
-      # Only the most significant one is shown in the report
-      if (length(kegg_files) > 0){
-        kegg_svgs[nm] <- kegg_files[1]
-      }
-      # The plot of the most significant pathway that was drawn (plots are named kegg_<ID>)
-      kegg_hit <- paste0("kegg_", kegg_res$ID)
-      kegg_hit <- kegg_hit[kegg_hit %in% names(plots_nm)]
-      if (length(kegg_hit) > 0){
-        kp <- plots_nm[[kegg_hit[1]]]
-        attr(kp, "pathway_id") <- sub("^kegg_", "", kegg_hit[1])
-        kegg_plots[[nm]] <- kp
-      }
-    }
-
-    status <- attr(plots_nm, "plot_status")
-    if (!is.null(status) && nrow(status) > 0){
-      plot_report[[nm]] <- cbind(annotation = nm, status, row.names = NULL)
-    }
-  }
-
-  # Disease Ontology results: tables and plots (pics/DO_<analysis>_<comparison>/)
-  for (nm_do in names(do_results)){
-    item <- do_results[[nm_do]]
-    res  <- item$result
-    df_do <- as.data.frame(res)
-
-    safe <- gsub("[^A-Za-z0-9._-]", "_", nm_do)
-    utils::write.table(df_do, file.path(tables_dir, paste0(safe, ".tsv")),
-                       sep = "\t", quote = FALSE, row.names = FALSE)
-
-    message("\n", strrep("-", 60))
-    message("Plotting ", crayon::bold(nm_do))
-
-    if (nrow(df_do) == 0){
-      message("No enriched disease terms: nothing to plot")
+    fc <- fc_for(res, enr_index$comparison[i])
+    if (is.null(fc) || length(fc) == 0 || nrow(as.data.frame(res)) == 0){
+      warning("[", nm, "] the KEGG maps could not be drawn: there is no logFC or no enriched terms", call. = FALSE)
       next
     }
 
-    fc_do <- NULL
-    if (all(c("EntrezID", "logFC") %in% names(DEPs_df))){
-      fc_data <- DEPs_df[DEPs_df$Comparison == item$comparison, ]
-      fc_do   <- stats::setNames(fc_data$logFC, fc_data$EntrezID)
-      fc_do   <- fc_do[!is.na(names(fc_do)) & names(fc_do) != "" & !duplicated(names(fc_do))]
-    }
-
-    plots_do <- tryCatch(
-      plot_all_enrichment(res, logFC = fc_do, n_terms = n_terms, n_sets = n_sets,
-                          dir = file.path(pics_dir, safe), plots = FALSE, palette = palette,
-                          comparison = item$comparison, label = nm_do),
+    kegg_dir <- file.path(pics_dir, gsub("[^A-Za-z0-9._-]", "_", nm))
+    drawn <- tryCatch(
+      pathways_graphs(res, fc, se, n_terms = n_terms, palette = palette_cols, output_dir = kegg_dir,
+                      comparison = enr_index$comparison[i]),
       error = function(e){
-        warning("[", nm_do, "] plots failed (error): ", conditionMessage(e), call. = FALSE)
-        structure(list(), plot_status = data.frame(plot = "all", status = "error",
-                                                   reason = conditionMessage(e),
-                                                   stringsAsFactors = FALSE))
+        warning("[", nm, "] the KEGG maps could not be drawn (error): ", conditionMessage(e), call. = FALSE)
+        NULL
       })
 
-    all_plots[[nm_do]] <- plots_do
-    status <- attr(plots_do, "plot_status")
-    if (!is.null(status) && nrow(status) > 0){
-      plot_report[[nm_do]] <- cbind(annotation = nm_do, status, row.names = NULL)
+    # The maps update se_track (pathway tables and record of the run)
+    if (!is.null(attr(drawn, "se_track"))){
+      se <- attr(drawn, "se_track")
     }
-  }
+    if (length(drawn) == 0) next
 
-  # GO barplots that the report shows as interactive charts are saved as png in pics/GO_barplots/
-  tryCatch(
-    .save_go_barplots(enrichment_data, enr_index, n_terms, file.path(pics_dir, "GO_barplots")),
-    error = function(e){
-      warning("The GO barplots could not be saved as png: ", conditionMessage(e), call. = FALSE)
-    })
-
-  plot_report <- if (length(plot_report) > 0) do.call(rbind, unname(plot_report)) else NULL
-
-  if (!is.null(plot_report)){
-    utils::write.table(plot_report, file.path(tables_dir, "plots_report.tsv"),
-                       sep = "\t", quote = FALSE, row.names = FALSE)
+    # pathways_graphs() saves one svg per pathway (named after its ID) in the folder of the result
+    kegg_res   <- as.data.frame(res)
+    kegg_res   <- kegg_res[order(kegg_res$p.adjust), , drop = FALSE]
+    kegg_files <- file.path(kegg_dir, paste0(gsub("[^A-Za-z0-9_.-]", "_", kegg_res$ID), ".svg"))
+    names(kegg_files) <- kegg_res$ID
+    kegg_files <- kegg_files[file.exists(kegg_files)]
+    # The n_kegg_maps most significant ones that were drawn (the ones that cannot be drawn are not there, so the next ones are shown)
+    if (length(kegg_files) > 0){
+      kegg_svgs[[nm]] <- utils::head(kegg_files, n_kegg_maps)
+    }
+    # The plots of those pathways (named with their ID), in the same order
+    kegg_ids <- utils::head(kegg_res$ID[kegg_res$ID %in% names(drawn)], n_kegg_maps)
+    if (length(kegg_ids) > 0){
+      kegg_plots[[nm]] <- stats::setNames(lapply(kegg_ids, function(id){
+        p <- drawn[[id]]
+        attr(p, "pathway_id") <- id
+        p
+      }), kegg_ids)
+    }
   }
 
   ################
@@ -491,11 +424,6 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
     }
     non_annotated[[comp]] <- rel_df
 
-    utils::write.table(as.data.frame(rel_df),
-                       file.path(tables_dir, paste0("non_annotated_proteins_",
-                                                    gsub("[^A-Za-z0-9._-]", "_", comp), ".tsv")),
-                       sep = "\t", quote = FALSE, row.names = FALSE)
-
     # The proteins are the ones that protein_interactors() selects; the other functions work on the same proteins
     se <- run_step(se, "PPIs", comp, protein_interactors, n_proteins = n_ppi_proteins)
 
@@ -515,57 +443,6 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   if (length(ppi_results) == 0){
     warning("No PPIs were obtained for any comparison",
             if (length(ppi_failures) > 0) paste0(": ", paste(ppi_failures, collapse = " | ")), call. = FALSE)
-  }
-
-  ####################
-  # SAVING PPI TABLES
-  ####################
-
-  # The interactions downloaded from STRING and the table of each protein are saved as tsv
-  for (nm in names(ppi_results)){
-    r <- ppi_results[[nm]]
-
-    # One folder for each protein: <comparison>_<gene>_<UniProt id>
-    accession   <- trimws(strsplit(as.character(r$protein), ";", fixed = TRUE)[[1]][1])
-    protein_dir <- file.path(tables_dir, "PPIs",
-                             gsub("[^A-Za-z0-9._-]", "_", paste(r$comparison, r$gene, accession, sep = "_")))
-    dir.create(protein_dir, recursive = TRUE, showWarnings = FALSE)
-
-    save_tsv <- function(x, file){
-      utils::write.table(x, file.path(protein_dir, file), sep = "\t", quote = FALSE, row.names = FALSE)
-    }
-
-    # Proteins without PPIs have no interactions (NULL): only their GO terms and HPP information are saved
-    if (!is.null(r$interactors_table)){
-      save_tsv(r$interactions, "interactions.tsv")
-      save_tsv(r$network, "network.tsv")
-      save_tsv(r$interactors_table, "interactors_table.tsv")
-    }
-    if (!is.null(r$GO_term)){
-      save_tsv(r$GO_term, "GO_terms.tsv")
-    }
-    # KEGG pathways and modules shared by the protein and its interactors of the data
-    if (!is.null(r$shared_KEGG)){
-      save_tsv(r$shared_KEGG, "shared_KEGG.tsv")
-    }
-    if (!is.null(r$HPP_portal_info)){
-      save_tsv(r$HPP_portal_info, "HPP_portal_info.tsv")
-    }
-    if (!is.null(r$AlphaFun) && identical(r$AlphaFun$status, "AlphaFun")){
-      af <- do.call(rbind, lapply(c("BP", "MF"), function(o) r$AlphaFun[[o]]))
-      if (!is.null(af)){
-        save_tsv(af, "AlphaFun.tsv")
-      }
-    }
-  }
-
-  all_ppi_tables <- do.call(rbind, lapply(names(ppi_results), function(nm){
-    if (is.null(ppi_results[[nm]]$interactors_table)) return(NULL)
-    cbind(Comparison = ppi_results[[nm]]$comparison, ppi_results[[nm]]$interactors_table)
-  }))
-  if (!is.null(all_ppi_tables)){
-    utils::write.table(all_ppi_tables, file.path(tables_dir, "PPIs_all.tsv"),
-                       sep = "\t", quote = FALSE, row.names = FALSE)
   }
 
   ########################
@@ -631,20 +508,11 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   html_name <- paste0(file_name, ".html")
   html_file <- file.path(tmp_dir, html_name)
 
-  # The report reads everything it can from se_track: the plot report and the failures of the PPI search are kept in its metadata
+  # The report reads everything it can from se_track: the failures of the PPI search are kept in its metadata
   se_metadata <- S4Vectors::metadata(se)
-  se_metadata["plot_report"]  <- list(plot_report)
   se_metadata["ppi_failures"] <- list(ppi_failures)
   se_metadata["shared_kegg_svgs"] <- list(shared_kegg_svgs)
   S4Vectors::metadata(se) <- se_metadata
-
-  ######################
-  # RENDERING THE REPORT
-  ######################
-  
-  # Allows render the report from other RMarkdown file
-  old_opts <- options(knitr.duplicate.label = "allow")
-  on.exit(options(old_opts), add = TRUE)
 
   rmarkdown::render(tmp_template,
                     output_file = html_file,
@@ -656,6 +524,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
                                   comparison = comparison,
                                   kegg_svgs = kegg_svgs,
                                   kegg_plots = kegg_plots,
+                                  n_kegg_maps = n_kegg_maps,
                                   shared_kegg_plots = shared_kegg_plots,
                                   n_terms = n_terms,
                                   font = font),
@@ -667,13 +536,13 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   # ZIPPING
   ###############
 
-  # zip contains <file_name>.html, the pics/ (one subfolder per annotation and PPIs) and the tables/ folders.
+  # zip contains only <file_name>.html (the plots and the tables are inside it).
   # It is saved in export_dir (by default the working directory) as <file_name>.zip
   dir.create(export_dir, showWarnings = FALSE, recursive = TRUE)
   zip_file <- file.path(normalizePath(export_dir), paste0(file_name, ".zip"))
   zip_error <- NA_character_
 
-  zip_files <- c(html_name, "pics", "tables")
+  zip_files <- html_name
   zipped <- tryCatch({ zip::zip(zip_file, files = zip_files, root = tmp_dir); TRUE },
                      error = function(e) { zip_error <<- conditionMessage(e); FALSE })
   
