@@ -538,7 +538,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
 
   # A protein has PPIs if some interactor is in an enriched GO term
 
-  with_ppi    <- list()       # proteins with PPIs (some interactor in an enriched GO term)
+  with_ppi    <- list()       # proteins with PPIs: some interactor in an enriched GO term)
   without_ppi <- list()       # proteins without PPIs: protein id -> reason
   # The bar counts the proteins with PPIs found, not the candidates
   # The number of proteins searched so far is shown next to the bar
@@ -583,7 +583,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
     go_rows <- if (is.null(protein_terms)) NULL else protein_terms[grepl("^(ORA|GSEA)_GO_", protein_terms$analysis), , drop = FALSE]
     enriched_go <- !is.null(go_rows) && nrow(go_rows) > 0
 
-    # FIX ME: no interactor in an enriched GO term -> no PPIs (the GO term and the HPP information of the protein itself
+    # No interactor in an enriched GO term -> no PPIs (the GO term and the HPP information of the protein itself
     # are searched afterwards, only for the selected proteins). The interactors are not searched in the data or in GO any more
     if (!enriched_go){
       without_ppi[[prot]] <- "no interactor is enriched in a GO term"
@@ -619,6 +619,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
                              shared_KEGG = shared_kegg)
     if (fill_up) tick(advance = TRUE)
   }
+  tick(finish = TRUE)
 
   ###############################################
   # COMPLETING WITH THE MOST RELEVANT WITHOUT PPIs
@@ -719,13 +720,13 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
 .ppi_bar <- function(total, verbose){
 
   if (!verbose){
-    return(function(protein = NULL, advance = FALSE) invisible(NULL))
+    return(function(protein = NULL, advance = FALSE, finish = FALSE) invisible(NULL))
   }
 
   if (!requireNamespace("progress", quietly = TRUE) || !requireNamespace("crayon", quietly = TRUE)){
     warning("Packages 'progress' and 'crayon' are needed to show the progress bar. ",
             "Install them with: install.packages(c('progress', 'crayon'))", call. = FALSE)
-    return(function(protein = NULL, advance = FALSE) invisible(NULL))
+    return(function(protein = NULL, advance = FALSE, finish = FALSE) invisible(NULL))
   }
 
   # FIX ME: the bar advances only when 'advance' is TRUE; every call with a protein counts it as searched
@@ -737,7 +738,13 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
   searched <- 0
   last     <- ""
 
-  function(protein = NULL, advance = FALSE){
+  function(protein = NULL, advance = FALSE, finish = FALSE){
+    # finish = TRUE closes the bar even if it did not reach the total. 
+    # Fewer proteins with PPIs than requested.
+    if (finish){
+      if (!pb$finished) pb$terminate()
+      return(invisible(NULL))
+    }
     if (!is.null(protein)){
       searched <<- searched + 1
       last     <<- protein
@@ -804,7 +811,7 @@ protein_interactors <- function(se_track, comparison, specie = NULL,
   }
 
   # The most specific enriched term of each interactor (the one with the fewest genes; if there is a tie, the one with the smallest
-  # p.adjust): its name and its ID in two columns. FIX ME: logic¿?
+  # p.adjust): its name and its ID in two columns.
   # 'Enriched_terms' keeps all the terms
   specific_term    <- rep(NA_character_, nrow(in_data))
   specific_term_id <- rep(NA_character_, nrow(in_data))
@@ -1292,7 +1299,7 @@ search_PPI <- function(protein, taxa, required_score = 700, limit = 20,
   out <- terms[in_term, c("ID", "Description", "p.adjust"), drop = FALSE]
 
   # Number of genes of each term, to choose the most specific one of an interactor: the size
-  # of the set in GSEA (setSize) or the k of the BgRatio (k/N) in ORA. FIX ME: right¿?
+  # of the set in GSEA (setSize) or the k of the BgRatio (k/N) in ORA.
   out$n_genes <- if ("setSize" %in% names(terms)){
     as.numeric(terms$setSize[in_term])
   } else if ("BgRatio" %in% names(terms)){
