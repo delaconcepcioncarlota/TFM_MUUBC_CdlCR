@@ -15,12 +15,14 @@
 #'   a small size makes the bar smoother but the whole search slower.
 #' @param taxId taxonomy ID to restrict the search (e.g. 9606). It is only used with `from = "Gene_Name"`, because a gene name
 #'   is not unique among species. NULL (default) does not restrict it.
+#' @param max_tries number of times a query is tried when UniProt answers a temporary error (HTTP 400, 429 or 5xx), waiting 30 seconds
+#'   more after each failure (4 by default).
 #'
 #' @return A data.frame with the columns From and To (all the chunks together). When the target is a UniProtKB database,
 #'   `UniProt.ws::mapUniProt()` gives the accession in another column and it is copied to To.
 #' @keywords internal
 #' @noRd
-.query_uniprot <- function(query, from, to, what, chunk_size = 2000, taxId = NULL){
+.query_uniprot <- function(query, from, to, what, chunk_size = 2000, taxId = NULL, max_tries = 4){
   
   ###############
   # CHECKING ARGS
@@ -69,15 +71,30 @@
     # With Gene_Name the search can be restricted to one taxon
     chunk_query <- if (!is.null(taxId) && from == "Gene_Name") list(taxId = taxId, ids = chunk) else chunk
     
-    # The bar of mapUniProt is turned off only while it works, to be able to show the one of this function
-    op <- options(progress_enabled = FALSE)
-    out <- tryCatch(
-      withCallingHandlers(
-        UniProt.ws::mapUniProt(from = from, to = to, query = chunk_query, columns = extra_cols),
-        warning = function(w) invokeRestart("muffleWarning")
-      ),
-      finally = options(op)
-    )
+    # UniProt sometimes answers HTTP 400 (the same request works later), 429 (too many requests) or 5xx when it is busy.
+    # The query is repeated after waiting (up to max_tries times). Any other error is raised at once
+    for (attempt in seq_len(max_tries)){
+      
+      # The bar of mapUniProt is turned off only while it works, to be able to show the one of this function
+      op <- options(progress_enabled = FALSE)
+      out <- tryCatch(
+        withCallingHandlers(
+          UniProt.ws::mapUniProt(from = from, to = to, query = chunk_query, columns = extra_cols),
+          warning = function(w) invokeRestart("muffleWarning")
+        ),
+        error   = function(e) e,
+        finally = options(op)
+      )
+      
+      if (!inherits(out, "error")) break
+      
+      temporary <- grepl("HTTP (400|429|5[0-9]{2})", conditionMessage(out))
+      if (!temporary || attempt == max_tries) stop(out)
+      
+      pb$message(crayon::yellow(paste0("  UniProt is busy (", conditionMessage(out), "). Waiting ", 30 * attempt,
+                                       " seconds to try again (", attempt, " of ", max_tries - 1, ")")))
+      Sys.sleep(30 * attempt)
+    }
     
     pb$tick(tokens = list(what = what))
     
@@ -192,9 +209,8 @@
   stopifnot(is.character(add), length(add) >= 1, all(add %in% names(out_names)), !any(add == from))
   add <- unique(add)
   
-  # FIX ME: only reviewed entries (Swiss-Prot) are used to go from Entrez IDs or gene names to UniProt accessions.
-  #         Use "UniProtKB" to include the unreviewed ones too (more accessions per gene).
-  uniprot_target <- "UniProtKB-Swiss-Prot"
+  # only reviewed entries (Swiss-Prot) are used to go from Entrez IDs or gene names to UniProt accessions.
+  uniprot_target <- "UniProtKB-Swiss-Prot" #"UniProtKB" to include the unreviewed ones too
   
   # Empty identifiers are treated as missing
   groups <- as.character(groups)

@@ -54,7 +54,7 @@
 #'       annotation: <input>.Total, Both, Only.<annotation> for each
 #'       annotation that was searched and No.Match, each one with its count and percentage.
 #'       If the three annotations were in the file, it counts the ones given by the user.
-#'     \item params: the parameters used (logFC, the threshold used
+#'     \item loading_params: the parameters used (logFC, the threshold used
 #'       for Change; `adj.Pvalue`, `filtered`, `annotation`, 
 #'       `taxId`, `file_format` and comparison_name).
 #'       comparison_name is a data.frame with the columns Old and New for the comparison names that were modified, 
@@ -215,7 +215,7 @@ loading_spectronaut <- function(spectronaut_path,
   # Valid R names (see .fix_comparison_names())
   fixed <- .fix_comparison_names(original)
   
-  # Warn about the names that have been modified. The table Old / New is saved in the params (NULL if no name was modified)
+  # Warn about the names that have been modified. The table Old / New is saved in the loading_params (NULL if no name was modified)
   changed         <- original != fixed
   comparison_name <- NULL
   if (any(changed)) {
@@ -258,7 +258,7 @@ loading_spectronaut <- function(spectronaut_path,
                                                    raw_data = spectronaut_raw,
                                                    annotation_summary = annotation_summary,
                                                    protein_annotations = annotation_tbl,
-                                                   params = list(
+                                                   loading_params = list(
                                                      "logFC"       = if (filtered) NA 
                                                      else abs(logFC_th),
                                                      "adj.Pvalue"  = if (filtered) NA 

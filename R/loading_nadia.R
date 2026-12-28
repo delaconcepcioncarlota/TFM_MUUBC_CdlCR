@@ -36,7 +36,7 @@
 #'       annotation: <input>.Total, Both, Only.<annotation> for each
 #'       annotation that was searched and No.Match, each one with its count and percentage.
 #'       If the three annotations were in the file, it counts the ones given by the user.
-#'     \item params: the parameters used (path, `annotation`, `taxId`, logFC, `adj.Pvalue` (NA if Change was not recalculated), 
+#'     \item loading_params: the parameters used (path, `annotation`, `taxId`, logFC, `adj.Pvalue` (NA if Change was not recalculated), 
 #'       `file_format` and comparison_name, always NULL because the comparison names are not modified).
 #'   }
 #' 
@@ -165,7 +165,7 @@ loading_nadia <- function(nadia_path, annotation = "UniProt", taxId = 9606, logF
                                                    nadia_info = db,
                                                    annotation_summary = resolved$summary,
                                                    protein_annotations = resolved$table,
-                                                   params = list(
+                                                   loading_params = list(
                                                      "path" = nadia_path,
                                                      "annotation" = annotation,
                                                      "annotations_obtained" = resolved$derived,
@@ -174,7 +174,6 @@ loading_nadia <- function(nadia_path, annotation = "UniProt", taxId = 9606, logF
                                                      "logFC" = if (recompute) abs(logFC_th) else NA,
                                                      "adj.Pvalue" = if (recompute) adj.Pvalue else NA,
                                                      "file_format" = file_format,
-                                                     # FIX ME: NADIA comparison names are not modified, so there is nothing to save
                                                      "comparison_name" = NULL
                                                    )))
   

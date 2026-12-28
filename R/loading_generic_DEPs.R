@@ -30,7 +30,7 @@
 #'   The attribute se_track contains a SummarizedExperiment object with the returned table as the assay
 #'   "generic". Its metadata store data_type ("generic"), raw_data (the table as read, with the
 #'   comparison names already modified and adj.P.Val if it was calculated), protein_annotations,
-#'   annotation_summary and params (path, `annotation`, `taxId`, `filtered`,
+#'   annotation_summary and loading_params (path, `annotation`, `taxId`, `filtered`,
 #'   logFC, `adj.Pvalue`, `file_format` and comparison_name).
 #'
 #' @examples
@@ -210,7 +210,7 @@ loading_generic_DEPs <- function(generic_path,
   # Valid R names (see .fix_comparison_names())
   fixed <- .fix_comparison_names(original)
   
-  # Warn about the names that have been modified. The table Old / New is saved in the params (NULL if no name was modified)
+  # Warn about the names that have been modified. The table Old / New is saved in the loading_params (NULL if no name was modified)
   changed         <- original != fixed
   comparison_name <- NULL
   if (any(changed)) {
@@ -260,7 +260,7 @@ loading_generic_DEPs <- function(generic_path,
                                                    raw_data = generic_raw,
                                                    annotation_summary = annotation_summary,
                                                    protein_annotations = annotation_tbl,
-                                                   params = list(
+                                                   loading_params = list(
                                                      "path"        = generic_path,
                                                      "annotation"  = annotation,
                                                      "annotations_obtained" = resolved$derived,

@@ -368,7 +368,7 @@
 #'   (the three of them are needed: the loading functions make them).
 #' @param names_sep Separator between identifiers inside one row.
 #'
-#' @details The protein group rules are applied when `metadata(se_track)$params$annotation` is `"UniProt"`. If it is `"Symbol"` or
+#' @details The protein group rules are applied when `metadata(se_track)$loading_params$annotation` is `"UniProt"`. If it is `"Symbol"` or
 #'   `"EntrezID"`, the rules of `.resolve_gene_identification()` are used instead (`multi_gene` is not used): one gene with several
 #'   accessions keeps the accession of the file if it is one of them, and if not only the first (they can be isoforms); several genes keep
 #'   the first gene that has the accession of the file (or the only accession all of them share); several genes with several accessions
@@ -409,11 +409,11 @@
   
   # Input annotation of the loading function (objects without it are taken as UniProt). If it is not UniProt, the accessions were
   # obtained from the genes (they can be NA or several for one gene), so the rules of the protein groups are not applied
-  annotation  <- S4Vectors::metadata(se_track)$params$annotation
+  annotation  <- S4Vectors::metadata(se_track)$loading_params$annotation
   use_protein <- is.null(annotation) || identical(annotation, "UniProt")
   
   # The accessions of the table come from the file (and can be used to choose) unless the loader obtained them
-  obtained        <- S4Vectors::metadata(se_track)$params$annotations_obtained
+  obtained        <- S4Vectors::metadata(se_track)$loading_params$annotations_obtained
   protein_in_file <- !use_protein && !(protein_col %in% obtained)
   
   # The rows of the data and of the SE object have to be the same to remove them from both
@@ -431,7 +431,6 @@
   
   # Accessions without gene name in each row, read from the table by position saved by the loader ("Gene1;NA;Gene3" -> 1)
   # If the loader did not make this column (e.g. gene names read from the file) the rule is not applied
-  # FIX ME on 20261209: be secure that every laoding function make that column (or not)
   pa <- S4Vectors::metadata(se_track)$protein_annotations
   
   # What the loader found for each accession of a row, by position ("NA;GATD3" -> list(character(0), "GATD3")): "|" separates the
