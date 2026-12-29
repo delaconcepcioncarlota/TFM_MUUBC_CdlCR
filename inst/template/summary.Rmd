@@ -178,10 +178,17 @@ if (any(!has_res)){
 }
 enr_index <- enr_index[has_res, ]
 
+# If there is an ortholog, the results shown are the ones saved for it: the original species has no enrichment of that annotation
+enr_index <- enr_index[PROA:::.report_keep_ortholog(enr_index, steps), , drop = FALSE]
+
 # Disease Ontology results (DOSE): saved as list(result, analysis, ontology, comparison) named DO_<analysis>_<comparison>
 do_items <- results[grep("^DO_(ORA|GSEA)_", names(results))]
 do_items <- Filter(function(x) is.list(x) && !is.null(x$result) && x$analysis %in% shown &&
                      (is.null(params$comparison) || x$comparison %in% params$comparison), do_items)
+
+# Table of the ortholog proteins saved in the results (its name starts with "ortholog": the spelling of the name is not fixed)
+ortholog_nm  <- grep("^ortholog", names(results), value = TRUE)
+ortholog_tab <- if (length(ortholog_nm) > 0) results[[ortholog_nm[1]]] else NULL
 
 # Ortholog used (see .report_orthologs() in R/summary_helpers.R)
 orth          <- PROA:::.report_orthologs(steps, enr_index)
@@ -755,6 +762,16 @@ if (use_ortholog) cat(orth_message)
 cat("<p>In this section the results of the ", join_txt(ann_labels), " functional annotations are shown. Every plot can be exported from the html as ",
     "svg (button <em>Download SVG</em> over each plot) and every table, which is hidden by default, as csv (button ",
     "<em>Download table (CSV)</em> inside it).</p>\n", sep = "")
+
+# Explaining why an annotation can be missing or have no enriched terms (the requested annotations are not saved, so it is always shown)
+cutoff_txt <- c(if ("ORA" %in% box_analyses) "in ORA, no term contains more differentially expressed proteins than expected by chance given the universe",
+                if ("GSEA" %in% box_analyses) "in GSEA, the proteins of no term are significantly concentrated at one extreme of the ranking")
+cat("<div class='alert alert-warning'><p>If an annotation does not appear in this section, its enrichment analysis could not be carried out. ",
+    "This happens when none of the proteins analysed is associated to any set of the database (for example, because of the lack of identifiers or ",
+    "orthologs), or when the sets, once restricted to the proteins of the analysis, do not fulfil the minimum and maximum size (<code>minGSSize</code> ",
+    "and <code>maxGSSize</code>), so there is nothing to test.</p>",
+    "<p>If an annotation appears with <em>No enriched terms in this result</em>, the analysis was carried out and there were terms to test, but none ",
+    "passed the significance cut-offs: ", paste(cutoff_txt, collapse = ", and "), ".</p></div>\n", sep = "")
 ```
 
 ```{r go-section, results='asis', eval = "GO" %in% enr_index$db}
@@ -818,7 +835,7 @@ for (a in unique(enr_index$analysis)){
 
     # Only the annotations with enriched terms and with proteins of the data in them are used (see .report_venn() in R/summary_helpers.R).
     # Interactive: each region shows up to 5 gene names and it can be clicked (it needs ggiraph; without it the static plot is drawn)
-    vv <- PROA:::.report_venn(res, DEPs = deps_df, comparison = cmp, ortholog = results$ortholog_accesions, steps = steps,
+    vv <- PROA:::.report_venn(res, DEPs = deps_df, comparison = cmp, ortholog = ortholog_tab, steps = steps,
                               interactive = TRUE, max_items = 5,
                               click = sprintf("proaVenn('%s', '{region}')", vid))
 
@@ -965,7 +982,7 @@ ppi      <- PROA::get_PPIs(se, params$comparison)
 ppi_failures <- meta$ppi_failures
 ppi_svgs <- params$ppi_svgs
 
-# FIX ME: the criterion is the one of protein_interactors(): the candidates are searched in STRING by relevance and a protein has PPIs when some of
+# The criterion is the one of protein_interactors(): the candidates are searched in STRING by relevance and a protein has PPIs when some of
 # its interactors belongs to an enriched GO term (not any enriched term)
 cat("<p>The most relevant of these proteins were searched in STRING, following their relevance, until the requested number of them (5 by default) ",
     "had PPIs. A protein is considered to have PPIs when at least one of its interactors belongs to an enriched GO term. If fewer proteins have PPIs, ",

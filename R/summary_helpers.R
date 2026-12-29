@@ -141,6 +141,31 @@
   enr_index$comparison %in% comparison | clean %in% comparison
 }
 
+# Removes the results of the original species when the same annotation of the same comparison has a result of the ortholog species.
+# The enrichment cannot be made on a species without annotation, so only the result saved for the ortholog is shown.
+#
+# `enr_index`: data.frame of the results (columns `name`, `analysis`, `db`, `ontology` and `comparison`; see parse_enrichment_names()).
+# `steps`: metadata(se_track)$steps.
+#
+# Returns a logical vector with one value per row of `enr_index` (TRUE: the result is kept).
+.report_keep_ortholog <- function(enr_index, steps){
+  if (nrow(enr_index) == 0) return(logical(0))
+
+  # Ortholog species of each result ("" if it was made with the species of the data)
+  sp <- vapply(enr_index$name, function(nm){
+    x <- unique(as.character(unlist(steps[[nm]]$params$ortholog_sp)))
+    x <- x[!is.na(x) & nzchar(x)]
+    if (length(x) == 0) "" else x[1]
+  }, character(1))
+
+  # Annotation and comparison (without the species) of each result
+  clean <- vapply(seq_len(nrow(enr_index)), function(i) .report_strip_species(enr_index$comparison[i], sp[i]), character(1))
+  key   <- paste(enr_index$analysis, enr_index$db, ifelse(is.na(enr_index$ontology), "", enr_index$ontology), clean, sep = "|")
+
+  # The results of the data species are dropped only where there is a result of an ortholog
+  sp != "" | !(key %in% key[sp != ""])
+}
+
 ###############
 # VENN DIAGRAM
 ###############
@@ -182,7 +207,10 @@
   args    <- list(...)
 
   # The proteins to compare are the ones of the ortholog species, so they are taken from the ortholog table
-  if (length(species) > 0 && !is.null(ortholog)){
+  if (length(species) > 0 && is.null(ortholog)){
+    return(out(reason = "The Venn diagram could not be made: the table of ortholog proteins was not found in the results of the se_track", error = TRUE))
+  }
+  if (length(species) > 0){
 
     ortholog   <- as.data.frame(ortholog)
     needed_col <- c("Ortholog.Protein.IDs", "Ortholog.Gene.Names", "Ortholog.EntrezID")
