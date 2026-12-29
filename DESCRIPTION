@@ -27,6 +27,7 @@ Imports:
     ggVennDiagram,
     graphics,
     grDevices,
+    gprofiler2,
     grid,
     htmltools,
     httr,
@@ -64,7 +65,6 @@ Suggests:
     ggHoriPlot,
     ggridges,
     ggupset,
-    org.Hs.eg.db,
     testthat (>= 3.0.0)
 VignetteBuilder: knitr
 Roxygen: list(markdown = TRUE)
