@@ -26,8 +26,8 @@ params:
 
 /* Box of the Introduction (rounded, like the wellPanel of shiny) */
 .proa-box {
-  background-color: #f5f5f5;
-  border: 1px solid #e3e3e3;
+  background-color: #d7f8f0;
+  border: 1px solid #89cec5;
   border-radius: 8px;
   padding: 16px 22px;
   margin: 12px 0 20px 0;
@@ -428,73 +428,10 @@ with_download <- function(w, id, file) htmltools::tagList(dl_button(id, paste0(m
 go_names_onto <- c(BP = "Biological Process", MF = "Molecular Function", CC = "Cellular Component")
 go_pal        <- list(BP = c("#FCBBA1", "#B2182B"), MF = c("#C6DBEF", "#08519C"), CC = c("#C7E9C0", "#006D2C"))
 
-# Interactive barplot with BP, MF and CC in the same chart (one comparison)
-go_barplot_combined <- function(rr, a, n_terms, names_onto){
-  if (!requireNamespace("highcharter", quietly = TRUE)){
-    warning("The plot with the three GO subontologies needs the package 'highcharter': install it with install.packages(\"highcharter\")", call. = FALSE)
-    cat("<div class='alert alert-warning'>This plot needs the package highcharter.</div>\n")
-    return(invisible(NULL))
-  }
-
-  cols <- c(BP = "#12908E", MF = "#F28E2B", CC = "#2F5D9E")
-
-  ds <- list()
-  for (o in intersect(names(cols), rr$ontology)){
-    d <- as.data.frame(get_res(a, rr$name[rr$ontology == o][1]))
-    if (nrow(d) == 0) next
-    d       <- head(d[order(d$p.adjust), , drop = FALSE], n_terms)
-    xlab    <- if ("Count" %in% names(d)) "Count" else "Set size"
-    d$value <- if ("Count" %in% names(d)) d$Count else d$setSize
-    d$ratio <- if ("GeneRatio" %in% names(d)) as.character(d$GeneRatio) else ""
-    d$onto  <- o
-    ds[[o]] <- d[, c("ID", "Description", "p.adjust", "value", "ratio", "onto")]
-  }
-  if (length(ds) == 0){
-    cat("<div class='alert alert-info'>No enriched terms in this result.</div>\n")
-    return(invisible(NULL))
-  }
-
-  all_d <- do.call(rbind, ds)
-  cats  <- make.unique(as.character(all_d$Description))
-
-  hc <- highcharter::highchart()
-
-  h_px <- 26 * nrow(all_d) + 150
-  hc <- highcharter::hc_size(hc, height = h_px)
-  hc <- highcharter::hc_chart(hc, type = "bar", height = h_px)
-  hc <- highcharter::hc_title(hc, text = "Biological Process, Molecular Function and Cellular Component",
-                              style = list(fontSize = "14px"))
-  hc <- highcharter::hc_xAxis(hc, type = "category", labels = list(style = list(fontSize = "11px")))
-  hc <- highcharter::hc_yAxis(hc, title = list(text = xlab))
-  hc <- highcharter::hc_plotOptions(hc, series = list(stacking = "normal", borderWidth = 0))
-  hc <- highcharter::hc_legend(hc, enabled = TRUE, align = "center", verticalAlign = "top")
-  hc <- highcharter::hc_exporting(hc, enabled = FALSE)   # the figures are downloaded only as svg (button of the figure)
-
-  for (o in names(ds)){
-    idx <- which(all_d$onto == o)
-    pts <- lapply(seq_len(nrow(all_d)), function(i){
-      pt <- list(name = cats[i])
-      if (i %in% idx){
-        pt <- c(pt, list(y = all_d$value[i], id = all_d$ID[i], padj = signif(all_d$p.adjust[i], 3),
-                         ratio = all_d$ratio[i]))
-      }
-      pt
-    })
-    hc <- highcharter::hc_add_series(hc, data = pts, name = paste0(names_onto[[o]], " (", o, ")"), color = cols[[o]])
-  }
-
-  hc <- highcharter::hc_tooltip(hc, useHTML = TRUE, headerFormat = "",
-          pointFormat = paste0("<b>{point.name}</b><br/>{series.name}<br/>ID: {point.id}<br/>", xlab,
-                               ": <b>{point.y}</b><br/>GeneRatio: {point.ratio}<br/>p.adjust: <b>{point.padj}</b>"))
-  cat("\n\n<p>Click on BP, MF or CC in the legend to show or hide it.</p>\n\n")
-  print_fig(htmltools::div(style = "max-width:760px;", hc), paste0("GO_BP_MF_CC_", rr$comparison[1]))
-  invisible(NULL)
-}
-
-# Barplot of the GO terms of one result (one subontology of one comparison), with its own colour and its own colour scale
-# (legend). The fill is -log10(adjusted p-value): the darker, the more significant
-go_bar_one <- function(a, nm, o, cmp, n_terms){
-  d <- as.data.frame(get_res(a, nm))
+# Barplot of the most significant terms of one enrichment table (GO, DO...), with its own colour scale (legend). It is interactive if
+# highcharter is installed. The fill is -log10(adjusted p-value): the darker, the more significant
+# d: data.frame with the terms (columns ID, Description, p.adjust and Count or setSize); ttl: title; pal: two colours (light, dark); fig: name of the figure
+enrich_bar <- function(d, ttl, pal, fig, n_terms){
   if (nrow(d) == 0) return(invisible(NULL))
   d <- head(d[order(d$p.adjust), , drop = FALSE], n_terms)
 
@@ -503,9 +440,6 @@ go_bar_one <- function(a, nm, o, cmp, n_terms){
   d$Description  <- factor(d$Description, levels = rev(unique(d$Description)))
 
   xlab <- if ("Count" %in% names(d)) "Count" else "Set size"
-  ttl  <- paste0(go_names_onto[[o]], " (", o, ")")
-  pal  <- go_pal[[o]]
-  fig  <- paste0("GO_", o, "_", cmp)
 
   if (requireNamespace("highcharter", quietly = TRUE)){
     # Interactive: the tooltip shows the term, its ID, the count and the adjusted p-value
@@ -543,6 +477,11 @@ go_bar_one <- function(a, nm, o, cmp, n_terms){
   invisible(NULL)
 }
 
+# Barplot of the GO terms of one result (one subontology of one comparison), with its own colour
+go_bar_one <- function(a, nm, o, cmp, n_terms){
+  enrich_bar(as.data.frame(get_res(a, nm)), paste0(go_names_onto[[o]], " (", o, ")"), go_pal[[o]], paste0("GO_", o, "_", cmp), n_terms)
+}
+
 # Table (folded) of one result. A result without enriched terms has no table (enrichment_reactable() stops): a note is shown instead
 res_table <- function(a, nm){
   if (nrow(as.data.frame(get_res(a, nm))) == 0){
@@ -556,8 +495,7 @@ res_table <- function(a, nm){
   invisible(TRUE)
 }
 
-# GO: first the plot of the three subontologies of each comparison and then, for each subontology (BP, MF, CC),
-# the table and the plot of each comparison
+# GO: for each subontology (BP, MF, CC), the table and the plot of each comparison
 go_section <- function(n_terms){
   rows    <- enr_index[enr_index$db == "GO", , drop = FALSE]
   multi_a <- length(unique(rows$analysis)) > 1
@@ -568,12 +506,6 @@ go_section <- function(n_terms){
     if (multi_a){ h(a, lvl); lvl <- lvl + 1 }
     ra   <- rows[rows$analysis == a, , drop = FALSE]
     cmps <- unique(ra$comparison)
-
-    h("BP, MF and CC together", lvl)
-    for (cmp in cmps){
-      h(cmp, lvl + 1)
-      go_barplot_combined(ra[ra$comparison == cmp, , drop = FALSE], a, n_terms, go_names_onto)
-    }
 
     onts <- c(intersect(names(go_names_onto), ra$ontology), setdiff(unique(ra$ontology), names(go_names_onto)))
     for (o in onts){
@@ -763,7 +695,7 @@ cat("<p>In this section the results of the ", join_txt(ann_labels), " functional
     "svg (button <em>Download SVG</em> over each plot) and every table, which is hidden by default, as csv (button ",
     "<em>Download table (CSV)</em> inside it).</p>\n", sep = "")
 
-# Explaining why an annotation can be missing or have no enriched terms (the requested annotations are not saved, so it is always shown)
+# Box that explains why an annotation can be missing or have no enriched terms (the requested annotations are not saved, so it is always shown)
 cutoff_txt <- c(if ("ORA" %in% box_analyses) "in ORA, no term contains more differentially expressed proteins than expected by chance given the universe",
                 if ("GSEA" %in% box_analyses) "in GSEA, the proteins of no term are significantly concentrated at one extreme of the ranking")
 cat("<div class='alert alert-warning'><p>If an annotation does not appear in this section, its enrichment analysis could not be carried out. ",
@@ -777,8 +709,8 @@ cat("<div class='alert alert-warning'><p>If an annotation does not appear in thi
 ```{r go-section, results='asis', eval = "GO" %in% enr_index$db}
 h("GO", 2)
 cat("<p>The plots show the most relevant GO terms (lowest adjusted p-value) of each subontology: the length of the bar is the number of proteins ",
-    "(count; set size in GSEA) and its colour is the -log10 of the adjusted p-value. First, the plot with the three subontologies (BP, MF and CC) ",
-    "of each comparison is shown. Then, for each subontology, the table and the plot of every comparison.</p>\n", sep = "")
+    "(count; set size in GSEA) and its colour is the -log10 of the adjusted p-value. For each subontology, the table and the plot of every ",
+    "comparison are shown.</p>\n", sep = "")
 go_section(params$n_terms)
 ```
 
@@ -909,18 +841,8 @@ for (nm in names(do_items)){
   tid <- paste0("tbl_", make.names(nm))
   fold_table("Table", print(with_download(PROA::enrichment_reactable(it$result, element_id = tid), tid, nm)))
 
-  d <- head(d[order(d$p.adjust), , drop = FALSE], params$n_terms)
-  d$value        <- if ("Count" %in% names(d)) d$Count else d$setSize
-  d$significance <- -log10(d$p.adjust)
-  d$Description  <- factor(d$Description, levels = rev(unique(d$Description)))
-
-  p <- ggplot2::ggplot(d, ggplot2::aes(x = .data$value, y = .data$Description, fill = .data$significance)) +
-    ggplot2::geom_col() +
-    ggplot2::scale_fill_gradient(low = "#BFE9E6", high = "#0B6E6B", name = "-log10(p.adjust)") +
-    ggplot2::scale_y_discrete(labels = function(x) ifelse(nchar(x) > 55, paste0(substr(x, 1, 52), "..."), x)) +
-    ggplot2::labs(x = if ("Count" %in% names(d)) "Count" else "Set size", y = NULL) +
-    ggplot2::theme_bw()
-  static_fig(p, paste0("DO_", nm), width = 7, height = 0.3 * nrow(d) + 1.8)
+  # Same interactive barplot as GO, with the greens of the project
+  enrich_bar(d, paste0("Disease Ontology (", it$ontology, ")"), c("#6BA3BE", "#031716"), paste0("DO_", nm), params$n_terms)
 }
 ```
 
@@ -982,8 +904,8 @@ ppi      <- PROA::get_PPIs(se, params$comparison)
 ppi_failures <- meta$ppi_failures
 ppi_svgs <- params$ppi_svgs
 
-# The criterion is the one of protein_interactors(): the candidates are searched in STRING by relevance and a protein has PPIs when some of
-# its interactors belongs to an enriched GO term (not any enriched term)
+# The criterion is the one of protein_interactors()
+# The candidates are searched in STRING by relevance and a protein has PPIs when some of its interactors belongs to an enriched GO term (not any enriched term)
 cat("<p>The most relevant of these proteins were searched in STRING, following their relevance, until the requested number of them (5 by default) ",
     "had PPIs. A protein is considered to have PPIs when at least one of its interactors belongs to an enriched GO term. If fewer proteins have PPIs, ",
     "the list is completed with the most relevant proteins without PPIs.</p>\n", sep = "")
@@ -1040,11 +962,8 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
     if (!is.null(r$interactors_table)){
       # Table with one row per interactor, with the enriched terms they belong to
 
-      # The column Interactor is the gene name of each interacting protein, so it is shown as "Gene name".
       # Only the most specific enriched term of each interactor is shown (name and ID in two columns). 
-      # The table starts with the interactors that are in the data only, and two buttons show all of them or
-      # only the ones in the data
-      int_table <- r$interactors_table[, setdiff(names(r$interactors_table), c("Protein", "Gene", "Enriched_terms", "Specific_GO")), drop = FALSE]
+      int_table <- r$interactors_table[, setdiff(names(r$interactors_table), c("Protein", "Gene", "Interactor_protein", "Enriched_terms", "Specific_GO")), drop = FALSE]
       int_table$In_data <- ifelse(int_table$In_data, "yes", "no")
 
       # The interactors that are not in the data have no protein in the DEPs table (NA). If you want them from annotation_proteins, tell me its structure
@@ -1213,11 +1132,20 @@ if (use_ortholog){
 #### Names of the comparisons
 # The loading functions (loading_spectronaut(), loading_generic_DEPs()) save in params$comparison_name a data.frame Old / New with the names
 # that they modified (NULL if none was; loading_nadia() does not modify them)
-cmp_changes <- meta$params$comparison_name
-if (is.null(cmp_changes)){
-  for (st in steps){
-    if (is.data.frame(st$params$comparison_name)){ cmp_changes <- st$params$comparison_name; break }
+find_cmp_changes <- function(x){
+  if (!is.list(x) || is.data.frame(x)) return(NULL)
+  d <- x[["comparison_name"]]
+  if (is.data.frame(d) && all(c("Old", "New") %in% names(d))) return(d)
+  for (el in x){
+    res <- find_cmp_changes(el)
+    if (!is.null(res)) return(res)
   }
+  NULL
+}
+cmp_changes <- NULL
+for (src in list(meta$loading_params, meta$params, steps)){
+  cmp_changes <- find_cmp_changes(src)
+  if (!is.null(cmp_changes)) break
 }
 if (is.data.frame(cmp_changes) && nrow(cmp_changes) > 0){
   n_warn <- n_warn + 1L
