@@ -49,6 +49,9 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
     stop("ontology was not indicated. Use one or more of GO, KEGG, MKEGG, WP and PC", call. = FALSE)
   }
   
+  # What the user asked, before PC is removed for the species that are not Homo sapiens
+  ontology_asked <- ontology
+  
   ontology  <- .check_analysis_args(data, data_name, comparison, ontology, subontology, specie, TERM2GENE, TERM2NAME)
   
   # NULL, "sameSpecies" or "closestSpecies"
@@ -83,6 +86,27 @@ ORA_analysis <- function(data, comparison, ontology, subontology = c("BP","MF","
   
   # The table of the data with the genes of the ortholog is saved once in the steps of the se_track
   se_track <- .add_ortholog_step(se_track, data, orth)
+  
+  ###########################
+  # RECORDING THE PARAMETERS
+  ###########################
+  
+  # What was asked, before running any enrichment (so it is recorded even if no annotation gives results). The cut-offs 
+  # of clusterProfiler are not here: they are saved with each result
+  se_track <- .add_enrichment_step(se_track, "ORA",
+                                   params = list(data_name       = data_name,
+                                                 species_input   = specie,
+                                                 comparison      = comparison,
+                                                 ontology_asked  = ontology_asked,
+                                                 ontology        = ontology,
+                                                 subontology     = if ("GO" %in% ontology) subontology,
+                                                 keyType_GO      = keyType_GO,
+                                                 keyType_KEGG    = keyType_KEGG,
+                                                 strain          = strain,
+                                                 ortholog_search = ortholog_search,
+                                                 user_annotation = !is.null(TERM2GENE),
+                                                 pc_options      = pc_options,
+                                                 accessed        = format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")))
   
   # The species is searched once for each annotation
   sp_shared   <- list()

@@ -141,10 +141,11 @@
 
 #' Table of the data with the genes of the ortholog, saved as a step of the se_track (internal)
 #'
-#' Only if an ortholog was used. The table is saved once, in the step `finded_ortholog`, for all the annotations (the ortholog is the
+#' Only if an ortholog was used. The table is saved once, in the step `found_ortholog`, for all the annotations (the ortholog is the
 #' same for all of them). It has all the columns of `data` (logFC, adj.P.Val...) and the new columns `Ortholog.Protein.IDs` (UniProt),
-#' `Ortholog.Gene.Names` and `Ortholog.EntrezID` (the ones of the ortholog of each protein, `NA` if it has none). The columns are only saved in the 
-#' metadata, because the functional analysis already returns its results for the genes of the ortholog.
+#' `Ortholog.Gene.Names` and `Ortholog.EntrezID` (the ones of the ortholog of each protein, `NA` if it has none). The table is saved as the
+#' result `ortholog_accessions` (`metadata(se_track)$results$ortholog_accessions`), and the step `found_ortholog` has only the parameters of the search.
+#' The table is only saved in the metadata, because the functional analysis already returns its results for the genes of the ortholog.
 #'
 #' @param se_track the SummarizedExperiment object.
 #' @param data the table of the analysis (all the comparisons).
@@ -171,43 +172,51 @@
   # TABLE WITH THE ORTHOLOG
   ##########################
   
-  finded_ortholog <- data
+  found_ortholog <- data
   
   # The attribute se_track is not copied inside the step
-  attr(finded_ortholog, "se_track") <- NULL
+  attr(found_ortholog, "se_track") <- NULL
   
   # The same pairs that were used to build the identifiers of the annotations (one ortholog per protein)
-  idx <- match(finded_ortholog$Protein.IDs, orth$pairs$input_gene)
-  finded_ortholog$Ortholog.Protein.IDs <- orth$pairs$ortholog_uniprot[idx]
-  finded_ortholog$Ortholog.Gene.Names  <- orth$pairs$ortholog_gene[idx]
-  finded_ortholog$Ortholog.EntrezID    <- orth$pairs$ortholog_entrez[idx]
+  idx <- match(found_ortholog$Protein.IDs, orth$pairs$input_gene)
+  found_ortholog$Ortholog.Protein.IDs <- orth$pairs$ortholog_uniprot[idx]
+  found_ortholog$Ortholog.Gene.Names  <- orth$pairs$ortholog_gene[idx]
+  found_ortholog$Ortholog.EntrezID    <- orth$pairs$ortholog_entrez[idx]
   
   ############
   # SAVING STEP
   ############
   
-  step <- "finded_ortholog"
+  step <- "found_ortholog"
   
   # If the step is already there with the same table (a second analysis of the same object), nothing is done.
-  old <- metadata(se_track)$steps[[step]]
-  if (!is.null(old) && identical(old$params$finded_ortholog, finded_ortholog)){
+  old <- metadata(se_track)$results[["ortholog_accessions"]]
+  if (!is.null(old) && !is.null(metadata(se_track)$steps[[step]]) && identical(old, found_ortholog)){
     return(se_track)
   }
   
   from <- if ("DEPs" %in% SummarizedExperiment::assayNames(se_track)) "DEPs" else SummarizedExperiment::assayNames(se_track)[1]
   
-  metadata(se_track) <- add_steps(se = se_track, step = step, from = from,
-                                  params = list(ortholog_search    = orth$ortholog_search,
-                                                species_input      = orth$species_input,
-                                                input_annotation   = orth$input_annotation,
-                                                identifiers        = orth$id_cols,
-                                                ortholog_sp        = orth$orth_candidate,
-                                                tax_level          = orth$tax_level,
-                                                conserved          = orth$conserved,
-                                                loss_rate          = orth$loss_rate,
-                                                available_species  = orth$available_species,
-                                                versions           = orth$versions,
-                                                finded_ortholog    = finded_ortholog))
+  params <- list(ortholog_search    = orth$ortholog_search,
+                 species_input      = orth$species_input,
+                 input_annotation   = orth$input_annotation,
+                 identifiers        = orth$id_cols,
+                 ortholog_sp        = orth$orth_candidate,
+                 route              = orth$route,
+                 tax_level          = orth$tax_level,
+                 conserved          = orth$conserved,
+                 loss_rate          = orth$loss_rate,
+                 available_species  = orth$available_species,
+                 versions           = orth$versions)
+  
+  # Only the ParaSite route has a bridge (OrgDb used, g:Profiler IDs, size of the bridge...)
+  if (!is.null(orth$bridge)){
+    params$bridge <- orth$bridge
+  }
+  
+  metadata(se_track) <- add_steps(se = se_track, step = step, from = from, params = params)
+  
+  se_track <- add_results(se = se_track, new_result = found_ortholog, transformation = "ortholog_accessions", record_step = FALSE)
   
   return(se_track)
 }
@@ -372,7 +381,7 @@
   # SELECTING KEYTYPE
   ###################
 
-  # FIX ME: for GO the keytype is already in the slot @keytype of the result (enrichGO / gseGO set it), so it is not
+  # For GO the keytype is already in the slot @keytype of the result (enrichGO / gseGO set it), so it is not
   # taken from annot$id_type any more (it is 'ENTREZ', not 'ENTREZID', and that gave the warning)
   if (annot$onto == "GO") {
     current <- as.character(res@keytype)
@@ -393,7 +402,7 @@
   # The names of keytype of AnnotationDbi are used (the same in the whole package)
   keytype <- toupper(keytype)
 
-  # FIX ME: 'ENTREZ' (id_type of the annotation) is the same as 'ENTREZID'
+  # 'ENTREZ' (id_type of the annotation) is the same as 'ENTREZID'
   if (length(keytype) == 1 && !is.na(keytype) && keytype == "ENTREZ") {
     keytype <- "ENTREZID"
   }
@@ -412,4 +421,50 @@
   methods::validObject(res)
 
   return(res)
+}
+
+
+#' Record the parameters of an enrichment analysis in the se_track (internal)
+#'
+#' Common step of `ORA_analysis()` and `GSEA_analysis()`. It records what the user gives to the function that is NOT 
+#' of clusterProfiler (original species, comparisons, ontologies, subontologies...) in the step `enrichment_analysis`. The step 
+#' is the same for both methods: `params` has one list for each method (`ORA` and `GSEA`) with one element for each run, so a 
+#' previous run is never lost. The results have their own steps (see `.save_result()`).
+#'
+#' @param se_track the SummarizedExperiment object.
+#' @param method `"ORA"` or `"GSEA"`.
+#' @param params named list with the parameters of this run.
+#' @return The updated se_track.
+#' @keywords internal
+#' @noRd
+.add_enrichment_step <- function(se_track, method, params){
+  
+  ###############
+  # CHECKING ARGS
+  ###############
+  
+  stopifnot(method %in% c("ORA", "GSEA"), is.list(params), !is.null(names(params)))
+  
+  step <- "enrichment_analysis"
+  
+  # The analysis starts from the DEPs
+  stopifnot("The assay 'DEPs' was not found in the se_track" = "DEPs" %in% SummarizedExperiment::assayNames(se_track))
+  
+  ###############
+  # SAVING STEP
+  ###############
+  
+  se_metadata <- S4Vectors::metadata(se_track)
+  
+  if (is.null(se_metadata$steps[[step]])){
+    # First run: the step is created with add_steps()
+    S4Vectors::metadata(se_track) <- add_steps(se = se_track, step = step, from = "DEPs", 
+                                               params = stats::setNames(list(list(params)), method))
+  } else {
+    # The step already exists (another run, or the other method): the run is added, nothing is replaced
+    se_metadata$steps[[step]]$params[[method]] <- c(se_metadata$steps[[step]]$params[[method]], list(params))
+    S4Vectors::metadata(se_track) <- se_metadata
+  }
+  
+  return(se_track)
 }
