@@ -39,36 +39,14 @@ params:
 .proa-box ul { margin: 2px 0 0 0; padding-left: 22px; }
 .proa-box .proa-note { color: #6b6b6b; font-size: 0.85em; }
 
+/* The heading that holds the tabs (# Report {.tabset}) is not shown: only its tabs */
+.proa-parent > h1 { display: none; }
+
 /* Figures with their download button, hint of the hidden tables */
 .proa-fig { margin: 6px 0 18px 0; }
 .proa-tools { margin: 0 0 3px 0; }
 .proa-hint { color: #5F5E5A; font-style: italic; font-size: 0.9em; margin: 12px 0 2px 0; }
 .proa-ref { color: #6b6b6b; font-size: 0.85em; }
-
-/* The 4 sections are tabs in a bar on the top (built by the script of the chunk tabs-js), with the index of the active tab on the right */
-#proa-nav {
-  position: sticky; top: 0; z-index: 1000; display: flex; align-items: center; flex-wrap: wrap;
-  background: #f8f9fa; border-bottom: 1px solid #e3e3e3; padding: 0 2%; margin: 0 0 8px 0;
-}
-#proa-nav .proa-brand { font-size: 1.25em; margin-right: 26px; color: #212529; padding: 10px 0; }
-#proa-nav a.proa-tab {
-  padding: 14px 16px; color: #555; text-decoration: none; cursor: pointer; border-bottom: 3px solid transparent;
-}
-#proa-nav a.proa-tab:hover { color: #000; }
-#proa-nav a.proa-tab.active { color: #000; border-bottom-color: #0B6E6B; }
-.proa-tab-hidden { display: none !important; }
-.main-container { max-width: none; padding-right: 270px; padding-left: 2%; }
-#proa-toc {
-  position: fixed; right: 1.5%; top: 70px; width: 235px; max-height: calc(100vh - 90px); overflow-y: auto;
-  font-size: 0.85em; border-left: 1px solid #e3e3e3; padding: 4px 0 4px 12px;
-}
-#proa-toc .proa-toc-title { font-weight: bold; margin-bottom: 6px; }
-#proa-toc a { display: block; color: #555; text-decoration: none; padding: 2px 0; }
-#proa-toc a:hover { color: #000; }
-#proa-toc a.active { color: #0B6E6B; font-weight: bold; }
-#proa-toc a.lvl3 { padding-left: 14px; }
-h1, h2, h3, h4 { scroll-margin-top: 64px; }
-@media (max-width: 900px) { #proa-toc { display: none; } .main-container { padding-right: 2%; } }
 ```
 
 ```{r font, results='asis', echo=FALSE}
@@ -165,84 +143,6 @@ cat("<script>
 </script>\n")
 ```
 
-```{r tabs-js, results='asis', echo=FALSE}
-# The sections of level 1 (Introduction, Enrichment analysis, ...) are tabs in a bar on the top, one is shown at a time. The index on the
-# right has the headings (levels 2 and 3) of the active tab. The links to a section (#enrichment-analysis) change to its tab.
-# The tabs are made when the page is loaded, so the plots are drawn with their real size before the other tabs are hidden
-cat("<script>
-(function(){
-  function setup(){
-    var secs = Array.prototype.slice.call(document.querySelectorAll('.main-container .section.level1'));
-    if (secs.length < 2) return;
-    var nav = document.createElement('div'); nav.id = 'proa-nav';
-    var brand = document.createElement('span'); brand.className = 'proa-brand'; brand.textContent = 'PROA'; nav.appendChild(brand);
-    var toc = document.createElement('div'); toc.id = 'proa-toc';
-    document.body.insertBefore(nav, document.body.firstChild); document.body.appendChild(toc);
-    var tabs = [];
-
-    function sectionOf(el){ while (el && !(el.classList && el.classList.contains('level1') && el.classList.contains('section'))) el = el.parentElement; return el; }
-
-    function buildToc(sec){
-      toc.innerHTML = '<div class=\"proa-toc-title\">On this page</div>';
-      sec.querySelectorAll('h2, h3').forEach(function(h){
-        var id = h.id || (h.parentElement && h.parentElement.id); if (!id) return;
-        var a = document.createElement('a'); a.href = '#' + id; a.textContent = h.textContent;
-        a.className = h.tagName === 'H3' ? 'lvl3' : 'lvl2';
-        toc.appendChild(a);
-      });
-      toc.style.display = toc.querySelectorAll('a').length ? '' : 'none';
-    }
-
-    function show(sec){
-      secs.forEach(function(x){ x.classList.toggle('proa-tab-hidden', x !== sec); });
-      tabs.forEach(function(t){ t.a.classList.toggle('active', t.sec === sec); });
-      buildToc(sec);
-      // The plots that were hidden are adjusted to their size, and the DT tables too
-      setTimeout(function(){
-        window.dispatchEvent(new Event('resize'));
-        try { if (window.jQuery && jQuery.fn.dataTable) jQuery(sec).find('table.dataTable').each(function(){ jQuery(this).DataTable().columns.adjust(); }); } catch(e) {}
-      }, 50);
-    }
-
-    secs.forEach(function(sec){
-      var h = sec.querySelector('h1'); if (!h) return;
-      var a = document.createElement('a'); a.className = 'proa-tab'; a.href = '#' + sec.id; a.textContent = h.textContent;
-      a.addEventListener('click', function(e){ e.preventDefault(); show(sec); window.scrollTo(0, 0); history.replaceState(null, '', '#' + sec.id); });
-      nav.appendChild(a); tabs.push({a: a, sec: sec});
-    });
-
-    // Link to a heading or section (in the text, in the index): its tab is shown and the page goes there
-    function go(id, push){
-      var el = id && document.getElementById(id); if (!el) return false;
-      var sec = sectionOf(el); if (!sec) return false;
-      if (sec.classList.contains('proa-tab-hidden')) show(sec);
-      el.scrollIntoView(); if (push) history.replaceState(null, '', '#' + id);
-      return true;
-    }
-    document.addEventListener('click', function(e){
-      var a = e.target.closest && e.target.closest('a[href^=\"#\"]');
-      if (!a || a.classList.contains('proa-tab') || a.getAttribute('href').length < 2) return;
-      if (go(decodeURIComponent(a.getAttribute('href').slice(1)), true)) e.preventDefault();
-    });
-    window.addEventListener('hashchange', function(){ go(decodeURIComponent(location.hash.slice(1)), false); });
-
-    // Active heading in the index while scrolling
-    window.addEventListener('scroll', function(){
-      var cur = null;
-      toc.querySelectorAll('a').forEach(function(a){
-        var el = document.getElementById(a.getAttribute('href').slice(1));
-        if (el && el.getBoundingClientRect().top < 120) cur = a;
-      });
-      toc.querySelectorAll('a').forEach(function(a){ a.classList.toggle('active', a === cur); });
-    });
-
-    if (!(location.hash.length > 1 && go(decodeURIComponent(location.hash.slice(1)), false))) show(secs[0]);
-  }
-  if (document.readyState === 'complete') setup(); else window.addEventListener('load', setup);
-})();
-</script>\n")
-```
-
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = FALSE)
 
@@ -262,7 +162,8 @@ enr_index  <- PROA::parse_enrichment_names(step_names)
 shown     <- c(if (isTRUE(params$show_ora)) "ORA", if (isTRUE(params$show_gsea)) "GSEA")
 enr_index <- enr_index[enr_index$analysis %in% shown, ]
 if (!is.null(params$comparison)){
-  enr_index <- enr_index[enr_index$comparison %in% params$comparison, ]
+  # The comparison can be given with or without the ortholog species at the end
+  enr_index <- enr_index[PROA:::.report_comparison_match(enr_index, params$comparison, steps), ]
 }
 
 # The analysis argument is kept so the calls of section() do not change
@@ -282,17 +183,12 @@ do_items <- results[grep("^DO_(ORA|GSEA)_", names(results))]
 do_items <- Filter(function(x) is.list(x) && !is.null(x$result) && x$analysis %in% shown &&
                      (is.null(params$comparison) || x$comparison %in% params$comparison), do_items)
 
-# Ortholog species: 'ortholog_sp' of the step of each result shown (NULL if the result has no ortholog).
-# One row per database, so the callout only mentions the databases that really used an ortholog
-orth_df <- do.call(rbind, lapply(unique(enr_index$name), function(nm){
-  sp <- unique(unlist(steps[[nm]]$params$ortholog_sp))
-  if (length(sp) == 0) return(NULL)
-  data.frame(db = enr_index$db[enr_index$name == nm][1], species = paste(sp, collapse = ", "),
-             stringsAsFactors = FALSE)
-}))
-orth_df      <- if (is.null(orth_df)) NULL else unique(orth_df)
-orth_species <- unique(orth_df$species)
-use_ortholog <- length(orth_species) > 0
+# Ortholog used (see .report_orthologs() in R/summary_helpers.R)
+orth          <- PROA:::.report_orthologs(steps, enr_index)
+use_ortholog  <- orth$any
+orth_message  <- orth$message
+orth_df       <- orth$by_db
+orth_species  <- orth$species
 
 # Numbers of the Introduction
 # n_raw:  proteins of the raw data (all of them, including the discarded protein groups)
@@ -376,7 +272,8 @@ if (length(do_items) > 0) ann_labels <- c(ann_labels, "Disease Ontology (DO)")
 kegg_idx <- enr_index[enr_index$name %in% union(names(params$kegg_svgs), names(params$kegg_plots)), , drop = FALSE]
 
 # Heading of level 'lvl'
-h <- function(txt, lvl) cat("\n\n", strrep("#", lvl), " ", txt, "\n\n", sep = "")
+# The 4 sections are the tabs of the heading "# Report {.tabset}", so every heading is one level lower (lvl 1 -> "##")
+h <- function(txt, lvl) cat("\n\n", strrep("#", lvl + 1), " ", txt, "\n\n", sep = "")
 
 # Collapsible block: the title is always shown and the content (expr) can be folded and unfolded.
 fold <- function(title, expr, open = FALSE){  # Closed by default -> the plots are opened with open = TRUE
@@ -385,7 +282,7 @@ fold <- function(title, expr, open = FALSE){  # Closed by default -> the plots a
   cat("\n\n</details>\n\n")
 }
 
-# FIX ME: new. Folded table: before the title a visible text says that there is a hidden table (the tables are folded by default)
+# Folded table: before the title a visible text says that there is a hidden table (the tables are folded by default)
 fold_table <- function(title, expr, open = FALSE){
   if (!open) cat("\n\n<p class='proa-hint'>There is a hidden table here: click on its title to unfold it.</p>\n\n")
   fold(title, expr, open = open)
@@ -399,12 +296,12 @@ small_img <- function(file, width = "60%"){
   cat("\n\n", as.character(img_tag(file, width)), "\n\n", sep = "")
 }
 
-# FIX ME: new. Hides the PNG button of the toolbar of the ggiraph widgets: the figures are downloaded only as svg
+# Hides the PNG button of the toolbar of the ggiraph widgets: the figures are downloaded only as svg
 no_png <- function(x){
   if (inherits(x, "girafe") && !is.null(x$x$settings$toolbar)) x$x$settings$toolbar$hidden <- union(x$x$settings$toolbar$hidden, "saveaspng")
   x
 }
-# FIX ME: new. Figure with its download button (svg, or png if the figure is a png). The javascript proaDownload() (chunk export-js) looks for
+# Figure with its download button (svg, or png if the figure is a png). The javascript proaDownload() (chunk export-js) looks for
 # the svg of the widget (ggiraph, highcharter) or for the <img> inside the div 'proa-fig' and downloads it
 proa_fig <- function(x, name = "figure", label = "Download SVG"){
   htmltools::div(class = "proa-fig", `data-name` = gsub("[^A-Za-z0-9._-]+", "_", name),
@@ -420,7 +317,7 @@ print_fig <- function(x, name = "figure", label = "Download SVG"){
   cat("\n\n", gsub("\n\\s*", "", html), "\n\n", sep = "")
 }
 
-# FIX ME: new. Static ggplot as svg embedded in the html (grDevices::svg, cairo) with its download button. If svg cannot be
+# Static ggplot as svg embedded in the html (grDevices::svg, cairo) with its download button. If svg cannot be
 # used, a png is embedded (and downloaded as png)
 static_fig <- function(p, name = "plot", width = 7, height = 4, show_width = "70%"){
   before    <- grDevices::dev.list()
@@ -463,7 +360,7 @@ show_kegg_map <- function(p = NULL, svg = NA_character_, width = "70%", name = "
   }
 }
 
-# FIX ME: changed. Prints the maps of the most significant pathways (or modules) of each result of one db (at most params$n_kegg_maps, only the ones
+# Prints the maps of the most significant pathways (or modules) of each result of one db (at most params$n_kegg_maps, only the ones
 # that could be drawn): interactive, or the svg embedded in the html. All of them are unfolded
 kegg_svg_block <- function(db){
   rows   <- kegg_idx[kegg_idx$db == db, , drop = FALSE]
@@ -499,25 +396,6 @@ kegg_svg_block <- function(db){
   }
 }
 
-# One data.frame with the terms of all the comparisons of one db and analysis, with a Comparison column
-# (the other columns are the ones of the result: ID, Description, GeneRatio, p.adjust...)
-results_df <- function(db, analysis){
-  rows <- enr_index[enr_index$db == db & enr_index$analysis == analysis, , drop = FALSE]
-  dfs  <- lapply(seq_len(nrow(rows)), function(i){
-    d <- as.data.frame(get_res(analysis, rows$name[i]))
-    if (nrow(d) == 0) return(NULL)
-    data.frame(Comparison = rows$comparison[i], d, check.names = FALSE,
-               stringsAsFactors = FALSE, row.names = NULL)
-  })
-  dfs <- dfs[!vapply(dfs, is.null, logical(1))]
-  if (length(dfs) == 0) return(NULL)
-
-  # ORA and GSEA have different columns, so every analysis has its own table; here only the missing
-  # columns between comparisons are filled with NA
-  cols <- unique(unlist(lapply(dfs, names)))
-  do.call(rbind, lapply(dfs, function(d){ d[setdiff(cols, names(d))] <- NA; d[, cols, drop = FALSE] }))
-}
-
 # Download button for the tables
 dl_env <- new.env()
 dl_env$n <- 0L
@@ -537,25 +415,7 @@ rtable <- function(d, file = "table", ...){
 # Same for the tables that already have an id (enrichment_reactable)
 with_download <- function(w, id, file) htmltools::tagList(dl_button(id, paste0(make.names(file), ".csv")), w)
 
-# FIX ME: results_table() and results_df() (the "KEGG report" / "MKEGG report" tables) are not used any more: delete them if you want
 # Interactive table (reactable) with the report of one db, unfolded (it can be folded with the title)
-results_table <- function(db){
-  analyses <- unique(enr_index$analysis[enr_index$db == db])
-
-  for (a in analyses){
-    d <- results_df(db, a)
-    if (is.null(d)) next
-
-    digits <- intersect(c("pvalue", "p.adjust", "qvalue", "qvalues", "NES", "enrichmentScore"), names(d))
-    cols   <- stats::setNames(lapply(digits, function(x) reactable::colDef(format = reactable::colFormat(digits = 4))), digits)
-    long   <- intersect(c("geneID", "core_enrichment", "Description"), names(d))
-    cols   <- c(cols, stats::setNames(lapply(long, function(x) reactable::colDef(minWidth = 300)), long))
-
-    fold(paste0(db, " report", if (length(analyses) > 1) paste0(" (", a, ")")),
-         print(rtable(d, file = paste0(db, "_report_", a),
-                      filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE, columns = cols)))
-  }
-}
 
 # Names and colours of the GO subontologies
 go_names_onto <- c(BP = "Biological Process", MF = "Molecular Function", CC = "Cellular Component")
@@ -764,7 +624,9 @@ if (requireNamespace("ggiraph", quietly = TRUE)){
 htmltools::tagList(htmltools::div(style = "display:none;", do.call(htmltools::tagList, deps_widgets)))
 ```
 
-# Introduction
+# Report {.tabset .tabset-pills .toc-ignore .proa-parent}
+
+## Introduction
 
 ```{r intro-text, results='asis'}
 # Text of the Introduction: analyses and annotations of the report
@@ -782,9 +644,7 @@ cat("\n\n", analysis_txt, " ", join_txt(ann_labels), " functional annotations. T
     "terms](#significant-proteins-not-associated-to-enriched-terms)).\n\n", sep = "")
 
 if (use_ortholog){
-  cat("In order to carry out the analysis, an ortholog had to be searched. To select the closest one with annotation in all of the ",
-      "given functional annotations, following the lineage, the closest species with more ortholog proteins was selected. ",
-      "The details are in the [Warnings](#warnings) section.\n\n", sep = "")
+  cat(orth_message)
 }
 
 # FIX ME: paragraph of the option ortholog_search = "closestSpecies", which is not implemented yet (get_annotation() stops with "EN DESARROLLO"),
@@ -846,6 +706,51 @@ box <- tg$div(
 cat("\n\n", gsub("\n\\s*", "", as.character(box)), "\n\n", sep = "")
 ```
 
+```{r heatmap-go-bp, results='asis', eval = requireNamespace("highcharter", quietly = TRUE)}
+# Heatmap of the GO-BP terms enriched in the comparisons. It is only drawn if there are at least two comparisons with an
+# ORA_GO_BP_<comparison> result (or GSEA_GO_BP_<comparison>), and ORA and GSEA are never mixed. It uses the results that already exist:
+# no analysis is made for the heatmap (see .report_heatmap() in R/summary_helpers.R)
+for (a in unique(enr_index$analysis)){
+  hm <- PROA:::.report_heatmap(enr_index, results, analysis = a, subontology = "BP", n_terms = params$n_terms, steps = steps)
+  if (is.null(hm)) next
+
+  h(paste0("GO-BP terms by comparison", if (length(unique(enr_index$analysis)) > 1) paste0(" (", a, ")")), 2)
+  cat("<p>The heatmap shows the ", params$n_terms, " most relevant GO-BP terms of each comparison. The colour is the -log10 of the adjusted ",
+      "p-value of the term in each comparison (the darker, the more significant) and the grey cells are the comparisons where the term is not ",
+      "enriched. See the <a href='#enrichment-analysis'>Enrichment analysis</a> section for the details.</p>\n", sep = "")
+
+  cells <- hm$cells
+  pts <- lapply(seq_len(nrow(cells)), function(i){
+    pt <- list(x = cells$x[i], y = cells$y[i], term = cells$Description[i], comp = cells$comparison[i], id = cells$ID[i])
+    if (is.na(cells$value[i])){
+      c(pt, list(value = 0, color = "#EEF3F4", txt = "not enriched"))
+    } else {
+      c(pt, list(value = round(cells$value[i], 3), txt = paste0("p.adjust: ", signif(cells$p.adjust[i], 3))))
+    }
+  })
+
+  h_px <- 22 * nrow(hm$terms) + 150
+  hc <- highcharter::highchart()
+  hc <- highcharter::hc_chart(hc, type = "heatmap", height = h_px)
+  hc <- highcharter::hc_size(hc, height = h_px)
+  hc <- highcharter::hc_xAxis(hc, categories = as.list(hm$comparisons), opposite = TRUE, labels = list(style = list(fontSize = "11px")))
+  hc <- highcharter::hc_yAxis(hc, categories = as.list(hm$terms$label), reversed = TRUE, title = list(text = ""),
+                              labels = list(style = list(fontSize = "11px")))
+  # Greens of the project (from the lightest to the darkest)
+  hc <- highcharter::hc_colorAxis(hc, min = 0, max = max(cells$value, 1, na.rm = TRUE),
+                                  stops = list(list(0, "#6BA3BE"), list(0.35, "#0C969C"), list(0.65, "#0A7075"),
+                                               list(0.85, "#032F30"), list(1, "#031716")))
+  hc <- highcharter::hc_legend(hc, align = "right", layout = "vertical", verticalAlign = "middle")
+  hc <- highcharter::hc_title(hc, text = NULL)
+  hc <- highcharter::hc_add_series(hc, data = pts, name = "-log10(adjusted p-value)",
+                                   borderWidth = 1, borderColor = "#FFFFFF", showInLegend = FALSE)
+  hc <- highcharter::hc_tooltip(hc, useHTML = TRUE, headerFormat = "",
+          pointFormat = "<b>{point.term}</b><br/>{point.comp}<br/>ID: {point.id}<br/>{point.txt}")
+  hc <- highcharter::hc_exporting(hc, enabled = FALSE)   # the figures are downloaded only as svg (button of the figure)
+  print_fig(htmltools::div(style = "max-width:900px;", hc), paste0("heatmap_GO_BP_", a))
+}
+```
+
 ```{r deps-table, results='asis', eval = exists("deps_df")}
 # Interactive table with the DEPs of the comparisons shown
 d <- deps_df
@@ -881,7 +786,7 @@ if (is.null(volcano_fun) || !all(need %in% names(deps_df))){
                           list()
                         })
   for (cmp in names(volcanoes)){
-    # FIX ME: the exporting menu of Highcharts (PNG, JPG, PDF) is removed: only the svg button of the figure is kept
+    # The exporting menu of Highcharts (PNG, JPG, PDF) is removed: only the svg button of the figure is kept
     volcanoes[[cmp]] <- tryCatch(highcharter::hc_exporting(volcanoes[[cmp]], enabled = FALSE), error = function(e) volcanoes[[cmp]])
     fold(paste("Volcano plot:", cmp),
          print_fig(htmltools::div(style = "max-width:760px;", volcanoes[[cmp]]), paste0("volcano_", cmp)), open = TRUE)
@@ -890,7 +795,8 @@ if (is.null(volcano_fun) || !all(need %in% names(deps_df))){
 ```
 
 ```{r enrichment-title, results='asis', eval = nrow(enr_index) > 0}
-cat("\n\n# Enrichment analysis\n\n")
+cat("\n\n## Enrichment analysis\n\n")
+if (use_ortholog) cat(orth_message)
 cat("<p>In this section the results of the ", join_txt(ann_labels), " functional annotations are shown. Every plot can be exported from the html as ",
     "svg (button <em>Download SVG</em> over each plot) and every table, which is hidden by default, as csv (button ",
     "<em>Download table (CSV)</em> inside it).</p>\n", sep = "")
@@ -912,7 +818,6 @@ section("KEGG", "KEGG", kegg_text("pathways"))
 # The most significant pathways (params$n_kegg_maps, 5 by default) that could be drawn are shown for each result; all of them are saved in pics/
 kegg_svg_block("KEGG")
 
-# FIX ME: relevant grouped proteins (functionally activated/inhibited)
 ```
 
 ```{r mkegg-section, results='asis', eval = "MKEGG" %in% enr_index$db}
@@ -951,24 +856,27 @@ for (a in unique(enr_index$analysis)){
     ttl  <- paste0(cmp, if (length(unique(enr_index$analysis)) > 1) paste0(" (", a, ")"))
     h(ttl, 3)
 
-    if (nrow(rows) < 2 || nrow(rows) > 7){
-      cat("<div class='alert alert-info'>The Venn diagram needs between 2 and 7 annotations and there are ", nrow(rows), ".</div>\n", sep = "")
-      next
-    }
-
     res <- stats::setNames(lapply(rows$name, function(nm) get_res(a, nm)), rows$name)
+
     # Id of the table of proteins: the click on a region filters it (see proaVenn() in the chunk export-js)
     vid <- paste0("venn_", make.names(paste(a, cmp)))
 
+    # Only the annotations with enriched terms and with proteins of the data in them are used (see .report_venn() in R/summary_helpers.R).
     # Interactive: each region shows up to 5 gene names and it can be clicked (it needs ggiraph; without it the static plot is drawn)
-    v <- tryCatch(PROA::enrichment_venn(res, DEPs = deps_df, comparison = cmp, interactive = TRUE, max_items = 5,
-                                        click = sprintf("proaVenn('%s', '{region}')", vid)),
-                  error = function(e){
-                    cat("<div class='alert alert-warning'>The Venn diagram could not be drawn: ",
-                        htmltools::htmlEscape(conditionMessage(e)), "</div>\n", sep = "")
-                    NULL
-                  })
-    if (is.null(v) || is.null(v$plot)) next
+    vv <- PROA:::.report_venn(res, DEPs = deps_df, comparison = cmp, ortholog = results$ortholog_accesions, steps = steps,
+                              interactive = TRUE, max_items = 5,
+                              click = sprintf("proaVenn('%s', '{region}')", vid))
+
+    left_out <- rows[rows$name %in% vv$left_out, , drop = FALSE]
+    if (nrow(left_out) > 0){
+      cat("<p class='proa-note'>Annotations not included because they have no proteins in enriched terms: ",
+          paste(ifelse(left_out$db == "GO", paste0("GO-", left_out$ontology), left_out$db), collapse = ", "), ".</p>\n", sep = "")
+    }
+    if (!is.null(vv$reason)){
+      cat("<div class='alert alert-", if (vv$error) "warning" else "info", "'>", htmltools::htmlEscape(vv$reason), "</div>\n", sep = "")
+      next
+    }
+    v <- vv$venn
 
     if (!is.null(v$interactive)){
       print_fig(htmltools::div(style = "max-width:760px;", v$interactive), paste0("venn_", a, "_", cmp))
@@ -1044,7 +952,7 @@ for (nm in names(do_items)){
 }
 ```
 
-# Significant proteins not associated to enriched terms
+## Significant proteins not associated to enriched terms
 
 <p>The significant proteins which are not associated to any enriched term are ordered by relevance, based on the pi-value
 (Xiao et al., 2014), calculated as |logFC| &times; -log10(adjusted p-value). They were analysed in order to see which functions can be
@@ -1052,7 +960,7 @@ related to them.</p>
 
 <p class="proa-ref">Xiao et al. (2014) Bioinformatics 30(6):801&ndash;807. doi: 10.1093/bioinformatics/btr671</p>
 
-## Proteins without enriched terms
+### Proteins without enriched terms
 
 Here here are two hidden tables which contains the significant proteins and its relevance associated. One table per done comparision.
 
@@ -1089,7 +997,7 @@ for (cmp in names(na_list)){
 }
 ```
 
-## Protein-protein interactions
+### Protein-protein interactions
 
 ```{r ppi, results='asis'}
 # ppi is a named list PPIs_<comparison>_<UniProtID>. Each element has:
@@ -1118,7 +1026,7 @@ if (length(ppi) == 0){
   }
 } else if (!any(vapply(ppi, function(x) isTRUE(x$has_PPI), logical(1)))){
   cat("<div class='alert alert-warning'><strong>No protein has PPIs</strong> with enriched or significant interactors in the DEPs. ",
-      "Only the GO terms and HPP information of the most relevant proteins are shown.</div>\n")
+      "Only the GO terms of the most relevant proteins are shown.</div>\n")
 }
 
 tbl <- function(d, file = "table", ...) print(rtable(
@@ -1143,8 +1051,6 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
                                    else sum(!is.na(t$Enriched_terms)),
                PE = if (is.null(r$HPP_portal_info)) NA_character_ 
                     else r$HPP_portal_info$PE,
-               FE = if (is.null(r$HPP_portal_info)) NA_character_ 
-                    else r$HPP_portal_info$FE,
                stringsAsFactors = FALSE)
   }))
   fold_table(paste0("Summary of the proteins (", cmp, ")"), print(rtable(summ, file = paste0("PPIs_summary_", cmp), compact = TRUE)))
@@ -1152,7 +1058,7 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
   n_without <- sum(!summ$PPIs)
   if (n_without > 0){
     cat("<div class='alert alert-info'>", n_without, " of these proteins have no PPIs: ",
-        "their GO terms and, for human, their HPP information are shown instead.</div>\n", sep = "")
+        "their GO terms are shown instead.</div>\n", sep = "")
   }
 
   for (nm in in_cmp){
@@ -1243,14 +1149,9 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
     }
 
     # The next tables are about the protein itself (the interactors have their own most specific term in the table of interactors)
-    if (!is.null(r$HPP_portal_info) || (!is.null(r$GO_term) && nrow(r$GO_term) > 0)){
+    if (!is.null(r$GO_term) && nrow(r$GO_term) > 0){
       cat("<p>The following information is specific to <strong>", htmltools::htmlEscape(r$gene), " (", htmltools::htmlEscape(r$protein),
           ")</strong>, not to its interactors.</p>\n", sep = "")
-    }
-
-    # HPP information (PE and FE)
-    if (!is.null(r$HPP_portal_info)){
-      fold_table("HPP Portal (PE and FE)", print(rtable(r$HPP_portal_info, file = paste0("HPP_", nm), compact = TRUE)))
     }
 
     # Most specific GO terms
@@ -1258,7 +1159,7 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
       fold_table("Least general GO term of each subontology (BP, MF, CC)", tbl(r$GO_term, file = paste0("GO_terms_", nm)))
     }
 
-    # AlphaFun (only if the FE of the HPP Portal says the protein needs it)
+    # AlphaFun (only for the proteins for which it was computed)
     if (!is.null(r$AlphaFun)){
       cat("\n\n**AlphaFun**\n\n")
       if (identical(r$AlphaFun$status, "AlphaFun")){
@@ -1277,7 +1178,7 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
 }
 ```
 
-## Terms enriched associated to these interactors
+### Terms enriched associated to these interactors
 
 ```{r string-terms, results='asis'}
 # One row per interactor that belongs to some enriched term of the comparison
@@ -1307,7 +1208,7 @@ if (is.null(terms_all) || nrow(terms_all) == 0){
 
 ```{r warnings, results='asis'}
 # Section of warnings: ortholog, names of the comparisons and protein groups discarded
-cat("\n\n# Warnings\n\n")
+cat("\n\n## Warnings\n\n")
 n_warn <- 0L
 esc    <- htmltools::htmlEscape
 
@@ -1318,21 +1219,9 @@ if (use_ortholog){
   cat("<p>The species of the data has no annotation available for ", join_txt(unique(orth_df$db)), ", so an ortholog had to be searched. To select the closest ",
       "one with annotation in all of the given functional annotations, following the lineage, the closest species with more ortholog proteins was selected.</p>\n", sep = "")
 
-  label_ann <- function(i) ifelse(enr_index$db[i] == "GO", paste0("GO-", enr_index$ontology[i]), enr_index$db[i])
   one_txt   <- function(x){ x <- unique(as.character(unlist(x))); x <- x[!is.na(x) & nzchar(x)]; if (length(x) == 0) NA_character_ else paste(x, collapse = ", ") }
-  orth_tab  <- do.call(rbind, lapply(seq_len(nrow(enr_index)), function(i){
-    p  <- steps[[enr_index$name[i]]]$params
-    sp <- one_txt(p$ortholog_sp)
-    if (is.na(sp)) return(NULL)
-    lv <- tryCatch(if (is.data.frame(p$tax_level) && "rank" %in% names(p$tax_level)) one_txt(p$tax_level$rank) else NA_character_,
-                   error = function(e) NA_character_)
-    data.frame(Annotation = label_ann(i), `Species of the data` = one_txt(p$species_input), `Ortholog species` = sp,
-               `Taxonomic level` = lv, check.names = FALSE, stringsAsFactors = FALSE)
-  }))
+  orth_tab  <- orth$table
   if (!is.null(orth_tab)){
-    orth_tab <- unique(orth_tab)
-    # The columns without any information are not shown
-    orth_tab <- orth_tab[, colSums(!is.na(orth_tab)) > 0, drop = FALSE]
     print(rtable(orth_tab, file = "ortholog", compact = TRUE))
   } else {
     cat("<p>Ortholog species: <em>", esc(paste(orth_species, collapse = ", ")), "</em>.</p>\n", sep = "")
@@ -1391,7 +1280,7 @@ if (n_warn == 0L) cat("<p>There are no warnings.</p>\n")
 ```
 
 ```{r tracking, results='asis', eval = isTRUE(params$tracking)}
-cat("\n\n# Analysis tracking\n\n")
+cat("\n\n## Analysis tracking\n\n")
 
 steps_df <- data.frame(
   step   = names(steps),
