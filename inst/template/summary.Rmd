@@ -695,15 +695,49 @@ cat("<p>In this section the results of the ", join_txt(ann_labels), " functional
     "svg (button <em>Download SVG</em> over each plot) and every table, which is hidden by default, as csv (button ",
     "<em>Download table (CSV)</em> inside it).</p>\n", sep = "")
 
-# Box that explains why an annotation can be missing or have no enriched terms (the requested annotations are not saved, so it is always shown)
-cutoff_txt <- c(if ("ORA" %in% box_analyses) "in ORA, no term contains more differentially expressed proteins than expected by chance given the universe",
-                if ("GSEA" %in% box_analyses) "in GSEA, the proteins of no term are significantly concentrated at one extreme of the ranking")
-cat("<div class='alert alert-warning'><p>If an annotation does not appear in this section, its enrichment analysis could not be carried out. ",
-    "This happens when none of the proteins analysed is associated to any set of the database (for example, because of the lack of identifiers or ",
-    "orthologs), or when the sets, once restricted to the proteins of the analysis, do not fulfil the minimum and maximum size (<code>minGSSize</code> ",
-    "and <code>maxGSSize</code>), so there is nothing to test.</p>",
-    "<p>If an annotation appears with <em>No enriched terms in this result</em>, the analysis was carried out and there were terms to test, but none ",
-    "passed the significance cut-offs: ", paste(cutoff_txt, collapse = ", and "), ".</p></div>\n", sep = "")
+# The box is only shown if some annotation is missing.
+asked_annotations <- function(a){
+  runs <- steps[["enrichment_analysis"]]$params[[a]]
+  if (is.null(runs)) return(NULL)
+  if (!is.null(runs$ontology_asked)) runs <- list(runs)   # one run saved without the list of runs
+  ont <- toupper(trimws(as.character(unlist(lapply(runs, function(r) r$ontology_asked)))))
+  if (length(ont) == 0) return(NULL)
+  alias <- c(WIKIPATHWAYS = "WP", "PATHWAY COMMONS" = "PC", PATHWAYCOMMONS = "PC")
+  ont   <- unique(ifelse(ont %in% names(alias), alias[ont], ont))
+  if ("GO" %in% ont){
+    sub <- toupper(trimws(as.character(unlist(lapply(runs, function(r) if (!is.null(r$subontology_asked)) r$subontology_asked else r$subontology)))))
+    # If the subontologies are not saved, the three of them are taken (as in the example of ORA_analysis())
+    if (length(sub) == 0) sub <- c("BP", "MF", "CC")
+    ont <- c(setdiff(ont, "GO"), paste0("GO-", unique(sub)))
+  }
+  unique(ont)
+}
+
+# If the annotations asked are not saved, it cannot be known whether one is missing: the box is shown
+show_missing_box <- TRUE
+asked_ann <- lapply(stats::setNames(box_analyses, box_analyses), asked_annotations)
+if (length(asked_ann) > 0 && !any(vapply(asked_ann, is.null, logical(1)))){
+  show_missing_box <- FALSE
+  for (a in box_analyses){
+    for (cmp in unique(enr_index$comparison[enr_index$analysis == a])){
+      rr  <- enr_index[enr_index$analysis == a & enr_index$comparison == cmp, , drop = FALSE]
+      got <- unique(ifelse(rr$db == "GO" & !is.na(rr$ontology), paste0("GO-", rr$ontology), rr$db))
+      if (length(got) != length(asked_ann[[a]])) show_missing_box <- TRUE
+    }
+  }
+}
+
+# Box that explains why an annotation can be missing or have no enriched terms
+if (show_missing_box){
+  cutoff_txt <- c(if ("ORA" %in% box_analyses) "in ORA, no term contains more differentially expressed proteins than expected by chance given the universe",
+                  if ("GSEA" %in% box_analyses) "in GSEA, the proteins of no term are significantly concentrated at one extreme of the ranking")
+  cat("<div class='alert alert-warning'><p>If an annotation does not appear in this section, its enrichment analysis could not be carried out. ",
+      "This happens when none of the proteins analysed is associated to any set of the database (for example, because of the lack of identifiers or ",
+      "orthologs), or when the sets, once restricted to the proteins of the analysis, do not fulfil the minimum and maximum size (<code>minGSSize</code> ",
+      "and <code>maxGSSize</code>), so there is nothing to test.</p>",
+      "<p>If an annotation appears with <em>No enriched terms in this result</em>, the analysis was carried out and there were terms to test, but none ",
+      "passed the significance cut-offs: ", paste(cutoff_txt, collapse = ", and "), ".</p></div>\n", sep = "")
+}
 ```
 
 ```{r go-section, results='asis', eval = "GO" %in% enr_index$db}
@@ -962,7 +996,7 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
     if (!is.null(r$interactors_table)){
       # Table with one row per interactor, with the enriched terms they belong to
 
-      # Only the most specific enriched term of each interactor is shown (name and ID in two columns). 
+      # Only the most specific enriched term of each interactor is shown (name and ID in two columns).
       int_table <- r$interactors_table[, setdiff(names(r$interactors_table), c("Protein", "Gene", "Interactor_protein", "Enriched_terms", "Specific_GO")), drop = FALSE]
       int_table$In_data <- ifelse(int_table$In_data, "yes", "no")
 
