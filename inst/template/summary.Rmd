@@ -706,51 +706,6 @@ box <- tg$div(
 cat("\n\n", gsub("\n\\s*", "", as.character(box)), "\n\n", sep = "")
 ```
 
-```{r heatmap-go-bp, results='asis', eval = requireNamespace("highcharter", quietly = TRUE)}
-# Heatmap of the GO-BP terms enriched in the comparisons. It is only drawn if there are at least two comparisons with an
-# ORA_GO_BP_<comparison> result (or GSEA_GO_BP_<comparison>), and ORA and GSEA are never mixed. It uses the results that already exist:
-# no analysis is made for the heatmap (see .report_heatmap() in R/summary_helpers.R)
-for (a in unique(enr_index$analysis)){
-  hm <- PROA:::.report_heatmap(enr_index, results, analysis = a, subontology = "BP", n_terms = params$n_terms, steps = steps)
-  if (is.null(hm)) next
-
-  h(paste0("GO-BP terms by comparison", if (length(unique(enr_index$analysis)) > 1) paste0(" (", a, ")")), 2)
-  cat("<p>The heatmap shows the ", params$n_terms, " most relevant GO-BP terms of each comparison. The colour is the -log10 of the adjusted ",
-      "p-value of the term in each comparison (the darker, the more significant) and the grey cells are the comparisons where the term is not ",
-      "enriched. See the <a href='#enrichment-analysis'>Enrichment analysis</a> section for the details.</p>\n", sep = "")
-
-  cells <- hm$cells
-  pts <- lapply(seq_len(nrow(cells)), function(i){
-    pt <- list(x = cells$x[i], y = cells$y[i], term = cells$Description[i], comp = cells$comparison[i], id = cells$ID[i])
-    if (is.na(cells$value[i])){
-      c(pt, list(value = 0, color = "#EEF3F4", txt = "not enriched"))
-    } else {
-      c(pt, list(value = round(cells$value[i], 3), txt = paste0("p.adjust: ", signif(cells$p.adjust[i], 3))))
-    }
-  })
-
-  h_px <- 22 * nrow(hm$terms) + 150
-  hc <- highcharter::highchart()
-  hc <- highcharter::hc_chart(hc, type = "heatmap", height = h_px)
-  hc <- highcharter::hc_size(hc, height = h_px)
-  hc <- highcharter::hc_xAxis(hc, categories = as.list(hm$comparisons), opposite = TRUE, labels = list(style = list(fontSize = "11px")))
-  hc <- highcharter::hc_yAxis(hc, categories = as.list(hm$terms$label), reversed = TRUE, title = list(text = ""),
-                              labels = list(style = list(fontSize = "11px")))
-  # Greens of the project (from the lightest to the darkest)
-  hc <- highcharter::hc_colorAxis(hc, min = 0, max = max(cells$value, 1, na.rm = TRUE),
-                                  stops = list(list(0, "#6BA3BE"), list(0.35, "#0C969C"), list(0.65, "#0A7075"),
-                                               list(0.85, "#032F30"), list(1, "#031716")))
-  hc <- highcharter::hc_legend(hc, align = "right", layout = "vertical", verticalAlign = "middle")
-  hc <- highcharter::hc_title(hc, text = NULL)
-  hc <- highcharter::hc_add_series(hc, data = pts, name = "-log10(adjusted p-value)",
-                                   borderWidth = 1, borderColor = "#FFFFFF", showInLegend = FALSE)
-  hc <- highcharter::hc_tooltip(hc, useHTML = TRUE, headerFormat = "",
-          pointFormat = "<b>{point.term}</b><br/>{point.comp}<br/>ID: {point.id}<br/>{point.txt}")
-  hc <- highcharter::hc_exporting(hc, enabled = FALSE)   # the figures are downloaded only as svg (button of the figure)
-  print_fig(htmltools::div(style = "max-width:900px;", hc), paste0("heatmap_GO_BP_", a))
-}
-```
-
 ```{r deps-table, results='asis', eval = exists("deps_df")}
 # Interactive table with the DEPs of the comparisons shown
 d <- deps_df

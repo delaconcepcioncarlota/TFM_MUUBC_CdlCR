@@ -269,6 +269,47 @@
 # HEATMAP OF TERMS BY COMPARISON
 #################################
 
+# Results of one analysis and GO subontology, with the ortholog species they were made with.
+#
+# `enr_index`, `analysis`, `subontology`, `steps`: see .report_heatmap() function.
+#
+# Returns the rows of `enr_index` with two new columns: `species` (ortholog species of the result, empty if none was used) and
+# `label` (name of that species, or the species of the data if no ortholog was used).
+.report_heatmap_rows <- function(enr_index, analysis = "ORA", subontology = "BP", steps = NULL){
+
+  # Only the results of this analysis and subontology
+  prefix <- paste0(analysis, "_GO_", subontology, "_")
+  rows   <- enr_index[enr_index$analysis == analysis & startsWith(enr_index$name, prefix), , drop = FALSE]
+  if (nrow(rows) == 0) return(rows)
+
+  # Species used in each result
+  txt <- function(x){
+    x <- unique(as.character(unlist(x)))
+    x <- x[!is.na(x) & nzchar(x)]
+    if (length(x) == 0) "" else paste(x, collapse = ", ")
+  }
+  rows$species <- vapply(rows$name, function(nm) txt(steps[[nm]]$params$ortholog_sp), character(1))
+  rows$label   <- vapply(seq_len(nrow(rows)), function(i){
+    if (nzchar(rows$species[i])) return(rows$species[i])
+    sp <- txt(steps[[rows$name[i]]]$params$species_input)
+    if (nzchar(sp)) sp else "species of the data"
+  }, character(1))
+  rows
+}
+
+# Species groups with at least two comparisons, so there is something to compare in their heatmap.
+# Results made with different species (for example the ortholog and the original one) are never in the same heatmap.
+#
+# Returns a data.frame (species, label), one row per group (zero rows if there is no heatmap to draw).
+.report_heatmap_groups <- function(enr_index, analysis = "ORA", subontology = "BP", steps = NULL){
+  rows <- .report_heatmap_rows(enr_index, analysis, subontology, steps)
+  if (nrow(rows) == 0) return(data.frame(species = character(0), label = character(0), stringsAsFactors = FALSE))
+  n    <- table(rows$species[!duplicated(rows[, c("species", "comparison")])])
+  rows <- rows[!duplicated(rows$species) & rows$species %in% names(n)[n >= 2], c("species", "label"), drop = FALSE]
+  rownames(rows) <- NULL
+  rows
+}
+
 # Data of the heatmap of the enriched terms of one GO subontology in the done comparisons, for one type of analysis.
 #
 # `enr_index`: data.frame of the results shown (columns `name`, `analysis` and `comparison`; see parse_enrichment_names()).
@@ -277,7 +318,8 @@
 # `subontology`: GO subontology ("BP", "MF" or "CC").
 # `n_terms`: number of terms taken from each comparison (the ones with the lowest adjusted p-value). The heatmap has the union of them.
 # `max_chars`: maximum number of characters of the label of a term (the whole description is in the tooltip).
-# `steps`: metadata(se_track)$steps. It is only used to remove the ortholog species from the name of the comparisons.
+# `steps`: metadata(se_track)$steps. It is used to know the ortholog species of each result and to remove it from the name of the comparisons.
+# `species`: ortholog species of the results to use ("" for the ones made without ortholog; see .report_heatmap_groups()). NULL uses all of them.
 #
 # The results used are the ones whose name starts with "<analysis>_GO_<subontology>_" (for example "ORA_GO_BP_"), whatever follows the name
 # of the comparison (for example the ortholog species).
@@ -287,15 +329,15 @@
 #  - terms:       data.frame (ID, Description, label) of the terms (rows of the heatmap), from the most to the least significant
 #  - cells:       data.frame with one row per term and comparison (x, y, comparison, ID, Description, p.adjust, value). `value` is
 #                 -log10(p.adjust), NA where the term is not enriched in that comparison
-.report_heatmap <- function(enr_index, results, analysis = "ORA", subontology = "BP", n_terms = 10, max_chars = 70, steps = NULL){
+.report_heatmap <- function(enr_index, results, analysis = "ORA", subontology = "BP", n_terms = 10, max_chars = 70, steps = NULL, species = NULL){
 
   ####################
   # SELECTING RESULTS
   ####################
-  # One result per comparison, only of this analysis and subontology
-  prefix <- paste0(analysis, "_GO_", subontology, "_")
-  rows   <- enr_index[enr_index$analysis == analysis & startsWith(enr_index$name, prefix), , drop = FALSE]
-  rows   <- rows[!duplicated(rows$comparison), , drop = FALSE]
+  # One result per comparison, only of this analysis, subontology and species
+  rows <- .report_heatmap_rows(enr_index, analysis, subontology, steps)
+  if (!is.null(species)) rows <- rows[rows$species == species, , drop = FALSE]
+  rows <- rows[!duplicated(rows$comparison), , drop = FALSE]
   if (nrow(rows) < 2) return(NULL)
 
   # Terms of each result ordered by significance
