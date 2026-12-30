@@ -4,18 +4,27 @@
 #'
 #' @param x named list of results (enrichResult / gseaResult) or character vector of names
 #' @param default_analysis "ORA" or "GSEA", used for names without an analysis prefix
+#' @param ortholog_sp species of the ortholog used in the functional analysis (`NULL` if none was used), as it is saved in the
+#'   step `finded_ortholog` (`ortholog_sp`, e.g. "Homo sapiens" or "Saccharomyces cerevisiae S288C"). The results made with an
+#'   ortholog end with `_<ortholog_sp>` (with `_` instead of spaces): that end is not part of the comparison. See `.parse_results_names()`
+#'   to get it from a `se_track`.
 #'
 #' @return data.frame with name, analysis, db, ontology (NA if the db is not GO) and comparison
 #'
 #' @export
 
-parse_enrichment_names <- function(x, default_analysis = NA_character_){
+parse_enrichment_names <- function(x, default_analysis = NA_character_, ortholog_sp = NULL){
   
   ################
   # CHECKING ARGS
   ################
   
   nms <- if (is.character(x)) x else names(x)
+  
+  if (!is.null(ortholog_sp) && (!is.character(ortholog_sp) || length(ortholog_sp) != 1 ||
+                                is.na(ortholog_sp) || !nzchar(trimws(ortholog_sp)))){
+    stop("'ortholog_sp' must be NULL or a single non-empty character")
+  }
   
   empty <- data.frame(name = character(0), analysis = character(0),
                       db = character(0), ontology = character(0),
@@ -27,11 +36,18 @@ parse_enrichment_names <- function(x, default_analysis = NA_character_){
   # PARSING NAMES
   ################
   
-  # The analysis prefix is optional, as the names of ora_all have no 'ORA_' FIX ME: will not be optional due there exist a functiona which generates the names
-  # The comparison is everything after the db (and ontology), so it can contain '_'
-  # 'PC' (Pathway Commons) is named like this in the steps of se_track
-  pattern <- "^(?:(ORA|GSEA)_)?(?:(GO)_(BP|CC|MF)|(KEGG|MKEGG|WP|PC))_(.+)$"
-  m  <- regmatches(nms, regexec(pattern, nms, perl = TRUE))
+  # The species of the ortholog is the end of the name (the same as .res_names() writes it): it is removed to parse the name,
+  # the full name is the one that is returned
+  nms_parse <- nms
+  if (!is.null(ortholog_sp)){
+    suffix       <- paste0("_", gsub("[[:space:]]+", "_", trimws(ortholog_sp)))
+    has_suffix   <- !is.na(nms) & endsWith(nms, suffix)
+    nms_parse[has_suffix] <- substr(nms[has_suffix], 1, nchar(nms[has_suffix]) - nchar(suffix))
+  }
+  
+  # The comparison appears after the functional annotation in the name
+  pattern <- "^(ORA|GSEA)_(?:(GO)_(BP|CC|MF)|(KEGG|MKEGG|WP|PC))_(.+)$"
+  m  <- regmatches(nms_parse, regexec(pattern, nms_parse, perl = TRUE))
   ok <- lengths(m) > 0
   
   if (any(!ok)){
