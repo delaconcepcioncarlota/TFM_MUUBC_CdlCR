@@ -12,14 +12,16 @@
 #' @param from,to databases of UniProt, as in `UniProt.ws::mapUniProt()`, e.g. "UniProtKB_AC-ID" and "Gene_Name".
 #' @param what what is being searched, to write it in the bar (e.g. "Gene.Names" or "EntrezID").
 #' @param chunk_size number of identifiers in each query to UniProt (2000 by default). Each query has a fixed cost of its own, so
-#'   a small size makes the bar smoother but the whole search slower.
+#'   a small size makes the bar smoother but the whole search slower. With `from = "Gene_Name"` it is never bigger than 500: UniProt gives
+#'   an empty answer (or HTTP 400) to queries by gene name with 1000 identifiers or more.
 #' @param taxId taxonomy ID to restrict the search (e.g. 9606). It is only used with `from = "Gene_Name"`, because a gene name
 #'   is not unique among species. NULL (default) does not restrict it.
 #' @param max_tries number of times a query is tried when UniProt answers a temporary error (HTTP 400, 429 or 5xx), waiting 30 seconds
-#'   more after each failure (4 by default).
+#'   more after each failure (4 by default). The retries are silent: an error is only shown when all the tries fail.
 #'
 #' @return A data.frame with the columns From and To (all the chunks together). When the target is a UniProtKB database,
-#'   `UniProt.ws::mapUniProt()` gives the accession in another column and it is copied to To.
+#'   `UniProt.ws::mapUniProt()` gives the accession in another column and it is copied to To. A warning is given if UniProt answers
+#'   nothing for a whole chunk of identifiers.
 #' @keywords internal
 #' @noRd
 .query_uniprot <- function(query, from, to, what, chunk_size = 2000, taxId = NULL, max_tries = 4){
@@ -46,7 +48,13 @@
   # PROGRESS BAR
   ###############
   
+  # To avoid errors
+  if (from == "Gene_Name"){
+    chunk_size <- min(chunk_size, 500)
+  }
+  
   chunks <- split(query, ceiling(seq_along(query) / chunk_size))
+  n_empty <- 0
   
   # Blocks if the console shows UTF-8, plain characters if not
   utf8 <- isTRUE(l10n_info()[["UTF-8"]])
@@ -91,15 +99,17 @@
       temporary <- grepl("HTTP (400|429|5[0-9]{2})", conditionMessage(out))
       if (!temporary || attempt == max_tries) stop(out)
       
-      pb$message(crayon::yellow(paste0("  UniProt is busy (", conditionMessage(out), "). Waiting ", 30 * attempt,
-                                       " seconds to try again (", attempt, " of ", max_tries - 1, ")")))
+      # The retries are silent
       Sys.sleep(30 * attempt)
     }
     
     pb$tick(tokens = list(what = what))
     
     # Every target gives the same format: From and To
-    if (is.null(out) || nrow(out) == 0) return(empty)
+    if (is.null(out) || nrow(out) == 0){
+      n_empty <<- n_empty + 1
+      return(empty)
+    }
     
     to_col <- if ("To" %in% names(out)) {
       "To"
@@ -113,6 +123,12 @@
   
   res <- do.call(rbind, unname(res))
   rownames(res) <- NULL
+  
+  # An empty answer for a whole chunk is not an error of UniProt, but it can be a failure of the query: it is not hidden
+  if (n_empty > 0){
+    warning("UniProt gave no result for ", n_empty, " of ", length(chunks), " chunk(s) of ", what, " (", from, " to ", to, "). ",
+            "If the identifiers should map, repeat the search with a smaller chunk_size", call. = FALSE)
+  }
   
   return(res)
 }
