@@ -154,6 +154,8 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   }
 
   DEPs_df <- .get_DEPs(se)
+  NULL if no ortholog was used. If there is one, the KEGG maps are drawn with the identifiers and the species of the ortholog
+  orth <- .ortholog_info(se)
 
   # The results that are not in se_track yet are added (names ORA_GO_BP_<comparison>, GSEA_KEGG_<comparison>...)
   analysis_names <- character(0)
@@ -200,9 +202,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   # DISEASE ONTOLOGY ENRICHMENT
   ##############################
 
-  # FIX ME: For the moment, this block replaces the one called "TISSUE SPECIFITY", which was a DOSE::enrichDO(de) call over all the DEPs (without
-  # comparison, species or cut-offs) whose barplot was not saved. The tissue specificity with PaGenBase (see the description) is not implemented
-  # FIX ME clusterProfiler: only Homo sapiens. enrichDO() and gseDO() document organism = "hsa" and "mmu", but there is an open issue in the
+  # clusterProfiler: only Homo sapiens. enrichDO() and gseDO() document organism = "hsa" and "mmu", but there is an open issue in the
   # clusterProfiler repository about gseDO() failing with organism = "mmu" (https://github.com/YuLab-SMU/clusterProfiler/issues/778),
   # and how DOSE builds the annotation of mouse could not be checked
 
@@ -324,16 +324,28 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   # GO and WikiPathways -> EntrezID, KEGG and MKEGG -> Protein.IDs, Pathway Commons -> Gene.Names
   fc_for <- function(res, comp){
     id_col <- .ontology_id_column(.res_ontology(res))
+    # With an ortholog the enrichment was made with its identifiers, so the logFC (the one of the protein of the data) is named with them
+    if (!is.null(orth)) id_col <- .orth_col(id_col)
 
     if (!all(c(id_col, "logFC") %in% names(DEPs_df))){
       warning("DEPs has no '", id_col, "' or 'logFC' column, genes will not be coloured", call. = FALSE)
       return(NULL)
     }
 
-    fc_data <- DEPs_df[DEPs_df$Comparison == comp, ]
+    # The name of the comparison can have the ortholog species at the end (it is removed to find it in DEPs)
+    fc_data <- DEPs_df[DEPs_df$Comparison %in% c(comp, .report_strip_species(comp, orth$species_full)), ]
     fc      <- stats::setNames(fc_data$logFC, fc_data[[id_col]])
+    # Several proteins can have the same ortholog: the one with the largest |logFC| is kept
+    if (!is.null(orth)) fc <- fc[order(-abs(fc))]
     fc[!is.na(names(fc)) & names(fc) != "" & !duplicated(names(fc))]
   }
+
+  # Identifiers of the ortholog to translate the proteins of the maps to genes (NULL without ortholog)
+  orth_annotations <- if (is.null(orth)) NULL 
+                      else .annotation_table(NULL, orth)[, c("Protein.IDs", "Gene.Names", "EntrezID"), drop = FALSE]
+  # Species used to find the KEGG organism: the ortholog, if there is one
+  kegg_specie <- if (is.null(orth)) specie 
+                 else orth$species
 
   # Only the KEGG / MKEGG maps are drawn here (the plot_all_enrichment() plots are not part of the report). One folder per result inside pics/
   palette_cols <- .palette_colours(palette)
@@ -356,10 +368,17 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
       next
     }
 
+    # KEGG code of the organism. The one of the IDs of the pathways or, for the modules, the one of the species
+    kegg_org <- .kegg_organism(as.data.frame(res)$ID, kegg_specie)
+    if (is.null(kegg_org)){
+      warning("[", nm, "] the KEGG maps could not be drawn: the KEGG code of the organism '", kegg_specie, "' was not found", call. = FALSE)
+      next
+    }
+
     kegg_dir <- file.path(pics_dir, gsub("[^A-Za-z0-9._-]", "_", nm))
     drawn <- tryCatch(
       pathways_graphs(res, fc, se, n_terms = n_terms, palette = palette_cols, output_dir = kegg_dir,
-                      comparison = enr_index$comparison[i]),
+                      comparison = enr_index$comparison[i], organism = kegg_org, protein_annotations = orth_annotations),
       error = function(e){
         warning("[", nm, "] the KEGG maps could not be drawn (error): ", conditionMessage(e), call. = FALSE)
         NULL
@@ -468,13 +487,23 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
 
     ids    <- unique(utils::head(sh$ID, 3))
     d_comp <- DEPs_df[DEPs_df$Comparison == r$comparison, , drop = FALSE]
-    fc     <- stats::setNames(d_comp$logFC, d_comp$Protein.IDs)
+    # With an ortholog the proteins are named with the accession of the ortholog (the logFC is the one of the protein of the data)
+    fc     <- stats::setNames(d_comp$logFC, if (is.null(orth)) d_comp$Protein.IDs else d_comp$Ortholog.Protein.IDs)
+    if (!is.null(orth)) fc <- fc[order(-abs(fc))]
     fc     <- fc[!is.na(names(fc)) & names(fc) != "" & !duplicated(names(fc)) & !is.na(fc)]
+    # KEGG code of the organism of the shared pathways
+    kegg_org <- .kegg_organism(ids, kegg_specie)
+    if (is.null(kegg_org)){
+      warning("The KEGG pathways shared by ", r$gene, " and its interactors could not be drawn: the KEGG code of the organism '",
+              kegg_specie, "' was not found", call. = FALSE)
+      next
+    }
     dir_k  <- file.path(pics_dir, "PPIs_KEGG", gsub("[^A-Za-z0-9._-]", "_", paste(r$comparison, r$gene, sep = "_")))
 
     drawn <- tryCatch(
       pathways_graphs(ids, logFC = fc, se_track = se, output_dir = dir_k, comparison = r$comparison,
-                      palette = palette, store = FALSE, verbose = FALSE),
+                      palette = palette, store = FALSE, verbose = FALSE,
+                      organism = kegg_org, protein_annotations = orth_annotations),
       error = function(e){
         warning("The KEGG pathways shared by ", r$gene, " and its interactors could not be drawn: ", conditionMessage(e), call. = FALSE)
         NULL
@@ -576,4 +605,39 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   attr(zip_file, "se_track") <- se
 
   return(invisible(zip_file))
+}
+
+
+# Memory of .kegg_organism(): the KEGG organisms are searched once per species (each search is a call to the KEGG API)
+.kegg_org_cache <- new.env(parent = emptyenv())
+
+#' KEGG code of the organism of some KEGG terms
+#'
+#' If the IDs are pathways (`hsa04110`), the code is the one they carry. If they are modules (`M00002`), it is searched from the
+#' scientific name of the species with [clusterProfiler::search_kegg_organism()].
+#'
+#' @param ids IDs of the KEGG pathways or modules.
+#' @param specie scientific name of the species (the ortholog, if there is one).
+#'
+#' @return The KEGG code (`"hsa"`), or `NULL` if it was not found.
+#'
+#' @keywords internal
+
+.kegg_organism <- function(ids, specie = NULL){
+
+  # Pathways carry the code of the organism
+  ids      <- as.character(ids)
+  prefixes <- unique(sub("[0-9]{5}$", "", ids[grepl("^[a-z]{3,4}[0-9]{5}$", ids)]))
+  if (length(prefixes) == 1) return(prefixes)
+
+  # Modules: the code is searched by the scientific name
+  if (is.null(specie) || length(specie) != 1 || is.na(specie) || !nzchar(specie)) return(NULL)
+  if (!is.null(.kegg_org_cache[[specie]])) return(.kegg_org_cache[[specie]])
+  if (identical(specie, "Homo sapiens")) return("hsa")
+
+  code <- tryCatch(clusterProfiler::search_kegg_organism(specie, by = "scientific_name")$kegg_code, error = function(e) NULL)
+  if (length(code) == 0) return(NULL)
+
+  .kegg_org_cache[[specie]] <- code[1]
+  code[1]
 }
