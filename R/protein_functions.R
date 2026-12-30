@@ -7,7 +7,8 @@
 #' Species of the se_track
 #'
 #' @param se_track the `se_track` object.
-#' @param specie scientific name of the species, or `NULL` to take it from the steps (param `species_used`).
+#' @param specie scientific name of the species, or `NULL` to take it from the steps (param `species_used`). If an ortholog was
+#'   used (step `found_ortholog`), the species of the ortholog is taken (its first two words, the strain is not used).
 #'
 #' @return Scientific name of the species, or `NULL` if it was not found.
 #'
@@ -18,6 +19,11 @@
   # unname() to avoid the FALSE returned by identical caused by the named list returned by unlist()
   if (!is.null(specie)){
     return(unname(as.character(specie)[1]))
+  }
+  # With an ortholog, the species of the functional analysis is the one of the ortholog
+  orth <- .ortholog_info(se_track)
+  if (!is.null(orth)){
+    return(orth$species)
   }
   sp <- unlist(lapply(S4Vectors::metadata(se_track)$steps, function(s) s$params$species_used))
   if (length(sp) > 0) unname(as.character(sp[1])) else NULL
@@ -88,12 +94,14 @@
 #' @param field name of the field, or a vector with the path of a nested field (`c("HPP", "HPP_info")`).
 #' @param value value to save.
 #' @param protein,gene,comparison identification of the protein (saved when the element is created).
+#' @param extra named list with other fields that identify the protein (e.g. `input_gene` and `ortholog`, see `.ortholog_extra()`),
+#'   or `NULL`. They are saved (replaced if they exist) in the element.
 #'
 #' @return The updated `se_track`.
 #'
 #' @keywords internal
 
-.set_protein_result <- function(se_track, name, field, value, protein, gene, comparison){
+.set_protein_result <- function(se_track, name, field, value, protein, gene, comparison, extra = NULL){
 
   se_metadata <- S4Vectors::metadata(se_track)
   if (is.null(se_metadata$results)){
@@ -103,6 +111,11 @@
   entry <- se_metadata$results[[name]]
   if (is.null(entry)){
     entry <- list(protein = protein, gene = gene, comparison = comparison)
+  }
+  if (!is.null(extra)){
+    for (field_name in names(extra)){
+      entry[field_name] <- list(extra[[field_name]])
+    }
   }
 
   if (length(field) == 1){
@@ -160,7 +173,10 @@
 #' @param peptide_codes UniProt ids (`Protein.IDs` of the DEPs) or `NULL`.
 #' @param n_proteins number of proteins taken from the relevance table.
 #'
-#' @return A list with `se_track` (it could be updated) and `proteins`: data.frame with `Protein.IDs`, `Gene` and `EntrezID`.
+#' @return A list with `se_track` (it could be updated) and `proteins`: data.frame with `Protein.IDs` (the one of the data, the name
+#'   of the protein), `Gene`, `EntrezID` and `Accession` (the UniProt accession). If an ortholog was used they are the ones of the
+#'   ortholog (and `Input_gene` is the gene of the data; the species of the ortholog is in `attr(proteins, "ortholog_sp")`). The
+#'   proteins without ortholog are removed (they are saved in the step `functional_analysis`, `wout_ortholog_prot`).
 #'
 #' @keywords internal
 
@@ -199,12 +215,77 @@
   first <- function(x) trimws(vapply(strsplit(as.character(x), ";", fixed = TRUE),
                                      function(v) if (length(v) == 0) NA_character_ else v[1], character(1)))
 
+  orth <- .ortholog_info(se_track)
+
+  ####################################
+  # PROTEINS OF THE DATA (no ortholog)
+  ####################################
+
+  if (is.null(orth)){
+    out <- data.frame(Protein.IDs = proteins,
+                      Gene = first(DEPs_comp$Gene.Names[rows]),
+                      EntrezID = if ("EntrezID" %in% names(DEPs_comp)) first(DEPs_comp$EntrezID[rows]) else NA_character_,
+                      Accession = first(proteins),
+                      stringsAsFactors = FALSE)
+    return(list(se_track = se_track, proteins = out))
+  }
+
+  ########################
+  # PROTEINS WITH ORTHOLOG
+  ########################
+
+  # The gene, the EntrezID and the accession are the ones of the ortholog (the species of the functional analysis).
+  known <- !is.na(rows)
+  if (any(!known)){
+    warning("These proteins are not in the comparison '", comparison, "' and are not used: ",
+            paste(proteins[!known], collapse = ", "), call. = FALSE)
+  }
+  proteins <- proteins[known]
+  rows     <- rows[known]
+
   out <- data.frame(Protein.IDs = proteins,
-                    Gene = first(DEPs_comp$Gene.Names[rows]),
-                    EntrezID = if ("EntrezID" %in% names(DEPs_comp)) first(DEPs_comp$EntrezID[rows]) else NA_character_,
+                    Gene = first(DEPs_comp$Ortholog.Gene.Names[rows]),
+                    EntrezID = first(DEPs_comp$Ortholog.EntrezID[rows]),
+                    Accession = first(DEPs_comp$Ortholog.Protein.IDs[rows]),
+                    Input_gene = first(DEPs_comp$Gene.Names[rows]),
                     stringsAsFactors = FALSE)
 
+  # The proteins without any identifier of an ortholog cannot be used: they are kept apart
+  has_ortholog <- !(is.na(out$Accession) & is.na(out$Gene) & is.na(out$EntrezID))
+  if (any(!has_ortholog)){
+    wout     <- .without_ortholog(DEPs_comp[rows[!has_ortholog], , drop = FALSE])
+    se_track <- .save_wout_ortholog(se_track, comparison, wout, merge = TRUE)
+    warning(sum(!has_ortholog), " protein(s) without ortholog were not used (step 'functional_analysis', element 'wout_ortholog_prot'): ",
+            paste(out$Protein.IDs[!has_ortholog], collapse = ", "), call. = FALSE)
+    out <- out[has_ortholog, , drop = FALSE]
+  }
+  rownames(out) <- NULL
+  attr(out, "ortholog_sp") <- orth$species_full
+
   list(se_track = se_track, proteins = out)
+}
+
+
+#' Fields of the result of a protein that identify its ortholog
+#'
+#' @param proteins output `proteins` of `.target_proteins()`.
+#' @param i row of `proteins`.
+#'
+#' @return `NULL` if no ortholog was used. Otherwise, a list with `input_gene` and `ortholog` (see `.ortholog_extra()`).
+#'
+#' @keywords internal
+
+.protein_extra <- function(proteins, i){
+
+  if (!("Input_gene" %in% names(proteins))){
+    return(NULL)
+  }
+
+  list(input_gene = proteins$Input_gene[i],
+       ortholog = list(Protein.IDs = proteins$Accession[i],
+                       Gene.Names = proteins$Gene[i],
+                       EntrezID = proteins$EntrezID[i],
+                       species = attr(proteins, "ortholog_sp")))
 }
 
 
@@ -304,7 +385,8 @@ protein_GO_terms <- function(se_track, comparison, peptide_codes = NULL, n_prote
 
     key      <- .gene_key(proteins$Gene[i], prot)
     se_track <- .set_protein_result(se_track, .result_name(comparison, key), field = "GO", value = go_term,
-                                    protein = prot, gene = proteins$Gene[i], comparison = comparison)
+                                    protein = prot, gene = proteins$Gene[i], comparison = comparison,
+                                    extra = .protein_extra(proteins, i))
 
     se_track <- .record_step(se_track,
                              step = paste0("GO_terms_", comparison, "_", key),
@@ -341,7 +423,7 @@ protein_GO_terms <- function(se_track, comparison, peptide_codes = NULL, n_prote
   if (!any(is_enrich)){
     return(character(0))
   }
-  index <- parse_enrichment_names(names(res)[is_enrich])
+  index <- .parse_results_names(se_track, names(res)[is_enrich])
   index$name[index$comparison == comparison]
 }
 
@@ -350,7 +432,8 @@ protein_GO_terms <- function(se_track, comparison, peptide_codes = NULL, n_prote
 #'
 #' For each protein the PE (protein existence) and FE (function evidence) of the HPP Portal are searched (see
 #' [HPP_portal_info()]). It only works for Homo sapiens: for any other species nothing is done. It does not depend on the PPIs,
-#' the GO terms or AlphaFun.
+#' the GO terms or AlphaFun. If an ortholog was used (step `found_ortholog`), the species is the one of the ortholog and the accession
+#' that is searched is the one of the ortholog of each protein.
 #'
 #' The proteins are `peptide_codes` if they are given; otherwise the ones selected by [protein_interactors()] for the
 #' comparison, or, if there are none, the `n_proteins` most relevant ones (see [relevance_significant_proteins()]).
@@ -402,8 +485,14 @@ protein_HPP_info <- function(se_track, comparison, peptide_codes = NULL, n_prote
   for (i in seq_len(nrow(proteins))){
 
     prot      <- proteins$Protein.IDs[i]
-    accession <- trimws(strsplit(prot, ";", fixed = TRUE)[[1]][1])
+    accession <- proteins$Accession[i]
     tick(prot)
+
+    # With an ortholog the accession is the one of the ortholog (it can be NA if the ortholog has only a gene name or an Entrez ID)
+    if (is.na(accession)){
+      warning("'", prot, "' has no UniProt accession of its ortholog: its HPP information is not searched", call. = FALSE)
+      next
+    }
 
     info <- tryCatch(HPP_portal_info(accession, gene = proteins$Gene[i], hpp_table = hpp_table, version = version),
                      error = function(e){
@@ -416,7 +505,8 @@ protein_HPP_info <- function(se_track, comparison, peptide_codes = NULL, n_prote
 
     key      <- .gene_key(proteins$Gene[i], prot)
     se_track <- .set_protein_result(se_track, .result_name(comparison, key), field = c("HPP", "HPP_info"), value = info,
-                                    protein = prot, gene = proteins$Gene[i], comparison = comparison)
+                                    protein = prot, gene = proteins$Gene[i], comparison = comparison,
+                                    extra = .protein_extra(proteins, i))
 
     se_track <- .record_step(se_track,
                              step = paste0("HPP_info_", comparison, "_", key),
@@ -653,7 +743,7 @@ protein_AlphaFun <- function(se_track, comparison, peptide_codes = NULL, n_prote
   for (i in seq_len(nrow(proteins))){
 
     prot      <- proteins$Protein.IDs[i]
-    accession <- trimws(strsplit(prot, ";", fixed = TRUE)[[1]][1])
+    accession <- proteins$Accession[i]
     key       <- .gene_key(proteins$Gene[i], prot)
     name      <- .result_name(comparison, key)
     tick(prot)
@@ -716,7 +806,8 @@ protein_AlphaFun <- function(se_track, comparison, peptide_codes = NULL, n_prote
     }
 
     se_track <- .set_protein_result(se_track, name, field = c("HPP", "AlphaFun"), value = result,
-                                    protein = prot, gene = proteins$Gene[i], comparison = comparison)
+                                    protein = prot, gene = proteins$Gene[i], comparison = comparison,
+                                    extra = .protein_extra(proteins, i))
 
     se_track <- .record_step(se_track,
                              step = paste0("AlphaFun_", comparison, "_", key),
