@@ -154,7 +154,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   }
 
   DEPs_df <- .get_DEPs(se)
-  NULL if no ortholog was used. If there is one, the KEGG maps are drawn with the identifiers and the species of the ortholog
+  # NULL if no ortholog was used. If there is one, the KEGG maps are drawn with the identifiers and the species of the ortholog
   orth <- .ortholog_info(se)
 
   # The results that are not in se_track yet are added (names ORA_GO_BP_<comparison>, GSEA_KEGG_<comparison>...)
