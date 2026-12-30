@@ -968,6 +968,12 @@ for (cmp in names(na_list)){
     cat("All the significant proteins of this comparison belong to some enriched term.\n")
     next
   }
+  # With an ortholog only the data of the ortholog are shown
+  if (use_ortholog && all(c("Ortholog.Protein.IDs", "Ortholog.Gene.Names") %in% names(d))){
+    d$Protein.IDs <- d$Ortholog.Protein.IDs
+    d$Gene.Names  <- d$Ortholog.Gene.Names
+    d$ProteinDescriptions <- NULL
+  }
   cols <- intersect(c("Protein.IDs", "Gene.Names", "ProteinDescriptions", "logFC", "adj.P.Val",
                       "Change", "Relevance"), names(d))
 
@@ -1013,6 +1019,16 @@ if (length(ppi) == 0){
       "Only the GO terms of the most relevant proteins are shown.</div>\n")
 }
 
+# With an ortholog, the protein shown is the ortholog
+prot_shown <- function(r){
+  if (use_ortholog) as.character(r$ortholog$Protein.IDs)[1] # r$ortholog$Protein.IDs
+  else as.character(r$protein)                              # r$protein is the one of the data
+}
+prot_label <- function(r){
+  p <- prot_shown(r)
+  if (length(p) == 0 || is.na(p)) as.character(r$gene) else paste0(r$gene, " (", p, ")")
+}
+
 tbl <- function(d, file = "table", ...) print(rtable(
   d, file = file, filterable = TRUE, searchable = TRUE, defaultPageSize = 10, compact = TRUE, ...))
 
@@ -1025,7 +1041,7 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
   summ <- do.call(rbind, lapply(in_cmp, function(nm){
     r <- ppi[[nm]]
     t <- r$interactors_table
-    data.frame(Protein = r$protein, Gene = r$gene,
+    data.frame(Protein = prot_shown(r), Gene = r$gene,
                PPIs = !is.null(t),
                Interactors = if (is.null(t)) 0L 
                              else nrow(t),
@@ -1047,7 +1063,7 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
 
   for (nm in in_cmp){
     r <- ppi[[nm]]
-    h(paste0(r$gene, " (", r$protein, ")"), 4)
+    h(prot_label(r), 4)
 
     if (!is.null(r$interactors_table)){
       # Table with one row per interactor, with the enriched terms they belong to
@@ -1057,11 +1073,15 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
       int_table$In_data <- ifelse(int_table$In_data, "yes", "no")
 
       # The interactors that are not in the data have no protein in the DEPs table (NA). If you want them from annotation_proteins, tell me its structure
+      # With an ortholog the symbols are the ones of the ortholog, so they are searched in the table of ortholog_accessions
+      sym_src  <- if (use_ortholog) as.data.frame(ortholog_tab) else if (exists("deps_df")) deps_df else NULL
+      sym_gene <- if (use_ortholog) "Ortholog.Gene.Names" else "Gene.Names"
       sym_prot <- function(x, col){
+        if (use_ortholog) col <- paste0("Ortholog.", col)
         vapply(as.character(x), function(sy){
-          if (is.na(sy) || !exists("deps_df") || !(col %in% names(deps_df))) return(NA_character_)
-          hit <- which(vapply(strsplit(as.character(deps_df$Gene.Names), ";", fixed = TRUE), function(g) sy %in% trimws(g), logical(1)))
-          if (length(hit) == 0) NA_character_ else as.character(deps_df[[col]][hit[1]])
+          if (is.na(sy) || is.null(sym_src) || !all(c(sym_gene, col) %in% names(sym_src))) return(NA_character_)
+          hit <- which(vapply(strsplit(as.character(sym_src[[sym_gene]]), ";", fixed = TRUE), function(g) sy %in% trimws(g), logical(1)))
+          if (length(hit) == 0) NA_character_ else as.character(sym_src[[col]][hit[1]])
         }, character(1), USE.NAMES = FALSE)
       }
       int_table$Protein      <- sym_prot(int_table$Interactor, "Protein.IDs")
@@ -1131,8 +1151,8 @@ for (cmp in unique(vapply(ppi, function(x) x$comparison, character(1)))){
 
     # The next tables are about the protein itself (the interactors have their own most specific term in the table of interactors)
     if (!is.null(r$GO_term) && nrow(r$GO_term) > 0){
-      cat("<p>The following information is specific to <strong>", htmltools::htmlEscape(r$gene), " (", htmltools::htmlEscape(r$protein),
-          ")</strong>, not to its interactors.</p>\n", sep = "")
+      cat("<p>The following information is specific to <strong>", htmltools::htmlEscape(prot_label(r)),
+          "</strong>, not to its interactors.</p>\n", sep = "")
     }
 
     # Most specific GO terms
@@ -1216,6 +1236,18 @@ if (use_ortholog){
   })))
   if (length(changed) > 0){
     cat("<p>Name of the species changed: ", paste(changed, collapse = "; "), ".</p>\n", sep = "")
+  }
+
+  # Table of the ortholog proteins (ortholog_accessions of the results of se_track), hidden.
+  # It is the conversion between the proteins of the data and their ortholog; the logFC is kept
+  if (!is.null(ortholog_tab) && nrow(as.data.frame(ortholog_tab)) > 0){
+    orth_cols <- intersect(c("Protein.IDs", "Gene.Names", "Comparison", "logFC", "Ortholog.Protein.IDs", "Ortholog.Gene.Names", "Ortholog.EntrezID"),
+                           names(ortholog_tab))
+    fold_table("Ortholog proteins", print(rtable(
+      as.data.frame(ortholog_tab)[, orth_cols, drop = FALSE], file = "ortholog_proteins", filterable = TRUE, searchable = TRUE, defaultPageSize = 10,
+      compact = TRUE, columns = list(logFC = reactable::colDef(format = reactable::colFormat(digits = 3))))))
+  } else {
+    cat("<div class='alert alert-info'>The table of ortholog proteins (ortholog_accessions) was not found in the results of the se_track.</div>\n")
   }
 }
 
