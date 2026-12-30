@@ -177,7 +177,7 @@
 # `results`: named list of enrichResult / gseaResult objects (all the annotations of one comparison).
 # `DEPs`, `comparison`: see enrichment_venn() function.
 # `ortholog`, `steps`: only needed when the enrichment was made with an ortholog species.
-#   `ortholog` is metadata(se_track)$results$ortholog_accesions (columns `Ortholog.Protein.IDs`, `Ortholog.Gene.Names` and `Ortholog.EntrezID`,
+#   `ortholog` is metadata(se_track)$results$ortholog_accessions (columns `Ortholog.Protein.IDs`, `Ortholog.Gene.Names` and `Ortholog.EntrezID`,
 #   and `Comparison` and `Change` to select the proteins) and `steps` is metadata(se_track)$steps.
 #   If the steps of `results` have `ortholog_sp`, the proteins compared are the ones of the ortholog species, taken from `ortholog` instead of `DEPs`.
 # `min_sets`, `max_sets`: number of annotations that the diagram needs (the limits of venn_plot()).
