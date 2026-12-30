@@ -2,11 +2,12 @@
 
 #' Process the differentially expressed proteins
 #'
-#' Takes the table returned by a loading function (NADIA or Spectronaut), saves the DEPs as the assay `DEPs` of its
+#' Takes the table returned by a loading function (NADIA, Spectronaut or generic), saves the DEPs as the assay `DEPs` of its
 #' `se_track` and removes the rows without a valid identification (see `multi_gene`).
 #'
 #' @param loaded_data Differentially expressed proteins to be loaded in order to make a functional analysis
-#' @param data_type Where the protein quantification data was obtained (e.g. "NADIA" or "Spectronaut")
+#' @param data_type Where the protein quantification data was obtained: `"NADIA"`, `"spectronaut"` or `"generic"` (data loaded with
+#'   `loading_generic_DEPs()`). It has to match the name of the assay created by the loading function.
 #' @param pattern_profiler If pattern profiler is already done (`FALSE` as default)
 #' @param multi_gene What to do with the rows of one protein (accession) with several genes: 
 #' 
@@ -32,8 +33,8 @@ processing_DEPs <- function (loaded_data,
   #####################
   
   # Check that data type is given and is correct
-  if (is.null(data_type) || !tolower(data_type) %in% c("nadia", "spectronaut")) {
-    stop("Data type must be indicated: 'NADIA' or 'spectronaut'")
+  if (is.null(data_type) || !tolower(data_type) %in% c("nadia", "spectronaut", "generic")) {
+    stop("Data type must be indicated: 'NADIA', 'spectronaut' or 'generic'")
   }
   
   multi_gene <- match.arg(multi_gene)
@@ -75,7 +76,7 @@ processing_DEPs <- function (loaded_data,
   }
   
   else {
-    stop("Loaded data is neither NADIA nor Spectronaut.")
+    stop("The loaded data has no assay called '", data_type, "'. Use the data_type of the loading function you used ('NADIA', 'spectronaut' or 'generic').")
   }
   
   #####################
