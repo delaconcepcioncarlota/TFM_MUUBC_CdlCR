@@ -26,8 +26,8 @@ params:
 
 /* Box of the Introduction (rounded, like the wellPanel of shiny) */
 .proa-box {
-  background-color: #d7f8f0;
-  border: 1px solid #89cec5;
+  background-color: #edfaf7;
+  border: 1px solid #b6e4de;
   border-radius: 8px;
   padding: 16px 22px;
   margin: 12px 0 20px 0;
@@ -47,12 +47,19 @@ params:
 .proa-tools { margin: 0 0 3px 0; }
 .proa-hint { color: #5F5E5A; font-style: italic; font-size: 0.9em; margin: 12px 0 2px 0; }
 .proa-ref { color: #6b6b6b; font-size: 0.85em; }
+
+/* Links and tabs of the project design*/
+a { color: #0A7075; }
+a:hover, a:focus { color: #031716; }
+.nav-pills > li > a { color: #0A7075; }
+.nav-pills > li > a:hover { background-color: #e3f1f1; color: #031716; }
+.nav-pills > li.active > a,
+.nav-pills > li.active > a:hover,
+.nav-pills > li.active > a:focus { background-color: #0A7075; color: #fff; }
+
 ```
 
 ```{r font, results='asis', echo=FALSE}
-# Font of the report (params$font, set with options(PROA.font = "<font name>") before functional_analysis()).
-# It is NOT downloaded: it is used only if it is installed in the computer that opens the html; if not, the
-# default sans-serif font of the system is used
 font <- gsub("[^A-Za-z0-9 _-]", "", params$font)
 if (length(font) == 1 && nzchar(font)){
   cat("<style>body, h1, h2, h3, h4, h5, h6, button, input, select, textarea, .Reactable, .dataTables_wrapper {",
@@ -688,6 +695,55 @@ if (is.null(volcano_fun) || !all(need %in% names(deps_df))){
 }
 ```
 
+```{r heatmap-go-bp, results='asis', eval = requireNamespace("highcharter", quietly = TRUE)}
+# It is only drawn if there are at least two comparisons with an ORA or GSEA result.
+for (a in unique(enr_index$analysis)){
+ # Results made with different species (for example the ortholog and the original one) are never in the same heatmap
+ groups <- PROA:::.report_heatmap_groups(enr_index, analysis = a, subontology = "BP", steps = steps)
+ for (g in seq_len(nrow(groups))){
+  hm <- PROA:::.report_heatmap(enr_index, results, analysis = a, subontology = "BP", n_terms = params$n_terms, steps = steps,
+                               species = groups$species[g])
+  if (is.null(hm)) next
+
+  extra <- c(if (length(unique(enr_index$analysis)) > 1) a, if (nrow(groups) > 1) groups$label[g])
+  h(paste0("GO-BP terms by comparison", if (length(extra) > 0) paste0(" (", paste(extra, collapse = ", "), ")")), 2)
+  cat("<p>The heatmap shows the ", params$n_terms, " most relevant GO-BP terms of each comparison. The colour is the -log10 of the adjusted ",
+      "p-value of the term in each comparison (the darker, the more significant) and the grey cells are the comparisons where the term is not ",
+      "enriched. See the <a href='#enrichment-analysis'>Enrichment analysis</a> section for the details.</p>\n", sep = "")
+
+  cells <- hm$cells
+  pts <- lapply(seq_len(nrow(cells)), function(i){
+    pt <- list(x = cells$x[i], y = cells$y[i], term = cells$Description[i], comp = cells$comparison[i], id = cells$ID[i])
+    if (is.na(cells$value[i])){
+      c(pt, list(value = 0, color = "#EEF3F4", txt = "not enriched"))
+    } else {
+      c(pt, list(value = round(cells$value[i], 3), txt = paste0("p.adjust: ", signif(cells$p.adjust[i], 3))))
+    }
+  })
+
+  h_px <- 22 * nrow(hm$terms) + 150
+  hc <- highcharter::highchart()
+  hc <- highcharter::hc_chart(hc, type = "heatmap", height = h_px)
+  hc <- highcharter::hc_size(hc, height = h_px)
+  hc <- highcharter::hc_xAxis(hc, categories = as.list(hm$comparisons), opposite = TRUE, labels = list(style = list(fontSize = "11px")))
+  hc <- highcharter::hc_yAxis(hc, categories = as.list(hm$terms$label), reversed = TRUE, title = list(text = ""),
+                              labels = list(style = list(fontSize = "11px")))
+  # Greens of the project (from the lightest to the darkest)
+  hc <- highcharter::hc_colorAxis(hc, min = 0, max = max(cells$value, 1, na.rm = TRUE),
+                                  stops = list(list(0, "#6BA3BE"), list(0.35, "#0C969C"), list(0.65, "#0A7075"),
+                                               list(0.85, "#032F30"), list(1, "#031716")))
+  hc <- highcharter::hc_legend(hc, align = "right", layout = "vertical", verticalAlign = "middle")
+  hc <- highcharter::hc_title(hc, text = NULL)
+  hc <- highcharter::hc_add_series(hc, data = pts, name = "-log10(adjusted p-value)",
+                                   borderWidth = 1, borderColor = "#FFFFFF", showInLegend = FALSE)
+  hc <- highcharter::hc_tooltip(hc, useHTML = TRUE, headerFormat = "",
+          pointFormat = "<b>{point.term}</b><br/>{point.comp}<br/>ID: {point.id}<br/>{point.txt}")
+  hc <- highcharter::hc_exporting(hc, enabled = FALSE)   # the figures are downloaded only as svg (button of the figure)
+  print_fig(htmltools::div(style = "max-width:900px;", hc), paste0("heatmap_GO_BP_", paste(c(a, if (nrow(groups) > 1) gsub(" ", "_", groups$label[g])), collapse = "_")))
+ }
+}
+```
+
 ```{r enrichment-title, results='asis', eval = nrow(enr_index) > 0}
 cat("\n\n## Enrichment analysis\n\n")
 if (use_ortholog) cat(orth_message)
@@ -890,7 +946,7 @@ related to them.</p>
 
 ### Proteins without enriched terms
 
-Here here are two hidden tables which contains the significant proteins and its relevance associated. One table per done comparision.
+There is one hidden table for each comparison. It contains the significant proteins that are not associated to any enriched term and their relevance.
 
 ```{r not-associated, results='asis'}
 # non_annotated is a named list with the significant proteins that are not
@@ -1216,6 +1272,7 @@ if (n_warn == 0L) cat("<p>There are no warnings.</p>\n")
 ```{r tracking, results='asis', eval = isTRUE(params$tracking)}
 cat("\n\n## Analysis tracking\n\n")
 
+# se_track saved steps
 steps_df <- data.frame(
   step   = names(steps),
   assay  = vapply(steps, function(s) paste(s$assay, collapse = ", "), character(1)),
@@ -1227,4 +1284,9 @@ steps_df <- data.frame(
 # DT buttons (csv and excel) for the tracking table
 fold_table("Steps recorded in se_track", print(htmltools::tagList(DT::datatable(steps_df, rownames = FALSE, extensions = "Buttons",
                                        options = list(dom = "Bfrtip", buttons = list("csv", "excel"))))))
+
+# Session information (R, platform, packages and their versions) of the session that generates the report
+cat("\n\n<p>The session information is the one of the R session that generated this report.</p>\n\n")
+session_txt <- paste(utils::capture.output(print(utils::sessionInfo())), collapse = "\n")
+fold("Session information (sessionInfo())", cat("<pre>", htmltools::htmlEscape(session_txt), "</pre>", sep = ""))
 ```
