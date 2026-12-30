@@ -236,7 +236,10 @@ ppi_networks <- function(se_track, dir, comparison = NULL, file_format = "svg", 
     ggplot2::scale_x_continuous(expand = ggplot2::expansion(add = 15)) +
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(add = 15)) +
     ggplot2::coord_fixed() +
-    ggplot2::labs(title = paste0(query, " (", res$protein, ")"),
+    # With an ortholog the protein shown is the ortholog, as in the report
+    ggplot2::labs(title = if (is.null(res$ortholog)) paste0(query, " (", res$protein, ")")
+                          else if (is.na(res$ortholog$Protein.IDs)) query
+                          else paste0(query, " (", res$ortholog$Protein.IDs, ")"),
                   subtitle = sprintf(paste0("STRING | %s | interactors: %d, in data: %d | ",
                                             "* in an enriched term | dashed: not in data"),
                                      res$comparison, nrow(tab), sum(tab$In_data))) +
