@@ -5,7 +5,7 @@
 #' @param x named list of results (enrichResult / gseaResult) or character vector of names
 #' @param default_analysis "ORA" or "GSEA", used for names without an analysis prefix
 #' @param ortholog_sp species of the ortholog used in the functional analysis (`NULL` if none was used), as it is saved in the
-#'   step `finded_ortholog` (`ortholog_sp`, e.g. "Homo sapiens" or "Saccharomyces cerevisiae S288C"). The results made with an
+#'   step `found_ortholog` (`ortholog_sp`, e.g. "Homo sapiens" or "Saccharomyces cerevisiae S288C"). The results made with an
 #'   ortholog end with `_<ortholog_sp>` (with `_` instead of spaces): that end is not part of the comparison. See `.parse_results_names()`
 #'   to get it from a `se_track`.
 #'
