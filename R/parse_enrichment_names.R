@@ -44,9 +44,9 @@ parse_enrichment_names <- function(x, default_analysis = NA_character_, ortholog
     has_suffix   <- !is.na(nms) & endsWith(nms, suffix)
     nms_parse[has_suffix] <- substr(nms[has_suffix], 1, nchar(nms[has_suffix]) - nchar(suffix))
   }
-  
+
   # The comparison appears after the functional annotation in the name
-  pattern <- "^(ORA|GSEA)_(?:(GO)_(BP|CC|MF)|(KEGG|MKEGG|WP|PC))_(.+)$"
+  pattern <- "^(?:(ORA|GSEA)_)?(?:(GO)_(BP|CC|MF)|(KEGG|MKEGG|WP|PC))_(.+)$"
   m  <- regmatches(nms_parse, regexec(pattern, nms_parse, perl = TRUE))
   ok <- lengths(m) > 0
   
