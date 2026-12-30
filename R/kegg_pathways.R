@@ -872,8 +872,7 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
   # SPLITTING PROTEIN GROUPS
   ##########################
   parts <- strsplit(names(logFC), ";", fixed = TRUE)
-  # FIX ME: 'group' keeps the name of logFC the accession comes from (the Protein.IDs of the data, e.g. "P1;P2"): it is the
-  # protein shown in the interactive maps (pathway_interactive())
+
   long <- data.frame(protein = trimws(unlist(parts)), group = rep(as.character(names(logFC)), lengths(parts)),
                      logFC = rep(unname(as.numeric(logFC)), lengths(parts)),
                      stringsAsFactors = FALSE)
@@ -951,9 +950,7 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
     ##################################################
     # ONE BOX PER GENE OF THE NODE THAT IS IN THE DATA
     ##################################################
-    # FIX ME put this in memory: a KEGG node can be a family of genes (e.g. "Collagen"). All the genes of the node that are in the data
-    # are drawn, one box each, touching each other (max_per_row per row) and centred on the original node. A node
-    # without genes in the data stays as one dashed box. The relations of the node end in the block of boxes
+
     nodes$orig_id <- nodes$node_id
     nodes$logFC   <- NA_real_
     nodes$symbol  <- NA_character_
@@ -1205,7 +1202,7 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
   nodes$size_mm <- canvas$pt / ggplot2::.pt
   is_module <- identical(res$kind, "module")
   
-  # FIX ME: data of the interactive version (see pathway_interactive()): gene name, protein and exact logFC of every box
+  # Data of the interactive version: gene name, protein and exact logFC of every box
   info <- data.frame(node_id = nodes$node_id,
                      gene = ifelse(!is.na(nodes$symbol) & nzchar(nodes$symbol), nodes$symbol, as.character(nodes$label)),
                      protein = if ("protein" %in% names(nodes)) as.character(nodes$protein) else NA_character_,
@@ -1470,7 +1467,7 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
     bold <- if (nzchar(font_dir) && dir.exists(font_dir)) find_font("Montserrat-Bold\\.ttf") else NA_character_
     if (!is.na(regular) && !is.na(bold)) {
       sysfonts::font_add(.FONT_FAMILY, regular = regular, bold = bold)
-      # FIX ME: pathway_interactive() draws with ggiraph
+
       if (requireNamespace("systemfonts", quietly = TRUE)) {
         try(systemfonts::register_font(.FONT_FAMILY, plain = regular, bold = bold), silent = TRUE)
       }
