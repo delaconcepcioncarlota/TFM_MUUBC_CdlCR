@@ -210,7 +210,7 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
                        stopifnot("The species has not a unique KEGG organism code" = length(kegg_info$kegg_code) == 1)
                        kegg_info$kegg_code
                      }
-                     # FIX ME: new. It is shown which database is being downloaded (KEGG pathways or MKEGG modules)
+                     # It is shown which database is being downloaded (KEGG pathways or MKEGG modules)
                      message("Downloading ", onto, " annotation (", if (onto == "KEGG") "pathways" else "modules", ") for '", kegg_code, "'")
                      # Using gson_KEGG avoid download the annotation on each enrichKEGG call 
                      clusterProfiler::gson_KEGG(kegg_code, onto, "uniprot")
@@ -325,20 +325,11 @@ get_annotation <- function(data, specie, onto, subont = NA_character_, keyType =
 }
 
 
-# FIX ME: Hides the progress indicators that UniProt.ws prints (its functions have no argument to switch them off).
-# Output and messages are sunk to a temporary file and restored on exit, even if the call fails
+# Hides the progress indicators that UniProt.ws prints (its functions have no argument to switch them off).
 .quiet <- function(expr){
-  tmp <- tempfile()
-  con <- file(tmp, open = "wt")
-  sink(con, type = "output")
-  sink(con, type = "message")
-  on.exit({
-    sink(type = "message")
-    sink(type = "output")
-    close(con)
-    unlink(tmp)
-  })
-  force(expr)
+  op <- options(progress_enabled = FALSE)
+  on.exit(options(op), add = TRUE)
+  suppressMessages(force(expr))
 }
 
 
