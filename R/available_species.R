@@ -334,8 +334,8 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 #'
 #' @param gp table of species of g:Profiler (.gprofiler_species() function), where the version is.
 #' @return A list with the version of the species table of g:Profiler (column `version`), the versions of the
-#'   packages `orthogene`, `UniProt.ws` and `clusterProfiler`, the version of Bioconductor and the date and time. `NA` for what can not be known.
-#'   It is saved in the se_track, in the step `finded_ortholog`.
+#'   packages `orthogene`, `gprofiler2`, `UniProt.ws` and `clusterProfiler`, the version of Bioconductor and the date and time. `NA` for what can not be known.
+#'   It is saved in the se_track, in the step `found_ortholog`.
 #' @keywords internal
 #' @noRd
 .cloud_versions <- function(gp){
@@ -344,6 +344,7 @@ get_available_species <- function(sources = c("GO", "KEGG", "WP")){
 
   list(gprofiler_version = if (is.data.frame(gp) && "version" %in% names(gp)) paste(unique(as.character(gp$version)), collapse = ";") else NA_character_,
        orthogene         = pkg_version("orthogene"),
+       gprofiler2        = pkg_version("gprofiler2"),
        UniProt.ws        = pkg_version("UniProt.ws"),
        clusterProfiler   = pkg_version("clusterProfiler"),
        bioconductor      = tryCatch(as.character(BiocManager::version()), error = function (e) NA_character_),

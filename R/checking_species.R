@@ -257,15 +257,15 @@ kegg_species <- function(species){
   # SEARCHING
   ############
   
-  finded <- startsWith(tolower(orgs_df$species), tolower(species)) |
+  found <- startsWith(tolower(orgs_df$species), tolower(species)) |
     tolower(orgs_df$conventional_name) %in% tolower(species)
   
   ##########
   # RETURNS
   ##########
   
-  if (length(which(finded)) > 0){
-    return(orgs_df[which(finded), ])
+  if (length(which(found)) > 0){
+    return(orgs_df[which(found), ])
   } else {
     return(NULL)
   }
