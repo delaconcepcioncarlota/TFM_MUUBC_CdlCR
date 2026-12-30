@@ -71,6 +71,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
   #########
   # CHECKS
   #########
+  turquoise <- crayon::make_style("#529296")
 
   if (!rmarkdown::pandoc_available()){
   stop("Pandoc is needed to generate the report and it was not found. It is included with RStudio. ",
@@ -413,7 +414,7 @@ functional_analysis <- function(ORA_results = NULL, GSEA_results = NULL, compari
 
   for (comp in comparison){
 
-    message("Searching PPIs of the comparison ", comp)
+    message(crayon::bold("Searching PPIs of the comparison ", turquoise(comp)))
 
     se <- run_step(se, "Relevance of the proteins", comp, relevance_significant_proteins,
                    analyses = names(enrichment_data))
