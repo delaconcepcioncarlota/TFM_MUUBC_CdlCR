@@ -1,0 +1,328 @@
+---
+title: "Anisakis simplex: checks of the ortholog search and functional analysis"
+format:
+  html:
+    toc: true
+    code-fold: show
+    embed-resources: true
+execute:
+  echo: true
+  warning: true
+  message: true
+---
+
+This document reproduces what is said about *Anisakis simplex* in the text:
+
+- How the data are generated
+- What percentage of proteins has an ortholog with each entry of g:Profiler
+- What the bridge with the UniProt accessions adds
+- How the functional analysis is run
+
+The table is a mock: its accessions are real proteins of *Anisakis* but its statistics are those of ONE comparison of the real data, so the
+enrichment results have no biological meaning. They only show that the flow works.
+
+# Settings
+
+```{r}
+#| label: chk-setup
+
+devtools::load_all()
+has <- function (fun, pattern) any(grepl(pattern, deparse(body(fun)), fixed = TRUE))
+
+has(PROA:::.add_ortholog_step,   "ortholog_specification")   # must be TRUE
+has(PROA:::find_shared_ortholog, "ortholog_specification")   # must be TRUE
+
+# Path of the real data (its statistics are used for the mock table)
+spect_file  <- "../../Spectronaut_PLC_MTA_candidates_all.tsv"
+out_dir     <- "checking_data"
+results_dir <- file.path(out_dir, "results")
+comp        <- "C.48H.50MTA-48H.0MTA"
+specie      <- "Anisakis simplex"
+n_max       <- 500    # maximum number of proteins of the mock table (UniProt limits the requests)
+
+# The functional analysis takes about 30 minutes. Change to FALSE to render without it
+run_functional <- TRUE
+
+# Same arguments as in the real analysis
+ontology      <- c("GO", "KEGG", "MKEGG", "WP", "PC")
+subontology   <- c("BP", "MF", "CC")
+PvalCutOff    <- 0.05
+adjPvalMethod <- "BH"
+qvalCutOff    <- 0.2
+
+# If a sink() was left open, print() and cat() show nothing
+while (sink.number() > 0) sink()
+
+dir.create(out_dir, showWarnings = FALSE)
+dir.create(results_dir, showWarnings = FALSE)
+stopifnot(file.exists(spect_file))
+
+# The section "Identifiers that g:Profiler gives in ParaSite" needs this package
+if (!requireNamespace("org.Ce.eg.db", quietly = TRUE)){
+  warning("Package org.Ce.eg.db is not installed. Install it with BiocManager::install(\"org.Ce.eg.db\")", call. = FALSE)
+}
+```
+
+# Statistics of the real data
+
+```{r}
+#| label: chk-real-data
+
+spect_raw        <- loading_spectronaut(spect_file, logFC = 0.26, adj.Pvalue = 0.05)
+spectronaut_DEPs <- processing_DEPs(spect_raw, data_type = "spectronaut")
+
+# One row per protein of the comparison. The original identifiers are not kept
+real <- spectronaut_DEPs[spectronaut_DEPs$Comparison == comp, c("Comparison", "logFC", "P.Value", "adj.P.Val")]
+n    <- min(nrow(real), n_max)
+n
+```
+
+# Mock table of Anisakis
+
+The accessions are the reviewed proteins of *Anisakis* in UniProt first and the unreviewed ones after, until `n`. The table is not written
+again if the file exists.
+
+```{r}
+#| label: chk-mock-table
+
+path <- file.path(out_dir, "Anisakis.tsv")
+
+if (file.exists(path)){
+  message("Skipped: ", path, " already exists (delete it to write it again)")
+} else {
+
+  acc <- character(0)
+
+  for (reviewed in c("true", "false")){
+    if (length(acc) >= n) break
+
+    # UniProt can answer HTTP 429 (too many requests): it waits and tries again (up to 4 times)
+    for (attempt in 1:4){
+      err <- NULL
+      got <- tryCatch(UniProt.ws::queryUniProt(query  = paste0("organism_name:Anisakis AND reviewed:", reviewed),
+                                               fields = c("accession", "organism_name"), n = n - length(acc)),
+                      error = function (e){ err <<- conditionMessage(e); NULL })
+      if (!is.null(got) || is.null(err) || !grepl("429|HTTP 400|HTTP 5[0-9]{2}|Failed to perform|Could not resolve|Connection|Timeout|timed out", err)) break
+      Sys.sleep(30 * attempt)
+    }
+    Sys.sleep(2)
+
+    if (!is.null(got) && NROW(got) > 0){
+      acc <- unique(c(acc, as.character(if ("Entry" %in% names(got)) got$Entry else got[[1]])))
+    }
+  }
+
+  if (length(acc) == 0) stop("UniProt gave no proteins for Anisakis", call. = FALSE)
+
+  write.table(data.frame(Protein.IDs = acc, real[seq_along(acc), ], row.names = NULL),
+              path, sep = "\t", row.names = FALSE, quote = FALSE)
+}
+
+mock <- read.delim(path, stringsAsFactors = FALSE)
+nrow(mock)
+head(mock)
+```
+
+# Entries of g:Profiler
+
+g:Profiler lists the organisms with an identifier for each entry. *C. elegans* has two entries and *A. simplex* one. The version of each
+entry says which database it comes from.
+
+```{r}
+#| label: chk-entries
+
+gp <- orthogene::all_species(method = "gprofiler", verbose = FALSE)
+
+# 6239 = Caenorhabditis elegans, 6269 = Anisakis simplex
+entries <- gp[gp$taxonomy_id %in% c(6239, 6269), c("id", "scientific_name", "display_name", "taxonomy_id", "version")]
+entries
+```
+
+# Percentage of proteins with ortholog
+
+## Each pair of entries (orthogene, one-to-one orthologs)
+
+The accessions of the data (`Protein.IDs`) are converted with `orthogene::convert_orthologs()` from each entry of *Anisakis* to each entry of
+*C. elegans*. It is the same call that the package makes (`.convert_ids()`).
+
+```{r}
+#| label: chk-pairs
+
+ids <- unique(mock$Protein.IDs)
+
+coverage <- function (in_id, out_id){
+  res <- PROA:::.convert_ids(ids, in_id, out_id)
+  if (is.null(res$df)) return(0)
+  mean(ids %in% res$df$input_gene)
+}
+
+pairs <- expand.grid(candidate_entry = gp$id[gp$scientific_name == "Caenorhabditis elegans"],
+                     input_entry     = gp$id[gp$scientific_name == "Anisakis simplex"],
+                     stringsAsFactors = FALSE)
+pairs$percentage <- vapply(seq_len(nrow(pairs)), function (k) 100 * coverage(pairs$input_entry[k], pairs$candidate_entry[k]), numeric(1))
+pairs
+```
+
+## What g:Profiler recognises of Anisakis
+
+```{r}
+#| label: chk-gconvert
+
+# 1) UniProt accessions of the data
+by_accession <- tryCatch(suppressMessages(gprofiler2::gconvert(query = head(ids, 50), organism = "ansimpprjeb496", target = "ENSG")),
+                         error = function (e) NULL)
+cat("Accessions recognised (of 50):", NROW(by_accession), "\n")
+
+# 2) An identifier of the genome of ParaSite
+by_gene <- suppressMessages(gprofiler2::gconvert(query = "ASIM_0001005001", organism = "ansimpprjeb496", target = "ENSG"))
+by_gene[, c("input", "name", "description")]
+```
+
+## Identifiers that g:Profiler gives in ParaSite
+
+The accessions of the data (UniProt) are not the identifiers of the genome of *Anisakis* in g:Profiler. This section shows it: the genes of
+*C. elegans* (sample of 1000, as the package does) are converted to genes of *Anisakis* with the entries of ParaSite, and the identifiers
+of the orthologs and their description are looked at. The UniProt accession only appears inside the description.
+
+```{r}
+#| label: chk-parasite-identifiers
+#| eval: !expr requireNamespace("org.Ce.eg.db", quietly = TRUE)
+
+genes        <- AnnotationDbi::keys(getExportedValue("org.Ce.eg.db", "org.Ce.eg.db"), keytype = "ENSEMBL")
+sample_genes <- genes[unique(round(seq(1, length(genes), length.out = 1000)))]
+
+# Orthologs of the entries of ParaSite (the identifiers are the ones of the genome of Anisakis)
+conv <- PROA:::.convert_ids(sample_genes, "caelegprjna13758", "ansimpprjeb496")
+head(conv$df)
+
+# What g:Profiler says about those genes
+desc <- suppressMessages(gprofiler2::gconvert(query = conv$df$ortholog_gene, organism = "ansimpprjeb496", target = "ENSG"))
+head(desc[, c("input", "name", "description")])
+
+# Format of the identifiers: the ones of the data and the ones that g:Profiler uses for the orthologs
+format_of <- function (x){
+  ifelse(grepl("^ASIM_", x), "gene of the genome (ASIM_)",
+         ifelse(grepl("^([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2})$", x), "UniProt accession", "gene name"))
+}
+
+formats <- data.frame(where  = c(rep("Proteins of the data", length(ids)), rep("Orthologs of g:Profiler", nrow(conv$df))),
+                      format = c(format_of(ids), format_of(conv$df$ortholog_gene)))
+table(formats$where, formats$format)
+
+# The accession is inside the description (Source:...;Acc:...)
+d <- as.character(desc$description)
+data.frame(genes = nrow(desc), with_accession = sum(grepl("Acc:", d, fixed = TRUE)))
+table(sub(".*Source:([^;]+);.*", "\\1", d[grepl("Source:", d)]))
+head(d, 3)
+```
+
+## Does UniProt link the proteins of Anisakis with ParaSite?
+
+```{r}
+#| label: chk-xref
+
+x    <- tryCatch(UniProt.ws::queryUniProt(query = 'organism_name:"Anisakis simplex"', fields = c("accession", "xref_wbparasite"), n = 500),
+                 error = function (e) NULL)
+stopifnot(!is.null(x))   # UniProt did not answer: render again later
+xcol <- setdiff(names(x), c("Entry", "accession"))[1]
+data.frame(entries = NROW(x), with_ParaSite_xref = sum(!is.na(x[[xcol]]) & nzchar(as.character(x[[xcol]]))))
+```
+
+# ORA
+
+The search of the ortholog is part of `ORA_analysis()`: the species does not have annotation in all the databases, so an ortholog is searched.
+
+```{r}
+#| label: chk-ora
+
+Anisakis_raw  <- loading_generic_DEPs(path, annotation = "UniProt", logFC_th = 0.26, adj.Pvalue = 0.05)
+Anisakis_DEPs <- processing_DEPs(Anisakis_raw, data_type = "generic")
+
+Anisakis_ora <- ORA_analysis(data = Anisakis_DEPs, comparison = comp, ontology = ontology, subontology = subontology,
+                             specie = specie, PvalCutOff = PvalCutOff, adjPvalMethod = adjPvalMethod, qvalCutOff = qvalCutOff)
+```
+
+## Ortholog used
+
+```{r}
+#| label: chk-ortholog-step
+
+se   <- attr(Anisakis_ora, "se_track", exact = TRUE)
+step <- S4Vectors::metadata(se)$steps[["found_ortholog"]]$params
+
+step$route                 # "ParaSite bridge" when no pair of entries gave orthologs
+step$ortholog_sp
+step$conserved             # fraction of proteins with ortholog, by identifier
+step$loss_rate
+str(step$bridge)           # what was used in the bridge (OrgDb, entries of g:Profiler, size of the bridge)
+
+# Entries of gProfiler that were used
+if (!is.null(step$ortholog_specification)) str(step$ortholog_specification, max.level = 2)
+```
+
+## Percentage with each approach
+
+```{r}
+#| label: chk-coverage-plot
+#| fig-width: 7
+#| fig-height: 3.5
+
+cover <- data.frame(approach   = c(paste0("orthogene: ", pairs$candidate_entry, " / ", pairs$input_entry), "Bridge with UniProt accessions"),
+                    percentage = c(pairs$percentage, 100 * max(step$conserved$Protein.IDs, na.rm = TRUE)))
+
+ggplot2::ggplot(cover, ggplot2::aes(x = stats::reorder(approach, percentage), y = percentage)) +
+  ggplot2::geom_col(fill = "#0A7075") +
+  ggplot2::coord_flip() +
+  ggplot2::labs(x = NULL, y = "Proteins with ortholog (%)") +
+  ggplot2::theme_bw()
+```
+
+## Enriched terms of each result
+
+```{r}
+#| label: chk-terms
+
+data.frame(result = names(Anisakis_ora),
+           terms  = vapply(Anisakis_ora, function (x) tryCatch(NROW(as.data.frame(x)), error = function (e) NA_integer_), integer(1)),
+           row.names = NULL)
+```
+
+# Functional analysis
+
+It makes the zip with the html report, the figures (`pics/`) and the tables.
+
+```{r}
+#| label: chk-functional
+#| eval: !expr run_functional
+
+functional_Anisakis_ora <- functional_analysis(ORA_results = Anisakis_ora, comparison = comp,
+                                               export_dir = results_dir, file_name = "res_ora_Anisakis")
+```
+
+```{r}
+#| label: chk-report
+#| eval: !expr run_functional
+
+# functional_analysis() does not always generate the zip (see the FIX ME of the vignette)
+zip_file <- file.path(results_dir, "res_ora_Anisakis.zip")
+stopifnot(file.exists(zip_file))
+utils::unzip(zip_file, exdir = file.path(out_dir, "html", "Anisakis"))
+report <- list.files(file.path(out_dir, "html", "Anisakis"), pattern = "\\.html$", recursive = TRUE, full.names = TRUE)
+report
+```
+
+```{r}
+#| label: chk-report-link
+#| eval: !expr run_functional
+#| results: asis
+
+cat("[Open the report](", report[1], ")\n", sep = "")
+```
+
+# Session
+
+```{r}
+#| label: chk-session
+
+sessionInfo()
+```
