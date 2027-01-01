@@ -294,16 +294,16 @@
 }
 
 #################################
-# HEATMAP OF TERMS BY COMPARISON
+# bubblePlot OF TERMS BY COMPARISON
 #################################
 
 # Results of one analysis and GO subontology, with the ortholog species they were made with.
 #
-# `enr_index`, `analysis`, `subontology`, `steps`: see .report_heatmap() function.
+# `enr_index`, `analysis`, `subontology`, `steps`: see .report_bubblePlot() function.
 #
 # Returns the rows of `enr_index` with two new columns: `species` (ortholog species of the result, empty if none was used) and
 # `label` (name of that species, or the species of the data if no ortholog was used).
-.report_heatmap_rows <- function(enr_index, analysis = "ORA", subontology = "BP", steps = NULL){
+.report_bubblePlot_rows <- function(enr_index, analysis = "ORA", subontology = "BP", steps = NULL){
 
   # Only the results of this analysis and subontology
   prefix <- paste0(analysis, "_GO_", subontology, "_")
@@ -325,12 +325,12 @@
   rows
 }
 
-# Species groups with at least two comparisons, so there is something to compare in their heatmap.
-# Results made with different species (for example the ortholog and the original one) are never in the same heatmap.
+# Species groups with at least two comparisons, so there is something to compare in their bubblePlot.
+# Results made with different species (for example the ortholog and the original one) are never in the same bubblePlot.
 #
-# Returns a data.frame (species, label), one row per group (zero rows if there is no heatmap to draw).
-.report_heatmap_groups <- function(enr_index, analysis = "ORA", subontology = "BP", steps = NULL){
-  rows <- .report_heatmap_rows(enr_index, analysis, subontology, steps)
+# Returns a data.frame (species, label), one row per group (zero rows if there is no bubblePlot to draw).
+.report_bubblePlot_groups <- function(enr_index, analysis = "ORA", subontology = "BP", steps = NULL){
+  rows <- .report_bubblePlot_rows(enr_index, analysis, subontology, steps)
   if (nrow(rows) == 0) return(data.frame(species = character(0), label = character(0), stringsAsFactors = FALSE))
   n    <- table(rows$species[!duplicated(rows[, c("species", "comparison")])])
   rows <- rows[!duplicated(rows$species) & rows$species %in% names(n)[n >= 2], c("species", "label"), drop = FALSE]
@@ -338,43 +338,47 @@
   rows
 }
 
-# Data of the heatmap of the enriched terms of one GO subontology in the done comparisons, for one type of analysis.
+# Data of the bubblePlot of the enriched terms of one GO subontology in the done comparisons, for one type of analysis.
 #
 # `enr_index`: data.frame of the results shown (columns `name`, `analysis` and `comparison`; see parse_enrichment_names()).
 # `results`: metadata(se_track)$results.
 # `analysis`: "ORA" or "GSEA". Only the results of this analysis are used, so ORA and GSEA are never compared.
 # `subontology`: GO subontology ("BP", "MF" or "CC").
-# `n_terms`: number of terms taken from each comparison (the ones with the lowest adjusted p-value). The heatmap has the union of them.
+# `n_terms`: number of terms taken from each comparison (the ones with the lowest adjusted p-value). The bubblePlot has the union of them.
 # `max_chars`: maximum number of characters of the label of a term (the whole description is in the tooltip).
 # `steps`: metadata(se_track)$steps. It is used to know the ortholog species of each result and to remove it from the name of the comparisons.
-# `species`: ortholog species of the results to use ("" for the ones made without ortholog; see .report_heatmap_groups()). NULL uses all of them.
+# `species`: ortholog species of the results to use ("" for the ones made without ortholog; see .report_bubblePlot_groups()). NULL uses all of them.
 #
 # The results used are the ones whose name starts with "<analysis>_GO_<subontology>_" (for example "ORA_GO_BP_"), whatever follows the name
 # of the comparison (for example the ortholog species).
 #
 # Returns NULL if there are not at least two comparisons with enriched terms. If not, a list with:
-#  - comparisons: names of the comparisons (columns of the heatmap)
-#  - terms:       data.frame (ID, Description, label) of the terms (rows of the heatmap), from the most to the least significant
-#  - cells:       data.frame with one row per term and comparison (x, y, comparison, ID, Description, p.adjust, value). `value` is
-#                 -log10(p.adjust), NA where the term is not enriched in that comparison
-.report_heatmap <- function(enr_index, results, analysis = "ORA", subontology = "BP", n_terms = 10, max_chars = 70, steps = NULL, species = NULL){
+#  - comparisons: names of the comparisons (columns of the plot). All the comparisons with a result are kept, also the ones without enriched terms
+#  - terms:       data.frame (ID, Description, label) of the terms (rows of the plot), from the most to the least significant
+#  - cells:       data.frame with one row per term and comparison (x, y, comparison, ID, Description, p.adjust, size, value). `value` is
+#                 -log10(p.adjust) and `size` the number of genes of the term (`Count` in ORA, `setSize` in GSEA). Both are NA where the
+#                 term is not enriched in that comparison
+#  - empty:       names of the comparisons without enriched terms (empty columns of the plot)
+.report_bubblePlot <- function(enr_index, results, analysis = "ORA", subontology = "BP", n_terms = 10, max_chars = 70, steps = NULL, species = NULL){
 
   ####################
   # SELECTING RESULTS
   ####################
   # One result per comparison, only of this analysis, subontology and species
-  rows <- .report_heatmap_rows(enr_index, analysis, subontology, steps)
+  rows <- .report_bubblePlot_rows(enr_index, analysis, subontology, steps)
   if (!is.null(species)) rows <- rows[rows$species == species, , drop = FALSE]
   rows <- rows[!duplicated(rows$comparison), , drop = FALSE]
   if (nrow(rows) < 2) return(NULL)
 
   # Terms of each result ordered by significance
+
   tabs <- lapply(rows$name, function(nm){
     r <- results[[nm]]
     if (is.null(r)) return(NULL)
     d <- as.data.frame(r)
-    if (nrow(d) == 0 || !all(c("ID", "Description", "p.adjust") %in% names(d))) return(NULL)
-    d[order(d$p.adjust), c("ID", "Description", "p.adjust"), drop = FALSE]
+    if (!all(c("ID", "Description", "p.adjust") %in% names(d))) return(NULL)
+    d$size <- if ("Count" %in% names(d)) as.numeric(d$Count) else if ("setSize" %in% names(d)) as.numeric(d$setSize) else NA_real_
+    d[order(d$p.adjust), c("ID", "Description", "p.adjust", "size"), drop = FALSE]
   })
 
   # Name of each comparison without the ortholog species, if one was used
@@ -384,7 +388,8 @@
   }, character(1))
   names(tabs) <- labels
   tabs <- Filter(Negate(is.null), tabs)
-  if (length(tabs) < 2) return(NULL)
+  # At least two comparisons with enriched terms are needed, but the comparisons without terms stay as empty columns
+  if (sum(vapply(tabs, nrow, integer(1)) > 0) < 2) return(NULL)
 
   ##################
   # SELECTING TERMS
@@ -423,8 +428,36 @@
     d <- tabs[[x]]
     data.frame(x = x - 1L, y = seq_along(ids) - 1L, comparison = comps[x], ID = ids, Description = desc,
                p.adjust = d$p.adjust[match(ids, d$ID)],
+               size = d$size[match(ids, d$ID)],
                value = vapply(ids, value, numeric(1), d = d), stringsAsFactors = FALSE)
   }))
 
-  list(comparisons = comps, terms = terms, cells = cells)
+  list(comparisons = comps, terms = terms, cells = cells,
+       empty = comps[vapply(tabs, nrow, integer(1)) == 0])
+}
+
+# JavaScript that writes the title of the two legends of the bubble plot (the -log10(adj. P-value) colour bar and the size of the bubbles).
+# Highcharts has no option for the title of these legends, so they are written in the svg each time the plot is drawn.
+#
+# `size_label`: title of the legend of the size of the bubbles ("Gene Count" in ORA, "Set size" in GSEA).
+#
+# Returns a character with the function for htmlwidgets::onRender().
+.report_bubble_js <- function(size_label = "Gene Count"){
+  sprintf(paste0(
+    "function(el, x){\n",
+    "  var c = Highcharts.charts.filter(function(ch){ return ch && el.contains(ch.renderTo); })[0];\n",
+    "  if (!c) return;\n",
+    "  function draw(){\n",
+    "    ['cbTitle', 'gcTitle'].forEach(function(k){ if (c[k]) { c[k].destroy(); c[k] = null; } });\n",
+    "    var cont = c.container.getBoundingClientRect();\n",
+    "    function pos(g){ var r = (g.element || g).getBoundingClientRect(); return {x: r.left - cont.left, y: r.top - cont.top}; }\n",
+    "    var ca = c.colorAxis && c.colorAxis[0];\n",
+    "    var cg = ca && ca.legendItem && (ca.legendItem.element ? ca.legendItem : ca.legendItem.group);\n",
+    "    var bl = c.legend && c.legend.bubbleLegend;\n",
+    "    var bg = bl && (bl.legendItem && bl.legendItem.element ? bl.legendItem : bl.legendGroup);\n",
+    "    if (cg) { var q = pos(cg); c.cbTitle = c.renderer.text('-log10(adj. P-value)', q.x, q.y - 8).css({fontWeight: 'bold', fontSize: '11px'}).add(); }\n",
+    "    if (bg) { var b = pos(bg); c.gcTitle = c.renderer.text('%s', b.x, b.y - 8).css({fontWeight: 'bold', fontSize: '11px'}).add(); }\n",
+    "  }\n",
+    "  Highcharts.addEvent(c, 'render', draw); draw();\n",
+    "}"), size_label)
 }

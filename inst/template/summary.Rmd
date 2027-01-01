@@ -695,51 +695,74 @@ if (is.null(volcano_fun) || !all(need %in% names(deps_df))){
 }
 ```
 
-```{r heatmap-go-bp, results='asis', eval = requireNamespace("highcharter", quietly = TRUE)}
+```{r bubblePlot-go-bp, results='asis', eval = requireNamespace("highcharter", quietly = TRUE)}
 # It is only drawn if there are at least two comparisons with an ORA or GSEA result.
+# FIX ME: the bubblePlot is now a bubble plot: the colour is the -log10 of the adjusted p-value and the size is the number of genes of the term
 for (a in unique(enr_index$analysis)){
- # Results made with different species (for example the ortholog and the original one) are never in the same heatmap
- groups <- PROA:::.report_heatmap_groups(enr_index, analysis = a, subontology = "BP", steps = steps)
+ # Results made with different species (for example the ortholog and the original one) are never in the same plot
+ groups <- PROA:::.report_bubblePlot_groups(enr_index, analysis = a, subontology = "BP", steps = steps)
  for (g in seq_len(nrow(groups))){
-  hm <- PROA:::.report_heatmap(enr_index, results, analysis = a, subontology = "BP", n_terms = params$n_terms, steps = steps,
+  hm <- PROA:::.report_bubblePlot(enr_index, results, analysis = a, subontology = "BP", n_terms = params$n_terms, steps = steps,
                                species = groups$species[g])
   if (is.null(hm)) next
 
+  size_lab <- if (a == "GSEA") "Set size" else "Gene Count"
   extra <- c(if (length(unique(enr_index$analysis)) > 1) a, if (nrow(groups) > 1) groups$label[g])
   h(paste0("GO-BP terms by comparison", if (length(extra) > 0) paste0(" (", paste(extra, collapse = ", "), ")")), 2)
-  cat("<p>The heatmap shows the ", params$n_terms, " most relevant GO-BP terms of each comparison. The colour is the -log10 of the adjusted ",
-      "p-value of the term in each comparison (the darker, the more significant) and the grey cells are the comparisons where the term is not ",
-      "enriched. See the <a href='#enrichment-analysis'>Enrichment analysis</a> section for the details.</p>\n", sep = "")
+  cat("<p>The plot shows the ", params$n_terms, " most relevant GO-BP terms of each comparison. The colour is the -log10 of the adjusted ",
+      "p-value of the term in each comparison (the darker, the more significant) and the size of the circle is the number of genes of the term (",
+      size_lab, "). There is no circle in the comparisons where the term is not enriched. See the <a href='#enrichment-analysis'>Enrichment analysis</a> ",
+      "section for the details.</p>\n", sep = "")
+  if (length(hm$empty) > 0){
+    cat("<p>There are no enriched GO-BP terms in: ", paste(hm$empty, collapse = ", "), ".</p>\n", sep = "")
+  }
 
-  cells <- hm$cells
+  # Only the enriched terms are drawn. The y position is shifted one unit so the first and the last rows have space
+  cells <- hm$cells[!is.na(hm$cells$value), , drop = FALSE]
   pts <- lapply(seq_len(nrow(cells)), function(i){
-    pt <- list(x = cells$x[i], y = cells$y[i], term = cells$Description[i], comp = cells$comparison[i], id = cells$ID[i])
-    if (is.na(cells$value[i])){
-      c(pt, list(value = 0, color = "#EEF3F4", txt = "not enriched"))
-    } else {
-      c(pt, list(value = round(cells$value[i], 3), txt = paste0("p.adjust: ", signif(cells$p.adjust[i], 3))))
-    }
+    list(x = cells$x[i], y = cells$y[i] + 1, z = if (is.na(cells$size[i])) 1 else cells$size[i],
+         colorValue = round(cells$value[i], 3), term = cells$Description[i], comp = cells$comparison[i], id = cells$ID[i],
+         n = if (is.na(cells$size[i])) "NA" else cells$size[i], padj = signif(cells$p.adjust[i], 3))
   })
 
-  h_px <- 22 * nrow(hm$terms) + 150
+  n_c <- length(hm$comparisons)
+  n_t <- nrow(hm$terms)
+  h_px <- 28 * n_t + 240
+  # The labels of the axes are written with a function because the axes are numeric (positions -1 and n + 1 are empty margins)
+  lab_js <- function(x, off) highcharter::JS(sprintf("function(){ var c = %s; return c[this.value - (%d)] || ''; }",
+                                                      jsonlite::toJSON(as.character(x)), as.integer(off)))
+  # Sizes shown in the legend of the size of the circles
+  sz <- cells$size[!is.na(cells$size)]
+  rg <- unique(round(c(min(sz, 1), stats::median(sz, 1), max(sz, 1))))
+  rg <- lapply(rg[rg >= 1], function(v) list(value = v))
+
   hc <- highcharter::highchart()
-  hc <- highcharter::hc_chart(hc, type = "heatmap", height = h_px)
+  hc <- highcharter::hc_chart(hc, type = "bubble", height = h_px, marginBottom = 150, plotBorderWidth = 1, plotBorderColor = "#CCCCCC")
   hc <- highcharter::hc_size(hc, height = h_px)
-  hc <- highcharter::hc_xAxis(hc, categories = as.list(hm$comparisons), opposite = TRUE, labels = list(style = list(fontSize = "11px")))
-  hc <- highcharter::hc_yAxis(hc, categories = as.list(hm$terms$label), reversed = TRUE, title = list(text = ""),
-                              labels = list(style = list(fontSize = "11px")))
+  hc <- highcharter::hc_xAxis(hc, type = "linear", min = -0.6, max = n_c - 0.4, tickPositions = as.list(-1:n_c), opposite = TRUE,
+                              gridLineWidth = 1, gridLineColor = "#EEEEEE",
+                              labels = list(formatter = lab_js(hm$comparisons, 0), step = 1, style = list(fontSize = "11px", fontWeight = "bold")))
+  hc <- highcharter::hc_yAxis(hc, type = "linear", min = 0, max = n_t + 1, tickPositions = as.list(0:(n_t + 1)), reversed = TRUE,
+                              title = list(text = ""), gridLineWidth = 1, gridLineColor = "#EEEEEE",
+                              labels = list(formatter = lab_js(hm$terms$label, 1), style = list(fontSize = "11px")))
   # Greens of the project (from the lightest to the darkest)
   hc <- highcharter::hc_colorAxis(hc, min = 0, max = max(cells$value, 1, na.rm = TRUE),
                                   stops = list(list(0, "#6BA3BE"), list(0.35, "#0C969C"), list(0.65, "#0A7075"),
                                                list(0.85, "#032F30"), list(1, "#031716")))
-  hc <- highcharter::hc_legend(hc, align = "right", layout = "vertical", verticalAlign = "middle")
+  hc <- highcharter::hc_plotOptions(hc, bubble = list(minSize = 6, maxSize = 26, sizeBy = "area"))
+  hc <- highcharter::hc_legend(hc, enabled = TRUE, align = "center", layout = "horizontal", verticalAlign = "bottom", itemDistance = 60,
+                               bubbleLegend = list(enabled = TRUE, ranges = rg, labels = list(format = "{value:.0f}"),
+                                                   borderWidth = 1, color = "#CCCCCC", connectorColor = "#999999"))
   hc <- highcharter::hc_title(hc, text = NULL)
-  hc <- highcharter::hc_add_series(hc, data = pts, name = "-log10(adjusted p-value)",
-                                   borderWidth = 1, borderColor = "#FFFFFF", showInLegend = FALSE)
+  hc <- highcharter::hc_add_series(hc, data = pts, type = "bubble", name = size_lab, colorKey = "colorValue", showInLegend = FALSE, clip = FALSE,
+                                   marker = list(lineWidth = 1, lineColor = "#FFFFFF", fillOpacity = 0.9))
   hc <- highcharter::hc_tooltip(hc, useHTML = TRUE, headerFormat = "",
-          pointFormat = "<b>{point.term}</b><br/>{point.comp}<br/>ID: {point.id}<br/>{point.txt}")
+          pointFormat = paste0("<b>{point.term}</b><br/>{point.comp}<br/>ID: {point.id}<br/>", size_lab,
+                               ": {point.n}<br/>-log10(adj. P-value): {point.colorValue}<br/>adj. P-value: {point.padj}"))
   hc <- highcharter::hc_exporting(hc, enabled = FALSE)   # the figures are downloaded only as svg (button of the figure)
-  print_fig(htmltools::div(style = "max-width:900px;", hc), paste0("heatmap_GO_BP_", paste(c(a, if (nrow(groups) > 1) gsub(" ", "_", groups$label[g])), collapse = "_")))
+  # Titles of the legends (Highcharts has no option for them)
+  hc <- htmlwidgets::onRender(hc, PROA:::.report_bubble_js(size_lab))
+  print_fig(htmltools::div(style = "max-width:900px;", hc), paste0("bubble_GO_BP_", paste(c(a, if (nrow(groups) > 1) gsub(" ", "_", groups$label[g])), collapse = "_")))
  }
 }
 ```
