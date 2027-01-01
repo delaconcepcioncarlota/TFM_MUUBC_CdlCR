@@ -1,7 +1,10 @@
 # kegg_pathways.R
 # Draws enriched KEGG pathways as networks coloured by logFC.
 #
-#   plot_all_enrichment() --> pathways_graphs() --> kegg_pathway_db()
+# Functions pipeline:
+#   plot_all_enrichment() --> pathways_graphs() --> .get_tables() --> .download_pathway() / .download_module()
+#
+# Functions description:
 #
 #   kegg_pathway_db(): downloads the boxes and interactions of KEGG pathways (KGML, with
 #                      ggkegg) or KEGG modules (KEGG API) and, if wanted, stores them in
@@ -10,11 +13,6 @@
 #                      gets their tables (stored in se_track or downloaded) and draws them.
 #   pathway_interactive(): interactive version (ggiraph) of a plot of pathways_graphs(), with the
 #                      gene name, the protein and the exact logFC of every box. It does not need se_track.
-#
-# Needs: ggkegg, tidygraph, ggplot2, scales, rlang, S4Vectors, sysfonts and showtext
-# (font), progress and crayon (progress bar), and add_plots()/add_steps() (add_SE.R)
-# only to store the tables in se_track.
-
 
 #' Download KEGG pathways and modules (boxes and interactions)
 #'
@@ -191,7 +189,8 @@ kegg_pathway_db <- function(pathway,
 #' @param output_dir Folder where the figures are saved (one file per pathway). \code{NULL}
 #'   (default): nothing is saved.
 #' @param file_format "svg" (default, editable), "png" or "pdf".
-#' @param use_cache Passed to \code{kegg_pathway_db()} when a pathway has to be downloaded.
+#' @param use_cache Use the cache of \code{ggkegg} (and keep the KO-gene links of the modules in memory) when a pathway
+#'   or module has to be downloaded.
 #' @param verbose Print progress messages.
 #'
 #' @return Named list with the ggplot object of every pathway drawn, including those too
@@ -577,6 +576,8 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
 .MIN_FONT_PT <- 6        # below this the figure is not printed on screen
 .KEY_PT <- 11            # size of the text of the visual key
 .SCREEN_WIDTH_IN <- 9    # canvas width used for printing
+.MODULE_BOX_IN <- 0.9        # width of a box of a module
+.MODULE_MIN_WIDTH_IN <- 6.5  # narrowest canvas of a module (room for the title, the key and the colour bar)
 .MAX_WIDTH_IN <- 30      # largest canvas when exporting
 .UP_COLOUR <- "#B2182B"
 .DOWN_COLOUR <- "#2166AC"
@@ -706,9 +707,6 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
   if (is.null(se)) return(NULL)
   entry <- S4Vectors::metadata(se)$plots[[paste0(.PLOT_STEP, "_", term)]]
   if (is.null(entry) || is.null(entry$result$nodes)) return(NULL)
-  # Tables stored by an older version have no 'groups' (complexes): they are treated as not stored, so they are
-  # downloaded again. The tables of the modules never have groups
-  if (is.null(entry$result$groups) && !identical(entry$result$kind, "module")) return(NULL)
   list(nodes = entry$result$nodes, edges = entry$result$edges, groups = entry$result$groups,
        name = entry$result$name, kind = entry$result$kind)
 }
@@ -1044,15 +1042,19 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
   #######################################
   # COMPUTING DIRECT INTERACTION FRACTION
   #######################################
-  # a frame is "present" if any of its boxes is in the data
-  frame_in_data <- vapply(as.character(frames$node_id), function(f) {
-    any(nodes$status[nodes$node_id %in% kids[[f]]] == "in_data")
-  }, logical(1))
-  present <- c(nodes$node_id[nodes$status == "in_data"], frames$node_id[frame_in_data])
-  fraction_direct <- if (nrow(edges) > 0L) {
-    sum(edges$direct & edges$from %in% present & edges$to %in% present) / nrow(edges)
-  } else {
-    0
+
+  fraction_direct <- NA_real_
+  if (!is_module) {
+    # a frame is "present" if any of its boxes is in the data
+    frame_in_data <- vapply(as.character(frames$node_id), function(f) {
+      any(nodes$status[nodes$node_id %in% kids[[f]]] == "in_data")
+    }, logical(1))
+    present <- c(nodes$node_id[nodes$status == "in_data"], frames$node_id[frame_in_data])
+    fraction_direct <- if (nrow(edges) > 0L) {
+      sum(edges$direct & edges$from %in% present & edges$to %in% present) / nrow(edges)
+    } else {
+      0
+    }
   }
   
   #########################################
@@ -1107,31 +1109,47 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
   xr <- diff(range(c(nodes$x - nodes$width / 2, nodes$x + nodes$width / 2))) + 30
   yr <- diff(range(c(nodes$y - nodes$height / 2, nodes$y + nodes$height / 2))) + 30
   chars <- pmax(nchar(as.character(nodes$label)), 1L)
-  fit <- function(width_in) {
-    pmin(.FONT_PT, (width_in / xr * nodes$width - .LABEL_PAD_IN) * 72 / (chars * .EM_WIDTH))
+  is_module <- identical(kind, "module")
+  # ipu = inches per map unit, the scale of the drawing. Pathways are squeezed into a fixed width; in the modules the
+  # box has always the same size and it is the canvas that grows with the map
+  fit <- function(ipu) {
+    pmin(.FONT_PT, (ipu * nodes$width - .LABEL_PAD_IN) * 72 / (chars * .EM_WIDTH))
   }
   
   ######################################
   # CHECKING IF THE LABELS FIT ON SCREEN
   ######################################
-  width_in <- if (identical(kind, "module")) {
-    max(6.5, min(2 * .SCREEN_WIDTH_IN, 1.3 * xr / stats::median(nodes$width)))
-  } else {
-    .SCREEN_WIDTH_IN
-  }
-  pt <- fit(width_in)
-  printable <- stats::quantile(pt, 0.1, names = FALSE) >= .MIN_FONT_PT
+  ipu <- if (is_module) .MODULE_BOX_IN / stats::median(nodes$width) else .SCREEN_WIDTH_IN / xr
+  printable <- stats::quantile(fit(ipu), 0.1, names = FALSE) >= .MIN_FONT_PT
   
   ################################
   # ENLARGING THE CANVAS TO EXPORT
   ################################
   if (!printable) {
     needed <- (.FONT_PT * chars * .EM_WIDTH / 72 + .LABEL_PAD_IN) / nodes$width   # in per map unit
-    width_in <- min(max(.SCREEN_WIDTH_IN, stats::quantile(needed, 0.9, names = FALSE) * xr), .MAX_WIDTH_IN)
-    pt <- fit(width_in)
+    ipu <- max(ipu, stats::quantile(needed, 0.9, names = FALSE))
   }
-  list(width_in = width_in, height_in = min(max(width_in * yr / xr + 2.0, 4), 2 * .MAX_WIDTH_IN),
-       pt = pmax(pt, 3), printable = printable)
+  ipu <- min(ipu, .MAX_WIDTH_IN / xr)
+  pt <- fit(ipu)
+  
+  ######################
+  # SIZE OF THE CANVAS
+  ######################
+  out <- list(ipu = ipu, pt = pmax(pt, 3), printable = printable, x_range = NULL, x_left = NULL)
+  if (!is_module) {
+    out$width_in <- xr * ipu
+    out$height_in <- min(max(out$width_in * yr / xr + 2.0, 4), 2 * .MAX_WIDTH_IN)
+    return(out)
+  }
+
+  out$width_in <- max(.MODULE_MIN_WIDTH_IN, xr * ipu)
+  out$height_in <- min(max(yr * ipu + 3.0, 4), 2 * .MAX_WIDTH_IN)
+  centre <- mean(range(c(nodes$x - nodes$width / 2, nodes$x + nodes$width / 2)))
+  half <- out$width_in / ipu / 2
+  # 15 = the space that scale_x_continuous() adds at each side in .plot_pathway()
+  out$x_range <- c(centre - half + 15, centre + half - 15)
+  out$x_left <- centre - half + 0.15 / ipu
+  out
 }
 
 .rounded_rect <- function(cx, cy, w, h, r, n = 8L) {
@@ -1229,13 +1247,17 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
   # BUILDING EDGE LAYERS
   ######################
   p <- ggplot2::ggplot()
-  # The relations end in a box or in a frame (family of genes or complex): both are anchors of the arrows
-  frames  <- res$frames
-  anchors <- nodes[, c("node_id", "x", "y", "width", "height")]
-  if (!is.null(frames) && nrow(frames) > 0L) {
-    anchors <- rbind(anchors, frames[, c("node_id", "x", "y", "width", "height")])
+  frames <- res$frames
+
+  geo <- NULL
+  if (!is_module && nrow(res$edges) > 0L) {
+    # the relations end in a box or in a frame (family of genes or complex): both are anchors of the arrows
+    anchors <- nodes[, c("node_id", "x", "y", "width", "height")]
+    if (!is.null(frames) && nrow(frames) > 0L) {
+      anchors <- rbind(anchors, frames[, c("node_id", "x", "y", "width", "height")])
+    }
+    geo <- .edge_geometry(res$edges, anchors)
   }
-  geo <- if (!is_module && nrow(res$edges) > 0L) .edge_geometry(res$edges, anchors) else NULL
   edge_col <- "#5F5E5A"
   act <- if (is.null(geo)) NULL else geo[!geo$inhibition, , drop = FALSE]
   inh <- if (is.null(geo)) NULL else geo[geo$inhibition, , drop = FALSE]
@@ -1302,8 +1324,12 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
   ##################################
   # SETTING SCALES, LEGEND AND THEME
   ##################################
+
+  title_width <- if (is_module) max(20, floor((canvas$width_in - 0.3) * 72 / (20 * 0.65))) else 50
   subtitle <- sprintf("KEGG %s | %s | genes in data: %d/%d", if (is_module) "module" else "pathway", term,
                       res$n_in_data, res$n_genes)
+
+  if (is_module && !is.null(canvas$x_range)) p <- p + ggplot2::expand_limits(x = canvas$x_range)
   p <- p +
     ggplot2::scale_fill_gradientn(
       colours = pal$colours, values = pal$values, limits = c(-pal$limit, pal$limit),
@@ -1320,7 +1346,7 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
     ggplot2::scale_x_continuous(expand = ggplot2::expansion(add = 15)) +
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(add = 15)) +
     ggplot2::coord_fixed() +
-    ggplot2::labs(title = paste(strwrap(term_name, width = 50), collapse = "\n"), subtitle = subtitle) +
+    ggplot2::labs(title = paste(strwrap(term_name, width = title_width), collapse = "\n"), subtitle = subtitle) +
     ggplot2::theme_void(base_size = 11, base_family = font) +
     ggplot2::theme(
       legend.position = "bottom",
@@ -1887,9 +1913,9 @@ pathway_interactive <- function(p, width_svg = NULL, height_svg = NULL) {
   ########################################
   # MEASURING THE KEY (MAP UNITS PER INCH)
   ########################################
-  xr <- diff(range(c(nodes$x - nodes$width / 2, nodes$x + nodes$width / 2))) + 30
-  u <- xr / canvas$width_in
-  x0 <- min(nodes$x - nodes$width / 2)
+  # the key starts at the left edge of the canvas, not at the left edge of the map (a module can be much narrower)
+  u <- 1 / canvas$ipu
+  x0 <- if (is.null(canvas$x_left)) min(nodes$x - nodes$width / 2) else canvas$x_left
   y_row1 <- min(nodes$y - nodes$height / 2) - 0.45 * u
   y_row2 <- y_row1 - 0.40 * u
   len <- 0.50 * u
