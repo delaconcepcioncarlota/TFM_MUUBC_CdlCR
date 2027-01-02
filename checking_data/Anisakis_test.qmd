@@ -18,8 +18,9 @@ This document reproduces what is said about *Anisakis simplex* in the text:
 - What the bridge with the UniProt accessions adds
 - How the functional analysis is run
 
-The table is a mock: its accessions are real proteins of *Anisakis* but its statistics are those of ONE comparison of the real data, so the
-enrichment results have no biological meaning. They only show that the flow works.
+The table is a mock: its accessions are real proteins of *Anisakis* but its statistics are those of ONE comparison of the real data (they can be
+repeated), so the enrichment results have no biological meaning. They only show that the flow works. Almost all the proteins are Up or Down
+(only `n_nochange` have no change), to have enough differentially expressed proteins with every number of proteins.
 
 # Settings
 
@@ -38,9 +39,13 @@ out_dir     <- "checking_data"
 results_dir <- file.path(out_dir, "results")
 comp        <- "C.48H.50MTA-48H.0MTA"
 specie      <- "Anisakis simplex"
-n_max       <- 500    # maximum number of proteins of the mock table (UniProt limits the requests)
+taxid_input <- 6269   # Anisakis simplex. FIX ME: before, the query was organism_name:Anisakis, which also has other species of the genus
+n_total     <- 2000   # proteins of the mock table (the accessions that UniProt gives, if there are fewer)
+n_nochange  <- 25     # proteins without change; all the others are Up or Down
+logFC_th    <- 0.26   # thresholds of the real analysis
+adj_th      <- 0.05
 
-# The functional analysis takes about 30 minutes. Change to FALSE to render without it
+# The functional analysis takes about 30 minutes (more with more proteins). Change to FALSE to render without it
 run_functional <- TRUE
 
 # Same arguments as in the real analysis
@@ -68,24 +73,38 @@ if (!requireNamespace("org.Ce.eg.db", quietly = TRUE)){
 ```{r}
 #| label: chk-real-data
 
-spect_raw        <- loading_spectronaut(spect_file, logFC = 0.26, adj.Pvalue = 0.05)
+spect_raw        <- loading_spectronaut(spect_file, logFC = logFC_th, adj.Pvalue = adj_th)
 spectronaut_DEPs <- processing_DEPs(spect_raw, data_type = "spectronaut")
 
 # One row per protein of the comparison. The original identifiers are not kept
 real <- spectronaut_DEPs[spectronaut_DEPs$Comparison == comp, c("Comparison", "logFC", "P.Value", "adj.P.Val")]
-n    <- min(nrow(real), n_max)
-n
+
+# Up or Down with the same thresholds that the loading functions use
+is_dep   <- !is.na(real$adj.P.Val) & real$adj.P.Val <= adj_th & !is.na(real$logFC) & abs(real$logFC) >= logFC_th
+pool_dep <- real[is_dep, , drop = FALSE]
+pool_no  <- real[!is_dep, , drop = FALSE]
+
+stopifnot("The real comparison has no differentially expressed proteins" = nrow(pool_dep) > 0)
+if (nrow(pool_no) == 0){
+  warning("The real comparison has no proteins without change: the mock has none", call. = FALSE)
+  n_nochange <- 0
+}
+
+# The statistics are repeated if the real data have fewer proteins than the mock needs
+c(real_proteins = nrow(real), real_DEPs = nrow(pool_dep), real_no_change = nrow(pool_no),
+  mock_DEPs = n_total - n_nochange, mock_no_change = n_nochange)
 ```
 
 # Mock table of Anisakis
 
-The accessions are the reviewed proteins of *Anisakis* in UniProt first and the unreviewed ones after, until `n`. The table is not written
-again if the file exists.
+The accessions are the reviewed proteins of *Anisakis simplex* in UniProt first and the unreviewed ones after, until `n_total`. The statistics are
+taken from the real comparison: `n_nochange` proteins without change and all the others Up or Down (the statistics are repeated if the real data
+have fewer). The table is not written again if the file exists (delete it to change `n_total` or `n_nochange`).
 
 ```{r}
 #| label: chk-mock-table
 
-path <- file.path(out_dir, "Anisakis.tsv")
+path <- file.path(out_dir, "Anisakis_large.tsv")
 
 if (file.exists(path)){
   message("Skipped: ", path, " already exists (delete it to write it again)")
@@ -94,13 +113,13 @@ if (file.exists(path)){
   acc <- character(0)
 
   for (reviewed in c("true", "false")){
-    if (length(acc) >= n) break
+    if (length(acc) >= n_total) break
 
     # UniProt can answer HTTP 429 (too many requests): it waits and tries again (up to 4 times)
     for (attempt in 1:4){
       err <- NULL
-      got <- tryCatch(UniProt.ws::queryUniProt(query  = paste0("organism_name:Anisakis AND reviewed:", reviewed),
-                                               fields = c("accession", "organism_name"), n = n - length(acc)),
+      got <- tryCatch(UniProt.ws::queryUniProt(query  = paste0("organism_id:", taxid_input, " AND reviewed:", reviewed),
+                                               fields = c("accession", "organism_name"), n = n_total - length(acc)),
                       error = function (e){ err <<- conditionMessage(e); NULL })
       if (!is.null(got) || is.null(err) || !grepl("429|HTTP 400|HTTP 5[0-9]{2}|Failed to perform|Could not resolve|Connection|Timeout|timed out", err)) break
       Sys.sleep(30 * attempt)
@@ -112,14 +131,29 @@ if (file.exists(path)){
     }
   }
 
-  if (length(acc) == 0) stop("UniProt gave no proteins for Anisakis", call. = FALSE)
+  if (length(acc) == 0) stop("UniProt gave no proteins for the taxonomy ID ", taxid_input, call. = FALSE)
 
-  write.table(data.frame(Protein.IDs = acc, real[seq_along(acc), ], row.names = NULL),
+  # If UniProt gave fewer proteins than n_total, all of them are used
+  n_nc  <- min(n_nochange, length(acc))
+  n_dep <- length(acc) - n_nc
+
+  # The statistics: Up or Down for n_dep proteins and without change for n_nc (repeated if there are not enough)
+  set.seed(1)
+  rows_dep <- pool_dep[rep_len(sample(nrow(pool_dep)), n_dep), , drop = FALSE]
+  rows_no  <- if (n_nc > 0) pool_no[rep_len(sample(nrow(pool_no)), n_nc), , drop = FALSE] else pool_no[0, , drop = FALSE]
+  stats    <- rbind(rows_dep, rows_no)
+  stats    <- stats[sample(nrow(stats)), , drop = FALSE]    # the proteins are not ordered by change
+
+  write.table(data.frame(Protein.IDs = acc, stats, row.names = NULL),
               path, sep = "\t", row.names = FALSE, quote = FALSE)
 }
 
 mock <- read.delim(path, stringsAsFactors = FALSE)
 nrow(mock)
+
+# Change of the mock with the thresholds of the analysis
+table(Change = ifelse(!is.na(mock$adj.P.Val) & mock$adj.P.Val <= adj_th & abs(mock$logFC) >= logFC_th,
+                      ifelse(mock$logFC > 0, "Up", "Down"), "No change"))
 head(mock)
 ```
 
@@ -235,7 +269,7 @@ The search of the ortholog is part of `ORA_analysis()`: the species does not hav
 ```{r}
 #| label: chk-ora
 
-Anisakis_raw  <- loading_generic_DEPs(path, annotation = "UniProt", logFC_th = 0.26, adj.Pvalue = 0.05)
+Anisakis_raw  <- loading_generic_DEPs(path, annotation = "UniProt", logFC_th = logFC_th, adj.Pvalue = adj_th)
 Anisakis_DEPs <- processing_DEPs(Anisakis_raw, data_type = "generic")
 
 Anisakis_ora <- ORA_analysis(data = Anisakis_DEPs, comparison = comp, ontology = ontology, subontology = subontology,
